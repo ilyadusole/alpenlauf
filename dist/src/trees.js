@@ -283,35 +283,39 @@ function photograph(renderer, geometries, bough, { size, across, metres = 1, lis
     for (const n of ['position', 'normal', 'uv', 'aOver', 'aTone']) g.setAttribute(n, from.getAttribute(n))
     return g
   })
-  const clear = new T.Color()
-  renderer.getClearColor(clear)
-  for (const [what, t] of [colour, shape].entries()) {
-    renderer.setRenderTarget(t)
-    renderer.setClearColor(what ? 0x8080ff : 0x1c2b22, 0)
-    renderer.clear()
-    for (const [k, trees] of list.entries()) {
-      const meshes = trees.map((tree, i) => {
-        const m = new T.Mesh(plain[tree.kind], mats[what][tree.kind])
-        m.position.set(tree.x / metres, 0, tree.z / metres)
-        m.rotation.y = i * 2.4
-        m.scale.setScalar(tree.h / metres)
-        m.frustumCulled = false
-        scene.add(m)
-        return m
-      })
-      for (let v = 0; v < 2; v++) {
-        const el = v * 0.7
-        camera.position.set(0, 0.5 + 3 * sin(el), 3 * cos(el))
-        camera.lookAt(0, 0.5, 0)
-        t.viewport.set(k * size * across, v * size, size * across, size)
-        renderer.setRenderTarget(t)
-        renderer.render(scene, camera)
+  const draw = () => {
+    const clear = renderer.getClearColor(new T.Color()), alpha = renderer.getClearAlpha()
+    for (const [what, t] of [colour, shape].entries()) {
+      renderer.setRenderTarget(t)
+      renderer.setClearColor(what ? 0x8080ff : 0x1c2b22, 0)
+      renderer.clear()
+      for (const [k, trees] of list.entries()) {
+        const meshes = trees.map((tree, i) => {
+          const m = new T.Mesh(plain[tree.kind], mats[what][tree.kind])
+          m.position.set(tree.x / metres, 0, tree.z / metres)
+          m.rotation.y = i * 2.4
+          m.scale.setScalar(tree.h / metres)
+          m.frustumCulled = false
+          scene.add(m)
+          return m
+        })
+        for (let v = 0; v < 2; v++) {
+          const el = v * 0.7
+          camera.position.set(0, 0.5 + 3 * sin(el), 3 * cos(el))
+          camera.lookAt(0, 0.5, 0)
+          t.viewport.set(k * size * across, v * size, size * across, size)
+          renderer.setRenderTarget(t)
+          renderer.render(scene, camera)
+        }
+        for (const m of meshes) scene.remove(m)
       }
-      for (const m of meshes) scene.remove(m)
+      t.viewport.set(0, 0, w, h)
     }
-    t.viewport.set(0, 0, w, h)
+    renderer.setRenderTarget(null)
+    renderer.setClearColor(clear, alpha)
   }
-  renderer.setRenderTarget(null)
+  draw()
+  renderer.domElement.addEventListener('webglcontextrestored', draw)
   return { uColour: { value: colour.texture }, uShape: { value: shape.texture }, uCells: { value: list.length } }
 }
 // One card shows a picture, turned to face you. Far off, sun, shade and haze hardly change across a

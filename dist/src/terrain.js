@@ -456,8 +456,12 @@ export class Terrain {
       void main() { ivec2 p = ivec2(gl_FragCoord.xy); vec3 w = vec3(1.0, 4.0, 1.0) / 6.0; vec2 g = vec2(0.0);
         for (int i = -1; i <= 1; i++) { g.x += w[i + 1] * (h(p + ivec2(1, i)) - h(p + ivec2(-1, i))); g.y += w[i + 1] * (h(p + ivec2(i, 1)) - h(p + ivec2(i, -1))); }
         gl_FragColor = vec4(g / ${(2 * STEP).toFixed(1)}, 0.0, 1.0); }`, { uHeight: DATA.uHeight })
-    pass(renderer, m, target)
-    renderer.setRenderTarget(null)
+    const draw = () => {
+      pass(renderer, m, target)
+      renderer.setRenderTarget(null)
+    }
+    draw()
+    renderer.domElement.addEventListener('webglcontextrestored', draw)
     DATA.uSlope.value = target.texture
   }
 

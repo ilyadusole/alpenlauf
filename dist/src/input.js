@@ -1,10 +1,13 @@
 // Keyboard, touch and gamepad, all turned into the same few numbers.
 import { clamp, max, abs } from './math.js'
 
-const KEYS = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'tuck', ArrowUp: 'tuck', KeyS: 'brake', ArrowDown: 'brake', Space: 'jump', ShiftLeft: 'sharp', ShiftRight: 'sharp' }
+const BINDINGS = { left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], tuck: ['KeyW', 'ArrowUp'], brake: ['KeyS', 'ArrowDown'], jump: ['Space'], sharp: ['ShiftLeft', 'ShiftRight'] }
+const KEYS = new Set(Object.values(BINDINGS).flat())
+const PAD_ACTIONS = [[0, 'jump'], [1, 'lift'], [2, 'view'], [3, 'reset'], [8, 'map'], [9, 'pause']]
+const menuAction = (name) => name === 'map' || name === 'pause'
 export class Input {
   // `press(name)` is called for everything that happens once.
-  constructor(surface, press) {
+  constructor(surface, press, playing) {
     this.held = new Set()
     this.state = { steer: 0, tuck: 0, brake: 0, jump: false, sharp: false }
     this.touch = { steer: 0 }
@@ -13,16 +16,19 @@ export class Input {
     this.press = press
     const once = { KeyR: 'reset', KeyE: 'lift', Enter: 'lift', KeyM: 'map', KeyV: 'view', KeyP: 'pause', Escape: 'pause', KeyN: 'weather', KeyT: 'time' }
     addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return
-      if (KEYS[e.code]) {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.target.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return
+      if (KEYS.has(e.code)) {
         // Space and Enter still work the buttons of the menus.
-        if (e.target.tagName === 'BUTTON' && e.code === 'Space') return
-        this.held.add(KEYS[e.code])
+        if (!playing() || (e.target.tagName === 'BUTTON' && e.code === 'Space')) return
+        this.held.add(e.code)
         e.preventDefault()
         if (!e.repeat && e.code === 'Space') press('jump')
-      } else if (once[e.code] && !e.repeat && !(e.code === 'Enter' && e.target.tagName === 'BUTTON')) press(once[e.code])
+      } else if (once[e.code] && !e.repeat && !(e.code === 'Enter' && e.target.tagName === 'BUTTON')) {
+        if (e.code === 'Escape') e.preventDefault()
+        press(once[e.code])
+      }
     })
-    addEventListener('keyup', (e) => this.held.delete(KEYS[e.code]))
+    addEventListener('keyup', (e) => this.held.delete(e.code))
     addEventListener('blur', () => this.clear())
     // Left thumb steers anywhere on the left half. A mouse drag looks round.
     this.drag = { id: null, from: 0, mouse: null }
@@ -78,23 +84,24 @@ export class Input {
     this.drag.id = this.drag.mouse = null
     this.look.on = false
   }
-  read(dt) {
-    const h = (k) => (this.held.has(k) || this.held.has('t-' + k) ? 1 : 0), s = this.state
+  read(dt, playing = true) {
+    const h = (name) => Number(this.held.has('t-' + name) || BINDINGS[name].some((code) => this.held.has(code))), s = this.state
     let steer = h('right') - h('left') || this.touch.steer, tuck = h('tuck'), brake = h('brake'), jump = !!h('jump'), sharp = !!h('sharp')
     const pad = navigator.getGamepads?.().find?.((p) => p?.connected && p.mapping === 'standard')
-    if (pad) {
-      const b = (i) => pad.buttons[i]?.value || 0, x = pad.axes[0]
+    const b = (i) => pad?.buttons[i]?.value || 0
+    if (pad && playing) {
+      const x = pad.axes[0]
       if (abs(x) > 0.14) steer = clamp(x * 1.1, -1, 1)
       tuck = max(tuck, b(7))
       brake = max(brake, b(6))
       jump ||= b(0) > 0.5
       sharp ||= b(5) > 0.5
       if (abs(pad.axes[2]) > 0.18) this.look.x += pad.axes[2] * dt * 2
-      for (const [i, name] of [[0, 'jump'], [1, 'lift'], [2, 'view'], [3, 'reset'], [8, 'map'], [9, 'pause']]) {
-        const on = b(i) > 0.5
-        if (on && !this.pad[i]) this.press(name)
-        this.pad[i] = on
-      }
+    }
+    for (const [i, name] of PAD_ACTIONS) {
+      const on = b(i) > 0.5
+      if (on && !this.pad[i] && (playing || menuAction(name))) this.press(name)
+      this.pad[i] = on
     }
     if (!this.look.on) {
       const k = Math.exp(-dt * 2.2)

@@ -64,7 +64,7 @@ export const lifts = [
   { id: 'silber', name: 'Silberbahn', kind: 'gondola', from: [0, 16], to: 'silber' },
   { id: 'wild', name: 'Wildhornbahn', kind: 'gondola', from: [44, 16], to: 'wild' },
   { id: 'alm', name: 'Sonnalmbahn', kind: 'chair_lift', seats: 6, from: [210, -60], to: 'alm' },
-  { id: 'kessel', name: 'Kesselbahn', kind: 'chair_lift', seats: 4, from: { run: 4, at: 0.47, side: 1, off: 22 }, to: { run: 2, at: 0.17, side: -1, off: 20 } },
+  { id: 'kessel', name: 'Kesselbahn', kind: 'chair_lift', seats: 4, from: { run: 4, at: 0.609, side: 1, off: 40, stationHeight: 5 }, to: { run: 2, at: 0.261, side: 1, off: 40, stationHeight: 5.2 } },
   { id: 'adler', name: 'Adlersessel', kind: 'chair_lift', seats: 4, from: { run: 7, at: 0.52, side: -1, off: 22 }, to: { run: 6, at: 0.2, side: 1, off: 20 } },
   { id: 'horn', name: 'Hornsessel', kind: 'chair_lift', seats: 4, from: { run: 8, at: 0.6, side: 1, off: 24 }, to: { run: 10, at: 0.24, side: -1, off: 20 } },
   { id: 'park', name: 'Parklift', kind: 'button', from: { run: 12, at: 0.88, side: -1, off: 16 }, to: { run: 12, at: 0.24, side: -1, off: 16 } },

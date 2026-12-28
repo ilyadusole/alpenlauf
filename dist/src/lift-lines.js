@@ -11,6 +11,9 @@ export const LIFT_KINDS = {
   button: { half: 1, tower: 4.8, clear: 3.3, station: 3.3, sag: 0.012, speed: 3.4, gap: 14, drag: true },
 };
 
+// A clearance correction near a fixed station can otherwise raise a distant tower by hundreds of metres.
+const MAX_TOWER_HEIGHT = 150;
+
 /** `n` equal steps from a to b. */
 const spread = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => [0, 1].map((k) => a[k] + ((b[k] - a[k]) * i) / n));
 
@@ -41,7 +44,8 @@ export function liftLines(lifts, heightAt, clear = () => 9) {
       const z = z0 + s * dz;
       const base = heightAt(x, z);
       const end = i === 0 || i === last;
-      return { x, z, s, base, end, top: base + (end ? K.station : K.tower) };
+      const station = i === 0 ? lift.from : lift.to;
+      return { x, z, s, base, end, top: base + (end ? station?.stationHeight ?? K.station : K.tower) };
     }).filter((t, i, all) => t.end || (t.s > 6 && t.s < length - 6 && t.s - all[i - 1].s > 3));
     const line = { ...lift, length, dx, dz, half: K.half, drag: !!K.drag, sag: K.sag, towers };
     // Raise the towers either side of any span that comes too near the ground.
@@ -68,8 +72,8 @@ export function liftLines(lifts, heightAt, clear = () => 9) {
           const grow = [!a.end && a.top - a.base < 46 ? 1 - f : 0, !b.end && b.top - b.base < 46 ? f : 0];
           const sum = grow[0] ** 2 + grow[1] ** 2;
           if (sum < 1e-3) continue;
-          a.top += (up * grow[0]) / sum;
-          b.top += (up * grow[1]) / sum;
+          a.top = Math.min(a.base + MAX_TOWER_HEIGHT, a.top + (up * grow[0]) / sum);
+          b.top = Math.min(b.base + MAX_TOWER_HEIGHT, b.top + (up * grow[1]) / sum);
           moved = true;
         }
       }
@@ -78,7 +82,7 @@ export function liftLines(lifts, heightAt, clear = () => 9) {
       for (let i = 1; i < towers.length - 1; i++) {
         const [a, t, b] = [towers[i - 1], towers[i], towers[i + 1]];
         const line_ = a.top + ((b.top - a.top) * (t.s - a.s)) / (b.s - a.s);
-        const low = line_ - 0.09 * Math.min(t.s - a.s, b.s - t.s);
+        const low = Math.min(t.base + MAX_TOWER_HEIGHT, line_ - 0.09 * Math.min(t.s - a.s, b.s - t.s));
         if (t.top >= low - 0.02) continue;
         t.top = low;
         moved = true;

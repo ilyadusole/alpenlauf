@@ -228,10 +228,13 @@ export function pass(renderer, material, target, clear = false) {
 }
 export const screenMaterial = (fragmentShader, uniforms, more = {}) => new T.ShaderMaterial({ vertexShader: FULL, fragmentShader: 'precision highp float; varying vec2 vUv;\n' + fragmentShader, uniforms, depthTest: false, depthWrite: false, ...more })
 
+export class UnsupportedGraphicsError extends Error {}
+
 export class Stage {
   constructor(canvas, quality) {
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' })
-    if (!gl) throw new Error('WebGL 2 is unavailable')
+    if (!gl) throw new UnsupportedGraphicsError('WebGL 2 is unavailable. Turn on hardware acceleration or try another browser.')
+    if (!gl.getExtension('EXT_color_buffer_float')) throw new UnsupportedGraphicsError('Alpenlauf needs WebGL 2 floating-point rendering. Try updating your browser or graphics driver.')
     this.quality = quality
     this.renderer = new T.WebGLRenderer({ canvas, context: gl })
     this.renderer.info.autoReset = false
@@ -255,6 +258,7 @@ export class Stage {
     this.scene.add(this.sky)
     this.casters = [] // { mesh, near: material, far: material }
     this.farAt = new T.Vector3(1e9, 0, 0)
+    canvas.addEventListener('webglcontextrestored', () => { this.staleSun = true })
     this.#post()
   }
 
@@ -302,8 +306,10 @@ export class Stage {
     this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
+    this.camera.updateProjectionMatrix()
     this.main?.dispose()
     for (const t of this.chain || []) t.dispose()
+    this.shaft?.dispose()
     const W = Math.round(w * ratio), H = Math.round(h * ratio), half = { type: T.HalfFloatType, depthBuffer: false }
     this.pixels = H
     this.main = new T.WebGLRenderTarget(W, H, { type: T.HalfFloatType, samples: q.samples })

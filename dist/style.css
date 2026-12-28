@@ -29,6 +29,7 @@ h1, h2, .name, #speed, .big { font-family: Peak, "Arial Narrow", Arial, sans-ser
 /* Buttons are cut like the arrows on a piste sign. */
 .sign { background: var(--signal); color: #fff; font-size: 21px; padding: 13px 40px 13px 22px; clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 50%, calc(100% - 20px) 100%, 0 100%); min-height: 52px }
 .sign:hover { background: #ff5b1f }
+.sign:focus-visible { outline-color: var(--ink); outline-offset: -5px }
 .sign:active, .plain:active { transform: translateY(1px) }
 .plain { background: var(--snow); padding: 11px 18px; min-height: 46px }
 .plain:hover { background: var(--mist) }
@@ -106,9 +107,9 @@ kbd { font: inherit; font-size: 14px; display: inline-block; min-width: 26px; pa
 @media (orientation: portrait) { .touch #toast { top: calc(var(--t) + 186px) } .touch #result { top: calc(var(--t) + 120px) } }
 
 /* Panels */
-.panel { position: fixed; inset: 0; z-index: 5; display: none; background: #0f2a4366; padding: var(--t) var(--r) var(--b) var(--l); overflow: auto; overscroll-behavior: contain }
-.paused #pause, .mapping #map { display: grid; place-items: center }
-.mapping #pause { display: none }
+.panel { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; border: 0; color: inherit; background: #0f2a4366; padding: var(--t) var(--r) var(--b) var(--l); overflow: auto; overscroll-behavior: contain }
+.panel[open] { display: grid; place-items: safe center }
+.panel::backdrop { background: transparent }
 .card { background: #f2f8fc; padding: 24px 26px; width: min(720px, 100%) }
 .card h2 { font-size: 46px; margin-bottom: 16px }
 .options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 20px 0 14px }
