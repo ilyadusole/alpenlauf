@@ -35,7 +35,7 @@ export class Powder {
     g.setAttribute('aLook', this.attr)
     this.mesh = new T.Points(g, new T.ShaderMaterial({
       uniforms: { ...U, uWho: this.who }, transparent: true, depthWrite: false,
-      vertexShader: COMMON + `uniform vec3 uWho; attribute vec4 aLook; varying vec4 vLook; varying vec3 vPos; varying vec3 vRight, vUpper; void main() {
+      vertexShader: COMMON + `uniform vec3 uWho; attribute vec4 aLook; varying vec4 vLook; varying vec3 vPos; varying vec3 vRight, vUpper, vThrough, vAir; void main() { hazeAt(position, vThrough, vAir);
         vec4 q = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * q; float d = max(-q.z, 0.05), s = aLook.x / (uPixel * d); vPos = position; vLook = aLook;
         vRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); vUpper = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
         vLook.y *= (aLook.z > 0.5 ? smoothstep(0.25, 1.6, d) : smoothstep(2.6, 8.0, d)) * min(1.0, s * s); gl_PointSize = clamp(s, 1.2, 420.0);
@@ -43,14 +43,14 @@ export class Powder {
         vec3 see = uWho - cameraPosition, off = position - cameraPosition; float far = length(see); see /= far; float t = dot(off, see);
         if (aLook.z < 0.5) vLook.y *= mix(0.3, 1.0, max(smoothstep(0.35, 1.7, length(off - see * t)), smoothstep(far - 0.5, far + 0.4, t)));
         if (vLook.y <= (aLook.z > 0.5 ? 0.004 : 0.022)) gl_Position = vec4(2.0); }`,
-      fragmentShader: COMMON + SHADOW + CLOUD_LIGHT + `varying vec4 vLook; varying vec3 vPos, vRight, vUpper; void main() {
+      fragmentShader: COMMON + SHADOW + CLOUD_LIGHT + `varying vec4 vLook; varying vec3 vPos, vRight, vUpper, vThrough, vAir; void main() {
         vec2 c = gl_PointCoord * 2.0 - 1.0; c.y = -c.y; float r = dot(c, c); if (r > 1.0) discard; float a, lump = 0.8; vec3 n;
         if (vLook.z > 0.5) { a = 1.0 - smoothstep(0.3, 1.0, r); n = normalize(vRight * c.x + vUpper * c.y + vec3(0.0, 0.3, 0.0)); lump = 0.45 + 0.45 * dot(n, uSunDir); }
         else { vec2 q = c * 1.7 + vLook.w * 60.0; float t = vnoise(q * 1.3 + uTime * 0.2) * 0.55 + vnoise(q * 3.1) * 0.3 + vnoise(q * 7.0) * 0.15; float f = 1.0 - r; a = f * smoothstep(0.3, 0.72, t + f * 0.3); lump = t * 0.9 + 0.32 * dot(vRight * c.x + vUpper * c.y, uSunDir); n = normalize(vRight * c.x + vUpper * c.y + vec3(0.0, 0.4, 0.0)); }
         a *= vLook.y; if (a < 0.004) discard;
         // Billows: bright on the side of the sun and blue in the folds, or white snow would not show against white snow.
         vec3 col = cloudLight(vPos, n, a) * mix(vec3(0.4, 0.55, 0.78), vec3(1.2, 1.17, 1.13), smoothstep(0.24, 0.66, lump)) * (vLook.z > 0.5 ? 1.1 + 1.4 * step(0.8, fract(vLook.w * 37.0 + uTime * 3.0)) : 0.94);
-        gl_FragColor = vec4(haze(col, vPos), a); }`,
+        gl_FragColor = vec4(col * vThrough + vAir, a); }`,
     }))
     this.mesh.frustumCulled = false
     this.mesh.renderOrder = 8

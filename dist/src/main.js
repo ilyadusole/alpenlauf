@@ -16,15 +16,18 @@ import { Sound } from './audio.js'
 import { Input } from './input.js'
 import { readSave } from './save.js'
 import { advanceAttempt, formatTime as time, projectRun } from './run-progress.js'
+import { Meter } from './meter.js'
 import { drawMap, toMap, MAP_W, MAP_H, COLOURS } from './map.js'
+import { Pace } from './pace.js'
+import { Ridges, Fixtures } from './cull.js'
 import { cablePoint, carrierAt, loopPoint } from './lift-lines.js'
 import { clamp, mix, smooth, turnTo, hypot, sin, cos, atan2, abs, min, max, floor, PI } from './math.js'
 
 const $ = (id) => document.getElementById(id)
 const TIERS = {
-  low: { shadow: 1024, ratio: 1.5, pixels: 1.0e6, samples: 0, grid: 112, cell: 0.2, levels: 11, woods: [700, 1300], dig: 1024, trees: [38, 105, 800, 2000], powder: 2200, drift: 34, flakes: 5000, crowd: 60 },
-  medium: { shadow: 2048, ratio: 1.5, pixels: 2.1e6, samples: 2, grid: 160, cell: 0.14, levels: 11, woods: [1100, 2000], dig: 2048, trees: [52, 140, 1300, 3000], powder: 3800, drift: 60, flakes: 11000, crowd: 110 },
-  high: { shadow: 2048, ratio: 2, pixels: 4.2e6, samples: 4, grid: 192, cell: 0.12, levels: 11, woods: [1500, 2600], dig: 2048, trees: [66, 180, 2000, 4500], powder: 5000, drift: 90, flakes: 20000, crowd: 160 },
+  low: { lite: true, shadow: 1024, close: [768, 31], ratio: 1.5, pixels: 0.8e6, first: 5.5e5, least: 3e5, samples: 0, grid: 96, cell: 0.22, levels: 11, woods: [700, 1300], dig: 1024, trees: [32, 90, 650, 1700], powder: 2200, drift: 34, flakes: 5000, crowd: 60 },
+  medium: { shadow: 2048, close: [2048, 42], ratio: 1.5, pixels: 2.1e6, first: 2.1e6, least: 4.5e5, samples: 2, grid: 160, cell: 0.14, levels: 11, woods: [1100, 2000], dig: 2048, trees: [52, 140, 1300, 3000], powder: 3800, drift: 60, flakes: 11000, crowd: 110 },
+  high: { shadow: 2048, close: [2048, 42], ratio: 2, pixels: 4.2e6, first: 4.2e6, least: 9e5, samples: 4, grid: 192, cell: 0.12, levels: 11, woods: [1500, 2600], dig: 2048, trees: [66, 180, 2000, 4500], powder: 5000, drift: 90, flakes: 20000, crowd: 160 },
 }
 
 // ---- What is kept between visits ----
@@ -71,15 +74,18 @@ async function start() {
     document.fonts.load('italic 800 20px Peak').catch(() => {}),
   ])
   await wait(0.4, 'Planting the forest')
-  const quality = { ...TIERS[tier] }, stage = new Stage($('view'), quality), terrain = new Terrain(world, stage), deform = new Deform(stage.renderer, quality)
+  const quality = { ...TIERS[tier] }
+  quality.pixels = min(quality.pixels, innerWidth * innerHeight * min(devicePixelRatio || 1, quality.ratio) ** 2, quality.first)
+  const stage = new Stage($('view'), quality), fixtures = new Fixtures(new Ridges(world)), terrain = new Terrain(world, stage, fixtures), deform = new Deform(stage.renderer, quality)
   const weather = new Weather(stage, terrain)
   await wait(0.55, 'Starting the lifts')
-  const forest = new Forest(world, stage)
+  const forest = new Forest(world, stage, fixtures.ridges)
   await wait(0.7, 'Lighting the stoves')
-  const props = new Props(world, stage), lifts = new Lifts(world, stage), crowd = new Crowd(world, stage, quality.crowd)
+  const props = new Props(world, stage, fixtures), lifts = new Lifts(world, stage, fixtures), crowd = new Crowd(world, stage, quality.crowd)
   const powder = new Powder(stage, quality.powder), drift = new Spindrift(world, stage, quality.drift), flakes = new Snowfall(stage, quality.flakes)
   new Smoke(stage, props.chimneys)
   const skier = new Skier(stage, world, OUTFITS[saved.outfit]), eye = new Eye(stage.camera, world), sound = new Sound()
+  stage.lighten()
   await wait(0.9, 'Printing the piste map')
   const chart = drawMap(world)
   sound.on = saved.sound
@@ -100,8 +106,11 @@ async function start() {
 
   let needsDraw = true
   const gl = stage.renderer.getContext()
+  const meter = new Meter()
+  let sharp = 1 // how much of the full picture is drawn: see pace()
   const size = () => {
     stage.size(innerWidth, innerHeight)
+    sharp = (stage.ratio(innerWidth, innerHeight, quality.pixels) / stage.ratio(innerWidth, innerHeight, TIERS[tier].pixels)) ** 2
     $('mini').width = $('mini').height = 2 * $('mini').clientWidth || 260
     needsDraw = true
   }
@@ -335,6 +344,10 @@ async function start() {
     $('sound').setAttribute('aria-pressed', sound.on)
     for (const id of ['when', 'when2']) $(id).textContent = TIMES[weather.time].name
     for (const id of ['sky', 'sky2']) $(id).textContent = weather.fixed ? WEATHERS[weather.kind].name : 'Changing weather'
+    $('meter').textContent = saved.meter ? 'Shown' : 'Hidden'
+    $('meter').setAttribute('aria-pressed', saved.meter)
+    $('frames').hidden = !saved.meter
+    if (paused) report()
     $('viewname').textContent = { chase: 'Behind', wide: 'Wide', helmet: 'Helmet' }[eye.view]
     for (const b of document.querySelectorAll('.tiers button')) b.setAttribute('aria-pressed', b.dataset.tier === tier)
     $('outfit').textContent = OUTFITS[saved.outfit].name
@@ -365,6 +378,12 @@ async function start() {
       if (mode !== 'ski' || !playing()) return
       saved.view = eye.view = cycle(VIEWS, eye.view)
       eye.cut()
+      save()
+      refresh()
+    },
+    meter() {
+      saved.meter = !saved.meter
+      $('now').textContent = ''
       save()
       refresh()
     },
@@ -550,6 +569,18 @@ async function start() {
     save()
     refresh()
   })
+  click('meter', act.meter)
+  click('copy', async () => {
+    const lines = meter.summary().map((r) => `${r.name}: ${words(r).join(', ')} (${Math.round(r.seconds)} s)`)
+    const text = [`Alpenlauf ${$('build').textContent}, ${tier}, ${innerWidth}x${innerHeight} at ${devicePixelRatio}`, ...lines].join('\n')
+    try {
+      await navigator.clipboard.writeText(text)
+      $('copy').textContent = 'Copied'
+    } catch {
+      $('copy').textContent = 'Copying is not allowed here'
+    }
+    setTimeout(() => ($('copy').textContent = 'Copy the numbers'), 2500)
+  })
   const packProgress = (progress) => progress && { ...progress, run: progress.run.name }
   const unpackProgress = (progress) => {
     const run = world.pistes.find((piste) => piste.name === progress?.run)
@@ -617,6 +648,7 @@ async function start() {
   addEventListener('keydown', () => sound.wake(), { once: true })
   document.addEventListener('visibilitychange', () => {
     sound.away(document.hidden)
+    meter.skip()
     if (document.hidden && mode === 'ski' && !paused && !mapOpen) act.pause()
   })
   addEventListener('pagehide', save)
@@ -741,21 +773,23 @@ async function start() {
   }
 
   // Keep it smooth: fewer pixels when frames take too long.
-  let slow = 0, count = 0, drops = 0
-  function pace(dt) {
-    slow += dt
-    if (++count < 45) return
-    const ms = (slow / count) * 1000
-    slow = count = 0
-    const most = TIERS[tier].pixels
-    if (ms > 25 && quality.pixels > 4.5e5) {
-      quality.pixels = max(4.5e5, min(quality.pixels, innerWidth * innerHeight * min(devicePixelRatio, quality.ratio) ** 2) * 0.76)
-      drops++
-      size()
-    } else if (ms < 14 && quality.pixels < most && drops < 4) {
-      quality.pixels = min(most, quality.pixels * 1.2)
-      size()
-    }
+  const pace = new Pace(quality.pixels, TIERS[tier].least, TIERS[tier].pixels)
+
+  // ---- Frame times ----
+  const words = (r) => [`${Math.round(r.fps)} fps`, `slowest ${r.slowest} ms`, `game ${r.code.toFixed(1)} ms`, `sharpness ${Math.round(r.picture * 100)}%`]
+  function report() {
+    const rows = meter.summary()
+    $('sums').innerHTML = rows.map((r) => `<tr><th>${r.name}</th>${[Math.round(r.fps), r.slowest + ' ms', r.code.toFixed(1) + ' ms', Math.round(r.picture * 100) + '%'].map((w) => `<td>${w}</td>`).join('')}</tr>`).join('')
+    $('sums').parentElement.hidden = $('copy').hidden = !rows.length
+    $('nosums').hidden = !!rows.length
+  }
+  function measure(ms, code) {
+    if (paused || mapOpen || mode === 'lobby') return meter.skip()
+    const names = [mode === 'ride' ? 'Lifts' : p.snow.type === 'powder' ? 'Powder' : 'Pistes']
+    if (p.y > 800) names.push('Near the tops')
+    if (!meter.frame(ms, code, sharp, names) || !saved.meter) return
+    const [fps, slowest, game, picture] = words(meter.now), { triangles, calls } = stage.renderer.info.render
+    $('now').textContent = `${fps}, ${slowest}\n${picture}, ${game}\n${(triangles / 1e6).toFixed(2)}M triangles, ${calls} draws`
   }
 
   let last = 0
@@ -791,14 +825,15 @@ async function start() {
         world.fill(filled * 5)
         filled = 0
       }
-      crowd.update(dt, e, deform)
       stage.camera.updateMatrixWorld()
       lifts.update(dt, stage.camera, ride)
+      crowd.update(dt, e, deform, lifts.frustum)
       powder.update(dt, p.y - 0.3)
       drift.update(dt, e, stage.camera.getWorldDirection(look))
       flakes.update(dt)
       props.update(dt, e, clock)
-      forest.update(e)
+      fixtures.update(e, U.uPixel.value)
+      forest.update(stage.camera)
       terrain.update(e.x, e.z, lifts.frustum)
       // The torch on the helmet.
       const night = mode === 'ski' ? 1 : 0
@@ -812,6 +847,8 @@ async function start() {
       if (still) {
         stage.camera.updateMatrixWorld()
         lifts.update(0, stage.camera, ride)
+        crowd.update(0, e, deform, lifts.frustum)
+        forest.update(stage.camera)
         terrain.update(e.x, e.z, lifts.frustum)
       }
       const focus = mode === 'lobby' ? eye.aim : at.set(who.x, who.y ?? world.ground(who.x, who.z), who.z)
@@ -821,11 +858,16 @@ async function start() {
   }
   function loop(now) {
     requestAnimationFrame(loop)
-    const dt = clamp((now - last) / 1000, 0.001, 0.05)
+    const ms = now - last, dt = clamp(ms / 1000, 0.001, 0.05)
     last = now
     if (document.hidden || gl.isContextLost()) return
+    const from = performance.now()
     tick(dt)
-    if (!paused && !mapOpen) pace(dt)
+    measure(ms, performance.now() - from)
+    if (!paused && !mapOpen && pace.frame(ms)) {
+      quality.pixels = pace.pixels
+      size()
+    }
   }
   setMode('lobby')
   const back = restoreGraphics()
@@ -837,7 +879,7 @@ async function start() {
   if (mode !== 'lobby') focus($('view'))
   if (back?.paused && mode !== 'lobby' && !paused) act.pause()
   // Handles for the tests and for tinkering in the console.
-  window.lauftal = { skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
+  window.lauftal = { meter, measure, skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
   if (!asked.has('still')) requestAnimationFrame((t) => {
     last = t
     loop(t)

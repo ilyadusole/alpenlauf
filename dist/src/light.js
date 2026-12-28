@@ -57,16 +57,16 @@ vec3 skyColor(vec3 d) {
   return c + uGlow * (pow(s, 4.0) * 0.34 * low + pow(s, 24.0) * 0.4 + pow(s, 220.0) * 0.7) * (1.0 - 0.85 * uCloud);
 }
 // Haze that thins with height and scatters blue light first, so that distance turns things blue.
-vec3 haze(vec3 col, vec3 pos) {
+void hazeAt(vec3 pos, out vec3 through, out vec3 air) {
   vec3 v = pos - cameraPosition;
   float dist = length(v), k = 0.0011, dy = v.y * k;
   vec3 d = v / max(dist, 0.001);
   float path = abs(dy) < 0.001 ? 1.0 : (1.0 - exp(-dy)) / dy;
   float depth = uFog * exp(-cameraPosition.y * k) * path * dist + uSnowfall * dist * 0.003;
-  vec3 through = exp(-depth * vec3(0.72, 1.0, 1.42));
-  vec3 air = skyColor(normalize(vec3(d.x, max(d.y, 0.0) * 0.5 + 0.015, d.z)));
-  return col * through + air * (1.0 - through);
+  through = exp(-depth * vec3(0.72, 1.0, 1.42));
+  air = skyColor(normalize(vec3(d.x, max(d.y, 0.0) * 0.5 + 0.015, d.z))) * (1.0 - through);
 }
+vec3 haze(vec3 col, vec3 pos) { vec3 through, air; hazeAt(pos, through, air); return col * through + air; }
 `
 export const SHADOW = /* glsl */ `
 vec2 worldUv(vec2 p) { return (p - vec2(-4096.0, -6400.0)) / 8192.0 + 0.5 / 1024.0; }
@@ -77,6 +77,9 @@ float sunMap(sampler2DShadow map, mat4 m, vec3 p, float soft, out float inside) 
   if (inside <= 0.0 || q.z > 1.0) return 1.0;
   float a = hash21(gl_FragCoord.xy) * 6.283, s = 0.0;
   mat2 r = mat2(cos(a), sin(a), -sin(a), cos(a));
+  #ifdef LITE
+    return 0.5 * (texture(map, vec3(q.xy + r * vec2(0.55, 0.2) * soft, q.z)) + texture(map, vec3(q.xy - r * vec2(0.55, 0.2) * soft, q.z)));
+  #endif
   s += texture(map, vec3(q.xy + r * vec2(-0.7, -0.35) * soft, q.z));
   s += texture(map, vec3(q.xy + r * vec2(0.55, -0.62) * soft, q.z));
   s += texture(map, vec3(q.xy + r * vec2(-0.28, 0.75) * soft, q.z));
@@ -89,7 +92,11 @@ float sunlight(vec3 p, vec3 n) {
   float near, far, base = 0.0;
   float shade = texture2D(uShade, worldUv(p.xz)).r * (1.0 - 0.93 * uCloud);
   if (shade < 0.004) return 0.0;
-  float a = sunMap(uShadowNear, uNear, p + n * 0.035, 0.00085, near);
+  #ifdef FAR
+    float a = 1.0; near = 0.0;
+  #else
+    float a = sunMap(uShadowNear, uNear, p + n * 0.035, 0.00085, near);
+  #endif
   if (near >= 1.0) return a * shade;
   float b = sunMap(uShadowFar, uFar, p + n * 0.6, 0.0013, far);
   float s = mix(1.0, mix(b, a, near), max(far, near));
@@ -191,7 +198,12 @@ class ShadowMap {
 
 const SKY_FRAGMENT = COMMON + /* glsl */ `
 varying vec3 vDir;
-float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; } return s; }
+#ifdef LITE
+#define OCTAVES 3
+#else
+#define OCTAVES 5
+#endif
+float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < OCTAVES; i++) { s += a * vnoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; } return s; }
 uniform float uStars;
 void main() {
   vec3 d = normalize(vDir);
@@ -240,9 +252,9 @@ export class Stage {
     this.renderer.info.autoReset = false
     this.renderer.autoClear = false
     this.scene = new T.Scene()
-    this.scene.matrixWorldAutoUpdate = true
+    this.scene.matrixWorldAutoUpdate = false // draw() does it, once for all the passes
     this.camera = new T.PerspectiveCamera(62, 1, 0.12, 42000)
-    this.near = new ShadowMap(quality.shadow, 42, 700)
+    this.near = new ShadowMap(quality.close[0], quality.close[1], 700)
     this.far = new ShadowMap(quality.shadow, 330, 2600)
     U.uShadowNear.value = this.near.target.depthTexture
     U.uShadowFar.value = this.far.target.depthTexture
@@ -260,6 +272,14 @@ export class Stage {
     this.farAt = new T.Vector3(1e9, 0, 0)
     canvas.addEventListener('webglcontextrestored', () => { this.staleSun = true })
     this.#post()
+  }
+
+  // Once everything is in place: the simpler version of every shader, for phones.
+  lighten() {
+    if (!this.quality.lite) return
+    const all = new Set(this.casters.flatMap((c) => [c.near, c.far]))
+    this.scene.traverse((o) => all.add(o.material))
+    for (const m of all) if (m) m.defines = { ...m.defines, LITE: 1 }
   }
 
   // Register something that casts shadows, with the materials to use in each map.
@@ -301,8 +321,12 @@ export class Stage {
       }`, this.scenePass)
   }
 
+  // How many pixels are drawn for each one of the page, if a picture may have so many in all.
+  ratio(w, h, pixels) {
+    return Math.min(devicePixelRatio || 1, this.quality.ratio, Math.sqrt(pixels / (w * h)))
+  }
   size(w, h) {
-    const q = this.quality, ratio = Math.min(devicePixelRatio || 1, q.ratio, Math.sqrt(q.pixels / (w * h)))
+    const q = this.quality, ratio = this.ratio(w, h, q.pixels)
     this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
@@ -313,7 +337,9 @@ export class Stage {
     const W = Math.round(w * ratio), H = Math.round(h * ratio), half = { type: T.HalfFloatType, depthBuffer: false }
     this.pixels = H
     this.main = new T.WebGLRenderTarget(W, H, { type: T.HalfFloatType, samples: q.samples })
-    this.chain = Array.from({ length: 6 }, (_, i) => new T.WebGLRenderTarget(Math.max(2, W >> (i + 1)), Math.max(2, H >> (i + 1)), half))
+    // The glow starts from a picture half the size, or a quarter where every pixel counts.
+    const from = q.lite ? 2 : 1
+    this.chain = Array.from({ length: 7 - from }, (_, i) => new T.WebGLRenderTarget(Math.max(2, W >> (i + from)), Math.max(2, H >> (i + from)), half))
     this.shaft = new T.WebGLRenderTarget(Math.max(2, W >> 2), Math.max(2, H >> 2), half)
   }
 
@@ -356,6 +382,7 @@ export class Stage {
     const r = this.renderer, cam = this.camera
     r.info.reset()
     cam.updateMatrixWorld()
+    this.scene.updateMatrixWorld()
     U.uPixel.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / this.pixels
     this.#shadows(focus)
     r.setRenderTarget(this.main)
@@ -367,13 +394,14 @@ export class Stage {
     s.tScene.value = this.main.texture
     s.uSpeed.value = speed
     pass(r, this.bright, this.chain[0])
-    for (let i = 1; i < 6; i++) {
+    const { chain } = this, last = chain.length - 1
+    for (let i = 1; i <= last; i++) {
       this.down.uniforms.tIn.value = this.chain[i - 1].texture
       pass(r, this.down, this.chain[i])
     }
-    this.rays.uniforms.tIn.value = this.chain[2].texture
+    this.rays.uniforms.tIn.value = chain[last - 3].texture
     pass(r, this.rays, this.shaft)
-    for (let i = 5; i > 0; i--) {
+    for (let i = last; i > 0; i--) {
       this.up.uniforms.tIn.value = this.chain[i].texture
       pass(r, this.up, this.chain[i - 1])
     }

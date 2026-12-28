@@ -68,6 +68,8 @@ kbd { font: inherit; font-size: 14px; display: inline-block; min-width: 26px; pa
 #score { right: var(--r); bottom: calc(var(--b) + 146px); text-align: right; color: #fff; text-shadow: 0 1px 10px #0f2a43c0, 0 0 3px #0f2a4366; font-size: 17px }
 #clock { display: block; font-size: 32px; line-height: 1; font-variant-numeric: tabular-nums }
 #mini { right: var(--r); bottom: var(--b); width: 136px; height: 136px; border-radius: 50%; box-shadow: 0 0 0 3px #fff, 0 4px 20px #0f2a4350 }
+#now { left: var(--l); top: calc(var(--t) + 56px); padding: 5px 9px; background: #0f2a43c0; color: #fff; font-size: 14px; line-height: 1.35; white-space: pre; font-variant-numeric: tabular-nums; pointer-events: none }
+#now:empty { display: none }
 #keys { right: var(--r); top: var(--t); display: flex; gap: 6px }
 #keys button { width: 46px; height: 46px; background: #ffffffe6; display: grid; place-items: center }
 #keys button:hover { background: #fff }
@@ -126,6 +128,7 @@ table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 16p
 caption { text-align: left; font-size: 19px; padding-bottom: 6px }
 th { text-align: left; font-weight: 600; padding: 5px 0 } td { text-align: right; white-space: nowrap }
 tr + tr { border-top: 1.5px solid #d3e1ec }
+#frames { margin: 18px 0 } #frames td { font-size: 15px; font-variant-numeric: tabular-nums; padding-left: 12px } #frames thead td { font-size: 14px; color: var(--soft) } #frames .fine { margin: 8px 0 10px }
 .fine { font-size: 14px; color: var(--soft); margin-top: 14px } a { color: #155a9f }
 #map .card { width: min(1240px, 100%); max-height: 100%; display: flex; flex-direction: column; padding: 18px 20px }
 #map header { display: flex; align-items: center; gap: 6px 20px; margin-bottom: 12px; flex-wrap: wrap }

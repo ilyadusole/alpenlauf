@@ -132,9 +132,9 @@ export class Crowd {
     const p = this.world.onRun(q.run, clamp(d, 0, q.run.length)), l = hypot(p.dx, p.dz) || 1, a = (q.off + q.swing * sin((d / q.wave) * TAU)) * max(0, p.w - 3)
     return [p.x + (-p.dz / l) * a, p.z + (p.dx / l) * a]
   }
-  update(dt, eye, deform) {
+  update(dt, eye, deform, frustum) {
     let n = 0
-    const { o, world } = this
+    const { o, world } = this, ball = (this.ball ||= new T.Sphere(new T.Vector3(), 4))
     for (const [i, q] of this.list.entries()) {
       q.d += q.speed * dt
       if (q.d > q.run.length) q.d = 0
@@ -150,10 +150,14 @@ export class Crowd {
       o.position.set(x, y, z)
       o.rotation.set(-atan2(y1 - y, max(0.2, hypot(x1 - x, z1 - z))), yaw, -clamp(turn * q.speed * 0.28, -0.5, 0.5))
       o.scale.setScalar(max(0.001, min(1, q.d / 6, (q.run.length - q.d) / 6)))
-      o.updateMatrix()
-      this.mesh.setMatrixAt(n, o.matrix)
-      this.tint.setXYZ(n++, this.colours[i * 3], this.colours[i * 3 + 1], this.colours[i * 3 + 2])
-      if (was && dist < 240 && hypot(was[0] - x, was[1] - z) < 6) {
+      // Those close behind you still cast a shadow.
+      ball.center.copy(o.position)
+      if (dist < 45 || frustum.intersectsSphere(ball)) {
+        o.updateMatrix()
+        this.mesh.setMatrixAt(n, o.matrix)
+        this.tint.setXYZ(n++, this.colours[i * 3], this.colours[i * 3 + 1], this.colours[i * 3 + 2])
+      }
+      if (dt > 0 && was && dist < 240 && hypot(was[0] - x, was[1] - z) < 6) {
         const rx = cos(yaw) * 0.14, rz = -sin(yaw) * 0.14
         for (const s of [-1, 1]) deform.groove(was[0] + rx * s, was[1] + rz * s, x + rx * s, z + rz * s, 0.05, 0.035, 0.02, 0)
       }

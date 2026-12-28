@@ -6,7 +6,6 @@
 import * as T from 'three'
 import { U, COMMON, SHADOW } from './light.js'
 import { SIZE, X0, Z0 } from './grid.js'
-import { N } from './world.js'
 import { SNOW_DATA, FAR_SUN } from './terrain.js'
 import { random, clamp, mix, min, max, floor, hypot, sin, cos, abs, PI } from './math.js'
 
@@ -181,7 +180,7 @@ vec3 standing(vec3 p, out mat2 turn) {
 const TREE_VERTEX = COMMON + PLACE + /* glsl */ `
 attribute vec3 aOver; attribute float aTone;
 uniform vec2 uFade;
-varying vec2 vUv; varying vec3 vPos, vN, vOver; varying float vTone, vSnow, vUp; flat varying vec2 vShow; flat varying float vKind;
+varying vec2 vUv; varying vec3 vPos, vN, vOver, vThrough, vAir; varying float vTone, vSnow, vUp; flat varying vec2 vShow; flat varying float vKind;
 void main() {
   mat2 turn; vec3 p = standing(position, turn);
   vPos = p; vN = normal; vN.xz = turn * vN.xz; vOver = aOver; vOver.xz = turn * vOver.xz;
@@ -189,6 +188,9 @@ void main() {
   float d = distance(iAt.xz, uTreeEye.xz);
   // x: how much shows here (dithered), y: which way round the dither runs.
   vShow = vec2(uFade.x > 0.0 ? smoothstep(uFade.x, uFade.x + 14.0, d) : 1.0, (1.0 - smoothstep(uFade.y - 14.0, uFade.y, d)));
+  #ifdef LITE
+    hazeAt(p, vThrough, vAir);
+  #endif
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`
 const DITHER = /* glsl */ `
@@ -220,7 +222,7 @@ vec4 treeColour(vec2 uv, float kind, float tone, float up, vec3 over, vec3 view,
 }
 `.replace('t.r / cov(cover)', 't.r / cover')
 const TREE_FRAGMENT = COMMON + SHADOW + DITHER + BOUGH + /* glsl */ `
-varying vec2 vUv; varying vec3 vPos, vN, vOver; varying float vTone, vSnow, vUp; flat varying vec2 vShow; flat varying float vKind;
+varying vec2 vUv; varying vec3 vPos, vN, vOver, vThrough, vAir; varying float vTone, vSnow, vUp; flat varying vec2 vShow; flat varying float vKind;
 void main() {
   fadeBetween(vShow);
   vec3 toEye = cameraPosition - vPos, view = normalize(toEye);
@@ -240,7 +242,11 @@ void main() {
   vec3 ns = normalize(mix(n, vOver, 0.55) + vec3(0.0, 0.35, 0.0));
   vec3 white = vec3(0.9, 0.925, 0.95);
   col = mix(col, snowLight(white, ns, view, sun, ao * 1.12, 0.75, 0.0) + white * lamps, snow);
-  gl_FragColor = vec4(haze(col, vPos), 1.0);
+  #ifdef LITE
+    gl_FragColor = vec4(col * vThrough + vAir, 1.0);
+  #else
+    gl_FragColor = vec4(haze(col, vPos), 1.0);
+  #endif
 }`
 
 // ---- Pictures of the models, for the distance ----
@@ -356,8 +362,7 @@ void main() {
   }
   #endif
   vLamps = IN_MAP * lampLight(pos, vec3(0.0, 1.0, 0.0));
-  // haze() gives air for black, and air plus what comes through for white.
-  vAir = haze(vec3(0.0), pos); vThrough = haze(vec3(1.0), pos) - vAir;
+  hazeAt(pos, vThrough, vAir);
   // Once a tree is only a few pixels tall its own light and dark would just flicker.
   #ifdef GROVE
     vec3 ground = normalize(vec3(-iLean.x, 1.0, -iLean.y));
@@ -402,8 +407,9 @@ void main() {
 const DEPTH_VERTEX = COMMON + PLACE + 'varying vec2 vUv; flat varying float vKind; void main() { mat2 t; vUv = uv; vKind = iLook.w; gl_Position = projectionMatrix * viewMatrix * vec4(standing(position, t), 1.0); }'
 
 export class Forest {
-  constructor(world, stage) {
+  constructor(world, stage, ridges) {
     this.world = world
+    this.ridges = ridges
     const q = stage.quality
     this.reach = q.trees // [full models, simple models, single pictures, pictures of 4]; pictures of 16 beyond
     const S = 512, canvas = document.createElement('canvas')
@@ -442,7 +448,10 @@ export class Forest {
         mesh.renderOrder = few ? 0.9 : 0.8
         stage.scene.add(mesh)
         if (depth) stage.cast(mesh, depth, null)
-        return { mesh, at, look, room, few, kind, count: 0 }
+        const m = { mesh, at, look, room, few, kind, list: [], seen: 0, all: 0 }
+        // Trees behind you only cast shadows: they come last in the list.
+        mesh.onBeforeRender = (r, s, camera) => (geometry.instanceCount = camera === stage.camera ? m.seen : m.all)
+        return m
       })
     })
     // Plain cones cast the shadows further away.
@@ -510,14 +519,7 @@ export class Forest {
     layer('many', simple, groves, 1e6, 1, 512, this.#groves(all, 4), { ...inside, FADE_IN: (groves * 0.2).toFixed(1), GROVE: 1 })
     // Forests on the ranges beyond the map.
     layer('many', simple, 1, 1e6, 1, 2048, world.beyond || [], { SHADE_WOOD: '1.0', SHADE_SUN: FAR_SUN('iAt.xz'), IN_MAP: '0.0', FADE_IN: '1.0', GROVE: 1, OUTSIDE: 1 })
-    // The lowest ground in each 32 m square: what is certain to block the view.
-    const n = 256, step = SIZE / n, low = (this.low = new Float32Array(n * n).fill(1e9)), per = (N / n) | 0
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const k = min(n - 1, floor(j / per)) * n + min(n - 1, floor(i / per))
-      low[k] = min(low[k], world.H[j * N + i])
-    }
     this.turn = 0
-    this.step = step
     this.from = new T.Vector3(1e9, 0, 0)
   }
   // Trees gathered on the grid they were planted on, `side` by `side` of them to a picture.
@@ -542,25 +544,6 @@ export class Forest {
     }
     return out
   }
-  // Can any treetop of this tile be seen over the ridges in between?
-  #behind(tile, eye) {
-    const { low, step } = this, n = 256
-    for (const [x, y, z] of tile.spots) {
-      const dx = x - eye.x, dy = y + 12 - eye.y, dz = z - eye.z, far = hypot(dx, dz)
-      if (far < 500) return false
-      let clear = true
-      for (let d = 64; d < far - 100; d += step) {
-        const t = d / far, i = floor((eye.x + dx * t - X0) / step), j = floor((eye.z + dz * t - Z0) / step)
-        if (i < 0 || j < 0 || i >= n || j >= n) break
-        if (low[j * n + i] > eye.y + dy * t) {
-          clear = false
-          break
-        }
-      }
-      if (clear) return false
-    }
-    return true
-  }
   #write(at, look, k, t) {
     at[k * 4] = t.x
     at[k * 4 + 1] = t.y - 0.12
@@ -572,14 +555,14 @@ export class Forest {
     look[k * 4 + 2] = t.kind === 4 ? 0.95 : clamp(0.26 + t.y / 1500 + (t.tone - 0.5) * 0.3)
     look[k * 4 + 3] = t.kind
   }
-  update(eye) {
+  update(camera) {
+    const eye = camera.position
     this.eye.value.copy(eye)
-    const [near, middle] = this.reach
     // After a jump look at every tile, otherwise at a few each frame.
     const jump = this.from.distanceTo(eye) > 60, count = jump ? this.tiles.length : 12
     for (let k = 0; k < count; k++) {
       const t = this.tiles[(this.turn = (this.turn + 1) % this.tiles.length)]
-      t.hidden = this.#behind(t, eye)
+      t.hidden = this.ridges.hide(eye, t.spots)
     }
     this.from.copy(eye)
     for (const t of this.tiles) {
@@ -588,9 +571,41 @@ export class Forest {
       // Nearest first, so that what they hide costs nothing.
       t.mesh.renderOrder = byDistance(d)
     }
-    if (hypot(eye.x - this.last.x, eye.z - this.last.z) < 6) return
+    if (hypot(eye.x - this.last.x, eye.z - this.last.z) > 6) this.#gather(eye)
+    this.#sort(camera)
+  }
+  // Which of the trees close by are in view? Looked at again when you have turned a little.
+  #sort(camera) {
+    const eye = camera.position, s = (this.seen ||= { at: new T.Vector3(1e9, 0, 0), turn: new T.Quaternion(), fov: 0, aspect: 0, frustum: new T.Frustum(), m: new T.Matrix4(), ball: new T.Sphere() })
+    if (!this.fresh && s.at.distanceTo(eye) < 3 && s.turn.angleTo(camera.quaternion) < 0.06 && abs(s.fov - camera.fov) < 1.5 && s.aspect === camera.aspect) return
+    this.fresh = false
+    s.at.copy(eye)
+    s.turn.copy(camera.quaternion)
+    s.fov = camera.fov
+    s.aspect = camera.aspect
+    s.frustum.setFromProjectionMatrix(s.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    for (const m of this.models) {
+      const late = []
+      let n = 0
+      for (const t of m.list) {
+        s.ball.center.set(t.x, t.y + t.h * 0.5, t.z)
+        s.ball.radius = t.h * 0.6 + 4 + 0.08 * hypot(t.x - eye.x, t.z - eye.z)
+        if (s.frustum.intersectsSphere(s.ball)) this.#write(m.at.array, m.look.array, n++, t)
+        else if (!m.few) late.push(t)
+      }
+      m.seen = n
+      for (const t of late) this.#write(m.at.array, m.look.array, n++, t)
+      m.all = n
+      m.mesh.visible = n > 0
+      upload(m.at, n)
+      upload(m.look, n)
+    }
+  }
+  #gather(eye) {
+    const [near, middle] = this.reach
+    this.fresh = true
     this.last = { x: eye.x, z: eye.z }
-    for (const m of this.models) m.count = 0
+    for (const m of this.models) m.list.length = 0
     let cones = 0
     const wide = 345
     for (const t of this.world.near(eye.x, eye.z, wide)) {
@@ -599,15 +614,9 @@ export class Forest {
       for (const few of [0, 1]) {
         if (few ? d < near - 21 || d > middle + 7 : d > near + 7) continue
         const m = this.models[few * KINDS.length + t.kind]
-        if (m.count < m.room) this.#write(m.at.array, m.look.array, m.count++, t)
+        if (m.list.length < m.room) m.list.push(t)
       }
       if (d < wide && cones < 16000) this.#write(this.coneAt.array, this.coneLook.array, cones++, t)
-    }
-    for (const m of this.models) {
-      m.mesh.geometry.instanceCount = m.count
-      m.mesh.visible = m.count > 0
-      upload(m.at, m.count)
-      upload(m.look, m.count)
     }
     this.cones.geometry.instanceCount = cones
     upload(this.coneAt, cones)
