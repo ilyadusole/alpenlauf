@@ -103,6 +103,7 @@ export class World {
     this.#village()
     this.#wind(base)
     this.H = subdivide(base, GRID)
+    this.#rolls()
     this.bridges = resort.bridges.map((b) => buildBridge(b, this))
     this.lines = liftLines(this.lifts, (x, z) => this.ground(x, z), (x, z) => (this.#onBridge(x, z, 5) ? -99 : min(this.sample(this.edge, x, z), this.sample(this.trailEdge, x, z) + 1)))
     this.#solids()
@@ -111,6 +112,18 @@ export class World {
     this.#lamps()
     this.#hideBells()
     this.tracks = new Map() // skied powder, by 1.5 m cell
+  }
+
+  // No piste is perfectly smooth: low rolls, a ski length or three apart, keep the knees working.
+  #rolls() {
+    const n = GRID * 2
+    for (let j = 2; j < n - 2; j++)
+      for (let i = 2; i < n - 2; i++) {
+        const k = (j >> 1) * GRID + (i >> 1)
+        if (this.edge[k] > 6) continue
+        const x = X0 + i * STEP, z = Z0 + j * STEP, run = this.pistes[this.runAt[k] - 1], much = run.snow === 'park' ? 0.25 : run.snow === 'ice' ? 0.6 : 1
+        this.H[j * n + i] += much * smooth(6, 0, this.edge[k]) * smooth(150, 330, hypot(x, z)) * (0.3 * noise(x / 10.5, z / 10.5, 220) + 0.34 * noise(x / 21, z / 21, 221))
+      }
   }
 
   // Lift stations stand beside the village, just below a summit, or next to a run.

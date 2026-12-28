@@ -36,7 +36,7 @@ export class Powder {
       vertexShader: COMMON + `attribute vec4 aLook; varying vec4 vLook; varying vec3 vPos; varying vec3 vRight, vUpper; void main() {
         vec4 q = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * q; float d = max(-q.z, 0.05), s = aLook.x / (uPixel * d); vPos = position; vLook = aLook;
         vRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); vUpper = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-        vLook.y *= (aLook.z > 0.5 ? smoothstep(0.25, 1.6, d) : smoothstep(1.2, 5.0, d)) * min(1.0, s * s); gl_PointSize = clamp(s, 1.2, 420.0); if (aLook.y <= 0.001) gl_Position = vec4(2.0); }`,
+        vLook.y *= (aLook.z > 0.5 ? smoothstep(0.25, 1.6, d) : smoothstep(2.0, 8.5, d)) * min(1.0, s * s); gl_PointSize = clamp(s, 1.2, 420.0); if (aLook.y <= 0.001) gl_Position = vec4(2.0); }`,
       fragmentShader: COMMON + SHADOW + CLOUD_LIGHT + `varying vec4 vLook; varying vec3 vPos, vRight, vUpper; void main() {
         vec2 c = gl_PointCoord * 2.0 - 1.0; c.y = -c.y; float r = dot(c, c); if (r > 1.0) discard; float a; vec3 n;
         if (vLook.z > 0.5) { a = 1.0 - smoothstep(0.3, 1.0, r); n = vec3(0.0, 1.0, 0.0); }
@@ -107,7 +107,7 @@ export class Powder {
       }
       live++
       this.age[i] += dt
-      const q = i * 3, t = this.age[i] / L, grain = look[o + 2]
+      const q = i * 3, t = min(1, this.age[i] / L), grain = look[o + 2]
       if (grain) v[q + 1] -= 9.2 * dt
       else {
         // The air stops a cloud quickly, then the wind carries it off.

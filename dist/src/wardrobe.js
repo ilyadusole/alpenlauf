@@ -7,7 +7,7 @@ import { BONES, boneIndex } from './skeleton.js'
 import { smooth, sin, cos, TAU } from './math.js'
 
 export const OUTFITS = {
-  classic: { name: 'Classic', jacket: '#ea5a23', panel: '#fffaf2', trim: '#c42712', trousers: '#172b49', boots: '#375679', buckle: '#ffbc2e', helmet: '#264468', band: '#ff5426', goggles: '#ffba38', glove: '#172b49', skis: '#ff4d22', tips: '#ffcf4f', poles: '#172b49', pack: '#395353', scarf: '#ffcf4f', skin: '#c98f6c' },
+  classic: { name: 'Classic', jacket: '#ea5a23', panel: '#fffaf2', trim: '#c42712', trousers: '#23456f', boots: '#3f6289', buckle: '#ffbc2e', helmet: '#264468', band: '#ff5426', goggles: '#ffba38', glove: '#172b49', skis: '#ff4d22', tips: '#ffcf4f', poles: '#172b49', pack: '#395353', scarf: '#ffcf4f', skin: '#c98f6c' },
   glacier: { name: 'Glacier', jacket: '#1fa5b8', panel: '#eafcff', trim: '#0d5a78', trousers: '#20262e', boots: '#2e3a45', buckle: '#8ff0ff', helmet: '#f4f7f8', band: '#1fa5b8', goggles: '#5fd3ff', glove: '#20262e', skis: '#1c8fd0', tips: '#eafcff', poles: '#c9d4da', pack: '#22404e', scarf: '#ff7a59', skin: '#8a5a3c' },
   alpenrose: { name: 'Alpenrose', jacket: '#c2255c', panel: '#ffd8e4', trim: '#7d1138', trousers: '#ece6dc', boots: '#5b3850', buckle: '#ffd43b', helmet: '#2b2130', band: '#ff8fb1', goggles: '#c77dff', glove: '#2b2130', skis: '#e64980', tips: '#ffe066', poles: '#2b2130', pack: '#4a2f45', scarf: '#ffe066', skin: '#e3b08e' },
   retro: { name: 'Retro 86', jacket: '#ffd43b', panel: '#5f3dc4', trim: '#12b886', trousers: '#5f3dc4', boots: '#f03e3e', buckle: '#ffffff', helmet: '#12b886', band: '#ffd43b', goggles: '#ff6bd6', glove: '#f03e3e', skis: '#12b886', tips: '#ff6bd6', poles: '#ffd43b', pack: '#3b2a7a', scarf: '#ff6bd6', skin: '#6b4429' },
@@ -79,14 +79,14 @@ const PIECES = {
     both((k, s) => {
       f.along(['hips', 'thigh' + k, 'shin' + k], 0.075, () => f.tube(s * 0.1, [
         [0.2, 0.098, 0.105, o.trousers, -0.005], [0.27, 0.096, 0.102, o.trousers, -0.004], [0.34, 0.086, 0.092, o.trousers], [0.41, 0.082, 0.088, o.trousers], [0.455, 0.084, 0.09, o.trousers, 0.004], [0.49, 0.086, 0.093, o.trousers, 0.006],
-        [0.525, 0.087, 0.092, o.trousers, 0.004], [0.58, 0.089, 0.093, o.trousers], [0.67, 0.095, 0.1, o.trousers], [0.77, 0.102, 0.112, o.trousers], [0.85, 0.104, 0.122, o.trousers], [0.92, 0.09, 0.115, o.trousers],
+        [0.525, 0.087, 0.092, o.trousers, 0.004], [0.58, 0.089, 0.093, o.trousers], [0.67, 0.095, 0.1, o.trousers], [0.77, 0.099, 0.11, o.trousers], [0.85, 0.102, 0.124, o.trousers], [0.92, 0.088, 0.116, o.trousers],
       ]))
       f.on('shin' + k, () => f.ball(s * 0.1, 0.45, -0.052, 1, o.trim, [0.058, 0.062, 0.05], 10))
     })
   },
   jacket(f, o) {
-    f.along(['hips', 'spine', 'chest'], 0.07, () => f.tube(0, [
-      [0.81, 0.206, 0.176, o.trim], [0.835, 0.21, 0.18, o.jacket], [0.9, 0.204, 0.174, o.jacket], [0.96, 0.194, 0.164, o.jacket], [1.03, 0.187, 0.156, o.jacket], [1.09, 0.19, 0.156, o.jacket], [1.145, 0.197, 0.159, o.panel],
+    f.along(['hips', 'spine', 'chest'], 0.075, () => f.tube(0, [
+      [0.872, 0.19, 0.162, o.trim], [0.892, 0.194, 0.166, o.jacket], [0.94, 0.186, 0.158, o.jacket], [0.985, 0.174, 0.147, o.jacket], [1.03, 0.168, 0.14, o.jacket], [1.075, 0.171, 0.141, o.jacket], [1.11, 0.177, 0.145, o.jacket], [1.145, 0.187, 0.151, o.panel],
       [1.2, 0.205, 0.162, o.panel], [1.235, 0.21, 0.164, o.jacket], [1.3, 0.216, 0.163, o.jacket], [1.36, 0.208, 0.152, o.jacket], [1.41, 0.17, 0.13, o.jacket], [1.445, 0.112, 0.108, o.trim], [1.505, 0.1, 0.1, o.trim],
     ], 20))
     f.on('chest', () => f.bar([0, 1.1, -0.158], [0, 1.4, -0.135], 0.007, o.trim, 6))
