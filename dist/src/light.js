@@ -100,7 +100,8 @@ float sunlight(vec3 p, vec3 n) {
 // somewhere else. Red is absorbed first, so what comes from deep inside is blue.
 vec3 snowLight(vec3 albedo, vec3 n, vec3 view, float sun, float ao, float thin, float inside) {
   float ndl = dot(n, uSunDir);
-  vec3 wrap = vec3(0.07, 0.15, 0.31);
+  // Loose snow lets it wander further, so its lumps have no hard edges.
+  vec3 wrap = vec3(0.07, 0.15, 0.31) + vec3(0.16, 0.17, 0.19) * thin;
   vec3 lit = clamp((ndl + wrap) / (1.0 + wrap), 0.0, 1.0);
   // The edges of shadows glow blue where light has seeped in sideways.
   vec3 seep = pow(vec3(sun), vec3(1.4, 1.0, 0.66));

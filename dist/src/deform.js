@@ -37,10 +37,12 @@ class Map2 {
         precision highp float; varying vec2 vP; varying vec4 vShape; varying float vLen;
         void main() {
           float w = vShape.x, along = clamp(vP.x, 0.0, vLen), d = length(vec2(vP.x - along, vP.y)), side = sign(vP.y) * sign(vShape.w + 1e-6);
-          float dug = vShape.y * (1.0 - smoothstep(w * 0.62, w * 1.15, d));
+          // Hard snow keeps a clean edge. In powder the hole is a soft funnel from the start.
+          float soft = smoothstep(0.1, 0.25, vShape.y);
+          float dug = vShape.y * (1.0 - smoothstep(w * mix(0.62, 0.15, soft), w * mix(1.15, 1.75, soft), d));
           float on = step(0.0, vP.x) * step(vP.x, vLen);
           float heap = abs(vShape.z) * on * smoothstep(w * 0.9, w * 1.35, d) * (1.0 - smoothstep(w * 1.4, w * 2.5 + 0.1, d)) * (abs(vShape.w) > 0.01 ? 0.3 + 0.7 * step(0.0, side) : 1.0);
-          gl_FragColor = vec4(dug, heap, (1.0 - smoothstep(w * 0.7, w * 1.3, d)) * min(1.0, 0.35 + abs(vShape.w)), 1.0);
+          gl_FragColor = vec4(dug, heap, (1.0 - smoothstep(w * 0.7, w * 1.3, d)) * min(1.0, 0.35 + abs(vShape.w)), soft * step(d, w * 2.4));
         }`,
     }))
     this.stamps.frustumCulled = false
@@ -122,6 +124,71 @@ class Map2 {
   }
 }
 
+// Loose powder can't stand up in walls. Behind the skier the sides slide in and the trench closes to a
+// soft furrow. Only a patch round and behind them is worked on: copied out, settled, and put back.
+const PATCH = 26, REACH = 0.0625
+class Slump {
+  constructor(map) {
+    this.map = map
+    const n = Math.round((PATCH / map.size) * map.pixels)
+    this.pixels = n
+    this.target = new T.WebGLRenderTarget(n, n, { type: T.HalfFloatType, depthBuffer: false, minFilter: T.NearestFilter, magFilter: T.NearestFilter })
+    this.at = { value: new T.Vector2() } // south-west corner of the patch in the map, 0..1
+    const flat = { depthTest: false, depthWrite: false, blending: T.NoBlending, side: T.DoubleSide }, plane = new T.PlaneGeometry(2, 2)
+    this.settle = new T.Mesh(plane, new T.ShaderMaterial({
+      ...flat,
+      uniforms: { uMap: { value: map.target.texture }, uAt: this.at, uPart: { value: n / map.pixels }, uStep: { value: REACH / map.size }, uTime: { value: 0.016 } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: /* glsl */ `
+        precision highp float; uniform sampler2D uMap; uniform vec2 uAt; uniform float uPart, uStep, uTime; varying vec2 vUv;
+        void main() {
+          vec2 q = uAt + vUv * uPart; vec4 c = texture2D(uMap, q);
+          vec4 a = texture2D(uMap, q + vec2(uStep, 0.0)), b = texture2D(uMap, q - vec2(uStep, 0.0)), d = texture2D(uMap, q + vec2(0.0, uStep)), e = texture2D(uMap, q - vec2(0.0, uStep));
+          float loose = max(c.a, max(max(a.a, b.a), max(d.a, e.a)));
+          if (loose < 0.02) { gl_FragColor = c; return; }
+          // What stands steeper than snow can hold runs down to its neighbour.
+          vec4 over = vec4(a.r, b.r, d.r, e.r) - c.r; const float HOLD = ${(0.55 * REACH).toFixed(5)};
+          float move = dot(sign(over) * max(abs(over) - HOLD, 0.0), vec4(1.0));
+          float r = c.r + move * 0.21 * loose;
+          // And the whole furrow fills from the bottom with what falls back out of the air.
+          r -= max(0.0, r - 0.11) * (1.0 - exp(-uTime * 1.5)) * loose;
+          float g = mix(c.g, (a.g + b.g + d.g + e.g) * 0.25, 0.14 * loose) * (1.0 - 0.35 * uTime * loose);
+          gl_FragColor = vec4(max(r, 0.0), g, mix(c.b, (a.b + b.b + d.b + e.b) * 0.25, 0.1 * loose), max(c.a, loose * 0.96 * step(0.02, move + r)));
+        }`,
+    }))
+    const back = new T.InstancedBufferGeometry()
+    back.setAttribute('position', plane.attributes.position)
+    back.setIndex(plane.index)
+    // Where the patch hangs over a border of the map, it comes in again on the other side.
+    back.setAttribute('aSide', new T.InstancedBufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), 2))
+    back.instanceCount = 4
+    this.back = new T.Mesh(back, new T.ShaderMaterial({
+      ...flat,
+      uniforms: { uFrom: { value: this.target.texture }, uAt: this.at, uPart: { value: n / map.pixels } },
+      vertexShader: 'attribute vec2 aSide; uniform vec2 uAt; uniform float uPart; varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4((uAt + vUv * uPart - aSide) * 2.0 - 1.0, 0.0, 1.0); }',
+      fragmentShader: 'precision highp float; uniform sampler2D uFrom; varying vec2 vUv; void main() { gl_FragColor = texture2D(uFrom, vUv); }',
+    }))
+    this.settle.frustumCulled = this.back.frustumCulled = false
+    this.due = 0
+  }
+  run(x, z, dt) {
+    const { map } = this, P = map.pixels, r = map.renderer, whole = (v) => {
+      const k = Math.round(((v - PATCH / 2) / map.size) * P)
+      return (((k % P) + P) % P) / P
+    }
+    this.at.value.set(whole(x), whole(z))
+    // The same speed at any frame rate.
+    this.due = min(this.due + dt * 60, 2.5)
+    this.settle.material.uniforms.uTime.value = 1 / 60
+    for (; this.due >= 1; this.due--) {
+      r.setRenderTarget(this.target)
+      r.render(this.settle, map.camera)
+      r.setRenderTarget(map.target)
+      r.render(this.back, map.camera)
+    }
+  }
+}
+
 export class Deform {
   constructor(renderer, quality) {
     this.near = new Map2(renderer, 64, quality.dig)
@@ -129,6 +196,8 @@ export class Deform {
     SNOW_DATA.uNearDig.value = this.near.target.texture
     SNOW_DATA.uFarDig.value = this.far.target.texture
     this.fallen = 0
+    this.slump = new Slump(this.near)
+    this.loose = 0 // seconds of settling still to do
   }
   centre(x, z) {
     this.near.centre(x, z)
@@ -138,13 +207,20 @@ export class Deform {
   // A groove from a to b: half its width, its depth, the height of the snow thrown up, and to which side.
   groove(ax, az, bx, bz, width, depth, heap = 0, side = 0) {
     this.near.add(ax, az, bx, bz, width, depth, heap, side)
+    if (depth > 0.12) this.loose = 4
     this.far.add(ax, az, bx, bz, max(width, 0.16), min(1, 0.25 + depth * 2.2), 0, 0)
   }
   // `snow` metres of new snow have fallen: hollows fill, banks soften.
-  update(snow) {
+  // Then loose snow settles round (x, z), going (vx, vz).
+  update(snow, dt, x, z, vx, vz) {
     this.fallen += snow
     const less = this.fallen > 0.002 ? this.fallen : 0
     if (less) this.fallen = 0
+    if (this.loose > 0) {
+      this.loose -= dt
+      const v = Math.hypot(vx, vz) || 1, k = min(PATCH / 2 - 3, v * 0.7) / v
+      this.slump.run(x - vx * k, z - vz * k, dt)
+    }
     this.near.draw(less)
     this.far.draw(less * 3)
   }

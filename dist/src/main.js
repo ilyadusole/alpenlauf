@@ -581,7 +581,7 @@ async function start() {
       const s = v.snow, soft = 1 - s.hard, skid = abs(sin(v.slip)), depth = 0.022 + 0.05 * soft + U.uFresh.value * 0.25 + abs(v.edge) * 0.03 * (0.4 + soft), width = v.crash ? 0.34 : 0.055 + 0.05 * soft + skid * 0.42 * clamp(v.speed / 6)
       // In powder the legs plough a trench, and the skis cut two ruts in its floor.
       const sink = v.sink || 0, mid = (q) => [(q[0][0] + q[1][0]) / 2, (q[0][1] + q[1][1]) / 2], from = mid(was), to = mid(now)
-      if (sink > 0.08) deform.groove(...from, ...to, 0.24 + 0.12 * sink + skid * 0.3, sink * 0.94, 0.05 + sink * 0.24, v.edge > 0.15 ? -1 : v.edge < -0.15 ? 1 : 0)
+      if (sink > 0.08) deform.groove(...from, ...to, 0.27 + 0.14 * sink + skid * 0.3, sink * 0.94, 0.05 + sink * 0.2, v.edge > 0.15 ? -1 : v.edge < -0.15 ? 1 : 0)
       for (const k of [0, 1]) {
         const outer = (k ? 1 : -1) * v.edge < 0 ? 1 : 0.62
         deform.groove(was[k][0], was[k][1], now[k][0], now[k][1], width, sink + depth * outer * (1 - 0.55 * skid), (sink > 0.08 ? 0 : 1) * depth * (0.35 + 0.8 * abs(v.edge) + skid), v.edge > 0.1 ? -1 : v.edge < -0.1 ? 1 : 0)
@@ -696,7 +696,7 @@ async function start() {
     const e = stage.camera.position, fallen = move ? weather.update(move) : 0
     if (move) {
       deform.centre(who.x, who.z)
-      deform.update(fallen)
+      deform.update(fallen, move, who.x, who.z, who.vx || 0, who.vz || 0)
       filled += fallen
       if (filled > 0.004) {
         world.fill(filled * 5)

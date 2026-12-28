@@ -211,9 +211,9 @@ void main() {
   // Lumps, hollows and wind ripples, from big to small as you come closer.
   float near1 = 1.0 - smoothstep(0.02, 0.09, grazing), near2 = 1.0 - smoothstep(0.1, 0.5, grazing), near3 = 1.0 - smoothstep(0.8, 5.0, grazing);
   float soft = mix(0.35, 1.0, max(powder, fresh * 0.6)) * (1.0 - 0.75 * ice);
-  if (near3 > 0.0) { vec3 r = relief(p + 3.7, 41.0, 1.15 * off * soft); s += r.xy * near3; lumps += r.z * 0.5 * near3; }
-  if (near2 > 0.0) { vec3 r = relief(p.yx * vec2(1.0, -1.0), 7.3, mix(0.012, 0.15, off) * soft + 0.05 * slush); s += vec2(-r.y, r.x) * near2; lumps += r.z * 1.4 * near2; }
-  if (near1 > 0.0) { vec3 r = relief(p, 1.7, (0.011 + 0.026 * powder + 0.03 * slush + 0.02 * bank * 6.0) * (1.0 - 0.7 * ice)); s += r.xy * near1; lumps += r.z * 5.0 * near1; }
+  if (near3 > 0.0) { vec3 r = relief(p + 3.7, 41.0, (1.15 - 0.2 * powder) * off * soft); s += r.xy * near3; lumps += r.z * 0.5 * near3; }
+  if (near2 > 0.0) { vec3 r = relief(p.yx * vec2(1.0, -1.0), 7.3, mix(0.012, 0.15 - 0.06 * powder, off) * soft + 0.05 * slush); s += vec2(-r.y, r.x) * near2; lumps += r.z * 1.4 * near2; }
+  if (near1 > 0.0) { vec3 r = relief(p, 1.7, (0.011 + 0.006 * powder + 0.03 * slush + 0.02 * bank * 6.0) * (1.0 - 0.7 * ice)); s += r.xy * near1; lumps += r.z * 5.0 * near1; }
   if (crust > 0.0) {
     // Sastrugi: the wind carves hard ripples, steep on the side it comes from.
     float u = dot(p, W), v = p.x * W.y - p.y * W.x, warp = vnoise(vec2(u * 0.35, v * 0.9)) * 2.6 + vnoise(p * 0.11) * 5.0;
@@ -243,11 +243,11 @@ void main() {
   albedo *= 1.0 - 0.07 * scraped - 0.045 * trod;
   float ao = 1.0 - shade.g * 0.5;
   ao *= clamp(1.0 + lumps * 1.3 + groove * 0.2 * groomed, 0.45, 1.12);
-  ao *= 1.0 - 0.45 * clamp(dug * 3.2, 0.0, 1.0);
+  ao *= 1.0 - 0.45 * clamp(dug * mix(3.2, 1.3, powder), 0.0, 1.0);
 
   float sun = sunlight(vPos, N0);
   float thin = clamp(0.25 + powder * 0.3 + bank * 7.0 + crust * 0.3 + lumps * 1.2 + mogul * 0.25, 0.0, 1.0) * (1.0 - ice);
-  float inside = clamp(dug * 4.5, 0.0, 1.0) * (1.0 - 0.6 * smoothstep(0.0, 0.7, abs(s.x) + abs(s.y)));
+  float inside = clamp((dug - 0.09 * powder) * mix(4.5, 1.8, powder), 0.0, 1.0) * (1.0 - 0.6 * smoothstep(0.0, 0.7, abs(s.x) + abs(s.y)));
   vec3 lamps = lampLight(vPos, n);
   vec3 col = snowLight(albedo, n, view, sun, ao, thin, inside) + albedo * lamps;
 

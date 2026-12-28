@@ -77,9 +77,9 @@ export class Skeleton {
     to('tuck', s.tuck * clamp(v / 9), 6)
     to('grab', s.grabbing ? 1 : 0, 9)
     to('sink', s.air ? 0 : s.sink || 0, 8)
-    p.lean = swing(this.lean, s.air || crash ? 0 : clamp(s.edge * clamp(v / 12) * (input.sharp ? 0.92 : 0.78), -0.92, 0.92), 90, 13, dt)
-    p.twist = swing(this.turn, s.air ? 0 : clamp(-s.edge * 0.55 - clamp(s.slip, -0.8, 0.8) * 0.5, -0.85, 0.85), 46, 9, dt)
-    const body = swing(this.body, p.lean, 38, 7.5, dt), behind = p.lean - body // how far the upper body is behind
+    p.lean = swing(this.lean, s.air || crash ? 0 : clamp(s.edge * clamp(v / 12) * (input.sharp ? 0.92 : 0.78), -0.92, 0.92), 120, 20, dt)
+    p.twist = swing(this.turn, s.air ? 0 : clamp(-s.edge * 0.55 - clamp(s.slip, -0.8, 0.8) * 0.5, -0.85, 0.85), 80, 16, dt)
+    const body = swing(this.body, p.lean, 85, 17, dt), behind = p.lean - body // how far the upper body is behind
     to('spread', air * smooth(0.1, 0.5, s.airTime) * (s.grabbing || abs(s.flip) > 0.3 ? 0.3 : 1) + (s.rail ? 0.9 : 0), 7)
     const roll = (p.lean - wasLean) / max(dt, 1e-3)
     // How hard it is to stay upright just now: skidding, landing, big hits.
@@ -88,7 +88,7 @@ export class Skeleton {
       this.side = Math.sign(s.edge)
       p.plant = v > 5 && !air ? 1 : 0
       // Up and forward out of the old turn, then down into the new one.
-      if (!air && !sit) this.hipV += 1.15 * smooth(3, 11, v)
+      if (!air && !sit) this.hipV += 0.7 * smooth(3, 11, v)
     }
     to('plant', 0, 4)
 
@@ -113,14 +113,14 @@ export class Skeleton {
     const vy = s.air || sit || crash ? 0 : s.vy, kick = this.lastV === null || air || crash ? 0 : clamp(vy - this.lastV, -6, 6)
     this.lastV = s.air ? s.vy : sit || crash ? null : s.vy
     // The skis meet every roll at once. The body has weight, so it carries on, and the knees take up the difference.
-    this.hipV -= kick
+    this.hipV -= kick * 0.85
     // The small stuff underfoot: hard snow rattles, powder doesn't.
     this.travel += v * dt
-    if (!air && !sit && !crash) this.hipV += (0.35 + 0.65 * (s.snow?.hard ?? 0.6)) * smooth(4, 20, v) * (sin(this.travel * 1.13) + sin(this.travel * 0.71 + 2) + sin(this.travel * 0.37 + 4)) * 2.6 * dt
+    if (!air && !sit && !crash) this.hipV += (0.35 + 0.65 * (s.snow?.hard ?? 0.6)) * smooth(4, 20, v) * (sin(this.travel * 1.13) + sin(this.travel * 0.71 + 2) + sin(this.travel * 0.37 + 4)) * 1.2 * dt
     const steps = Math.ceil(dt / 0.008)
     for (let k = 0; k < steps; k++) {
       const f = dt / steps
-      this.hipV += ((stand - this.hip) * 62 - this.hipV * 8.5) * f
+      this.hipV += ((stand - this.hip) * 85 - this.hipV * 15) * f
       // Legs push back harder and harder as they fold up, and go soft before they lock straight.
       this.hipV += (max(0, 0.5 - this.hip) * 420 - max(0, this.hip - 0.8) * 420) * f
       this.hip += this.hipV * f
@@ -133,7 +133,7 @@ export class Skeleton {
     p.flex = flex
 
     // ---- Hips and back ----
-    const nod = swing(this.nod, clamp(-this.hipV * 0.14, -0.3, 0.3), 70, 9, dt)
+    const nod = swing(this.nod, clamp(-this.hipV * 0.09, -0.2, 0.2), 90, 17, dt)
     const pitch = (0.16 + flex * 0.72 + p.tuck * 0.42 - p.air * 0.12 - s.brake * 0.12) * (1 - p.sit) * (1 - 0.6 * p.crash), L = p.lean
     const over = clamp(L + hill * 0.55, -1, 1) // how far the hips are to the side of the feet
     B.hips.position.set(sin(over) * h * 0.92 + beat * 0.07, cos(over * 0.9) * h, mix(0.0 + flex * 0.32 + s.brake * 0.07, 0.16, p.sit))
@@ -192,8 +192,8 @@ export class Skeleton {
     const chestPitch = pitch, soft = smooth(0.15, 0.6, p.sink)
     for (const [i, o] of [-1, 1].entries()) {
       const k = i ? 'R' : 'L', A = this.arms[i], outer = o * L < 0 ? 1 : 0, turning = abs(L)
-      let raise = 0.34 + outer * turning * 0.55 + p.spread * 0.85 + p.wobble * (0.55 + 0.45 * sin(t * 9.5 + o * 1.4)) + soft * 0.3 - p.tuck * 0.42 + s.brake * 0.25
-      let reach = 0.62 + (1 - outer) * turning * 0.3 + p.wobble * 0.25 * cos(t * 8.3 + o) - p.spread * 0.35 + skating * sin(t * 5.4 + 1.57) * 0.75 + p.plant * (o === this.side ? 0.5 : -0.1) - p.tuck * 0.3
+      let raise = 0.34 + outer * turning * 0.55 + p.spread * 0.85 + p.wobble * (0.42 + 0.22 * sin(t * 8 + o * 1.4)) + soft * 0.3 - p.tuck * 0.42 + s.brake * 0.25
+      let reach = 0.62 + (1 - outer) * turning * 0.3 + p.wobble * 0.13 * cos(t * 7 + o) - p.spread * 0.35 + skating * sin(t * 5.4 + 1.57) * 0.75 + p.plant * (o === this.side ? 0.5 : -0.1) - p.tuck * 0.3
       // Long in the air: small circles.
       const wheel = smooth(0.7, 1.3, s.airTime) * air * (1 - p.grab)
       raise += wheel * 0.3 * sin(t * 8 + o * 0.8)
@@ -204,13 +204,13 @@ export class Skeleton {
       }
       raise = mix(mix(raise, 0.12, p.sit), 1.3 + 0.6 * sin(s.tumble * 4 + o), p.crash)
       reach = mix(mix(reach, 0.75, p.sit), 0.9 * sin(s.tumble * 3.1 + o * 2), p.crash)
-      A.v += clamp(kick, -4, 4) * 1.5 - o * clamp(roll, -5, 5) * 0.2 * dt * 30
-      A.w += clamp(kick, -4, 4) * 0.7
+      A.v += clamp(kick, -4, 4) * 0.8 - o * clamp(roll, -5, 5) * 0.12 * dt * 30
+      A.w += clamp(kick, -4, 4) * 0.35
       for (let q = 0; q < steps; q++) {
         const f = dt / steps
-        A.v += ((raise - A.raise) * 60 - A.v * 6.5) * f
+        A.v += ((raise - A.raise) * 90 - A.v * 15) * f
         A.raise = clamp(A.raise + A.v * f, -0.1, 1.95)
-        A.w += ((reach - A.swing) * 64 - A.w * 7) * f
+        A.w += ((reach - A.swing) * 95 - A.w * 16) * f
         A.swing += A.w * f
       }
       const bend = clamp(0.95 + p.tuck * 0.75 - p.spread * 0.55 - A.raise * 0.18 - p.wobble * 0.2 - p.grab * (o > 0 ? 0.75 : 0.3) - p.plant * (o === this.side ? 0.45 : 0) - skating * 0.3 - p.crash * 0.4, 0.1, 2.1)
