@@ -1,0 +1,554 @@
+// The snow itself: one surface that is centimetres fine at your feet and kilometres wide.
+// Rings of ever coarser grid follow the player (a geometry clipmap). The graphics card works out
+// the same smooth heights as World.ground(), so what you see is what you ski on.
+import * as T from 'three'
+import { U, COMMON, SHADOW, CRYSTALS, pass, screenMaterial } from './light.js'
+import { GRID, CELL, X0, Z0, SIZE, FAR_GRID, FAR_CELL, FAR0 } from './grid.js'
+import { N, STEP, MOGUL_K, MOGUL_H, WIND, sweep } from './world.js'
+import { clamp, smooth, min, max, hypot, abs, floor } from './math.js'
+
+const DATA = {
+  uHeight: { value: null },
+  uSlope: { value: null },
+  uEdge: { value: null },
+  uSurface: { value: null },
+  uRelief: { value: null },
+  uRock: { value: null },
+  uNearDig: { value: null },
+  uFarDig: { value: null },
+  uDigAt: { value: new T.Vector4(0, 0, 0, 0) },
+  uCentre: { value: new T.Vector2() },
+  uSpin: { value: 0 },
+  uLake: { value: new T.Vector4() },
+}
+export const SNOW_DATA = DATA
+
+export const GROUND = /* glsl */ `
+precision highp sampler2D;
+uniform sampler2D uHeight, uSlope, uEdge, uSurface;
+const vec2 ORIGIN = vec2(${X0.toFixed(1)}, ${Z0.toFixed(1)});
+vec2 surfaceUv(vec2 p) { return (p - ORIGIN) / ${SIZE.toFixed(1)} + 0.5 / ${GRID.toFixed(1)}; }
+float smoothHeight(vec2 p) {
+  vec2 q = clamp((p - ORIGIN) / ${STEP.toFixed(1)}, 1.0, ${(N - 3).toFixed(1)});
+  ivec2 i = ivec2(floor(q)); vec2 a = q - vec2(i), a2 = a * a, a3 = a2 * a, r = 1.0 - a;
+  vec2 w0 = r * r * r / 6.0, w1 = (3.0 * a3 - 6.0 * a2 + 4.0) / 6.0, w2 = (-3.0 * a3 + 3.0 * a2 + 3.0 * a + 1.0) / 6.0, w3 = a3 / 6.0;
+  float y = 0.0;
+  for (int j = 0; j < 4; j++) {
+    float w = j == 0 ? w0.y : j == 1 ? w1.y : j == 2 ? w2.y : w3.y;
+    ivec2 k = i + ivec2(-1, j - 1);
+    y += w * (w0.x * texelFetch(uHeight, k, 0).r + w1.x * texelFetch(uHeight, k + ivec2(1, 0), 0).r + w2.x * texelFetch(uHeight, k + ivec2(2, 0), 0).r + w3.x * texelFetch(uHeight, k + ivec2(3, 0), 0).r);
+  }
+  return y;
+}
+// x: distance across the piste, y: distance outside its edge, zw: which way "across" points.
+vec4 pisteAt(vec2 p) {
+  vec2 q = clamp((p - ORIGIN) / ${CELL.toFixed(1)}, 0.0, ${(GRID - 1.001).toFixed(3)});
+  ivec2 i = ivec2(floor(q)); vec2 a = q - vec2(i);
+  vec2 A = texelFetch(uEdge, i, 0).rg, B = texelFetch(uEdge, i + ivec2(1, 0), 0).rg, C = texelFetch(uEdge, i + ivec2(0, 1), 0).rg, D = texelFetch(uEdge, i + ivec2(1, 1), 0).rg;
+  vec2 v = mix(mix(A, B, a.x), mix(C, D, a.x), a.y);
+  vec2 g = vec2(mix(B.x - A.x, D.x - C.x, a.y), mix(C.x - A.x, D.x - B.x, a.x)) / ${CELL.toFixed(1)};
+  return vec4(v, g);
+}
+const float MK = ${MOGUL_K.toFixed(6)}, MH = ${MOGUL_H.toFixed(3)};
+float mogulAt(vec2 p) { return MH * (0.5 + 0.5 * cos((p.x + p.y) * MK)) * (0.5 + 0.5 * cos((p.x - p.y) * MK)); }
+float bankAt(float edge) { float e = (edge - 2.2) / 1.7; return 0.42 * exp(-e * e); }
+`
+
+const DIG = /* glsl */ `
+uniform sampler2D uNearDig, uFarDig;
+uniform vec4 uDigAt;
+uniform vec2 uCentre;
+// Dug depth, thrown-up bank and scraping, from a map that wraps round as the player moves.
+vec3 digAt(vec2 local, vec2 world) {
+  vec2 e = abs(world - uDigAt.xy);
+  return max(texture2D(uNearDig, local / 64.0).rgb, 0.0) * (1.0 - smoothstep(25.0, 30.0, max(e.x, e.y)));
+}
+float digHeight(vec3 d) { return d.g * (1.0 - clamp(d.r * 9.0, 0.0, 1.0)) - d.r; }
+`
+
+const VERTEX = COMMON + GROUND + DIG + /* glsl */ `
+varying vec3 vPos;
+varying vec2 vLocal;
+varying vec2 vLift;
+#ifdef PATCH
+attribute vec2 aSlope;
+#else
+attribute vec3 aLevel;
+uniform float uHalf;
+#endif
+void main() {
+  #ifdef PATCH
+    vec3 p = position;
+    vLift = aSlope;
+    vLocal = mod(p.xz, 64.0) + (p.xz - floor(p.xz / 64.0) * 64.0 - mod(p.xz, 64.0));
+    vPos = p;
+  #else
+    float cell = aLevel.x;
+    vec2 ij = position.xy, w = aLevel.yz + ij * cell, off = abs(w - uCentre);
+    float far = max(off.x, off.y), m = clamp((far / (uHalf * cell) - 0.7) / 0.2, 0.0, 1.0);
+    vec2 slide = -fract(ij * 0.5) * 2.0 * cell * m;
+    w += slide;
+    vec2 base = floor(aLevel.yz / 64.0) * 64.0;
+    vLocal = (aLevel.yz - base) + ij * cell + slide;
+    vec2 q = clamp(w, ORIGIN + 4.0, ORIGIN + ${(SIZE - 12).toFixed(1)});
+    float y = smoothHeight(q), fade = 1.0 - smoothstep(70.0, 130.0, far);
+    if (fade > 0.0) {
+      vec4 s = texture2D(uSurface, surfaceUv(q));
+      y += fade * (s.g > 0.0 ? s.g * mogulAt(q) : 0.0) + fade * bankAt(pisteAt(q).y);
+      if (cell < 0.6) y += digHeight(digAt(vLocal, w));
+    }
+    vLift = vec2(0.0);
+    vPos = vec3(w.x, y, w.y);
+  #endif
+  gl_Position = projectionMatrix * viewMatrix * vec4(vPos, 1.0);
+}`
+
+const FRAGMENT = COMMON + SHADOW + CRYSTALS + GROUND + DIG + /* glsl */ `
+varying vec3 vPos;
+varying vec2 vLocal;
+varying vec2 vLift;
+uniform sampler2D uRelief, uRock;
+uniform float uSpin;
+uniform vec4 uLake;
+const vec2 W = vec2(${WIND[0]}, ${WIND[1]});
+// Slopes (xy) and height (z) of real snow, scanned, ${'`h`'} metres deep on a tile ${'`size`'} metres wide.
+vec3 relief(vec2 p, float size, float h) {
+  vec3 t = texture2D(uRelief, p / size).rgb;
+  return vec3((t.xy - 0.502) * 128.0 * h / size, (t.z - 0.43) * h);
+}
+vec4 rockAt(vec3 p, vec3 n) {
+  vec3 k = pow(abs(n), vec3(4.0)); k /= k.x + k.y + k.z;
+  vec4 c = vec4(0.0);
+  // The scan holds its colour on the left and its height on the right.
+  for (int i = 0; i < 3; i++) {
+    float w = i == 0 ? k.x : i == 1 ? k.y : k.z;
+    if (w < 0.02) continue;
+    vec2 q = (i == 0 ? p.zy : i == 1 ? p.xz : p.xy) / 11.0;
+    vec2 dx = dFdx(q) * vec2(0.5, 1.0), dy = dFdy(q) * vec2(0.5, 1.0);
+    vec2 f = clamp(fract(q), 0.004, 0.996) * vec2(0.5, 1.0);
+    c += w * vec4(textureGrad(uRock, f, dx, dy).rgb, textureGrad(uRock, f + vec2(0.5, 0.0), dx, dy).r);
+  }
+  return c;
+}
+void main() {
+  vec2 p = vPos.xz;
+  #ifndef PATCH
+  vec2 rim = abs(p - (ORIGIN + ${(SIZE / 2 - 4).toFixed(1)}));
+  if (max(rim.x, rim.y) > ${(SIZE / 2 - 8).toFixed(1)}) discard;
+  #endif
+  vec3 toEye = cameraPosition - vPos;
+  float dist = length(toEye), px = dist * uPixel;
+  vec3 view = toEye / dist;
+  float grazing = px / max(0.12, view.y);
+  vec4 surf = texture2D(uSurface, surfaceUv(p)), shade = texture2D(uShade, worldUv(p));
+  vec4 piste = pisteAt(p);
+  vec2 g = texture2D(uSlope, (p - ORIGIN) / ${SIZE.toFixed(1)} + 0.5 / ${N.toFixed(1)}).rg + vLift;
+  vec3 N0 = normalize(vec3(-g.x, 1.0, -g.y));
+  float steep = length(g);
+  float broad = vnoise(p / 37.0) * 0.6 + vnoise(p / 11.0) * 0.4;
+
+  float dug = 0.0, bank = 0.0, scraped = 0.0;
+  vec2 digSlope = vec2(0.0);
+  if (dist < 70.0) {
+    float e = 0.035;
+    vec3 d = digAt(vLocal, p);
+    dug = d.r; bank = d.g; scraped = d.b;
+    digSlope = vec2(digHeight(digAt(vLocal + vec2(e, 0.0), p)) - digHeight(digAt(vLocal - vec2(e, 0.0), p)), digHeight(digAt(vLocal + vec2(0.0, e), p)) - digHeight(digAt(vLocal - vec2(0.0, e), p))) / (2.0 * e);
+    digSlope = clamp(digSlope, -2.2, 2.2) * (1.0 - smoothstep(0.03, 0.09, px));
+  }
+  vec2 fe = abs(p - uDigAt.zw), ne = abs(p - uDigAt.xy);
+  float away = smoothstep(20.0, 29.0, max(ne.x, ne.y)) * (1.0 - smoothstep(225.0, 250.0, max(fe.x, fe.y)));
+  if (away > 0.0) {
+    float e = 0.3;
+    float c = max(texture2D(uFarDig, p / 512.0).r, 0.0);
+    vec2 s = vec2(texture2D(uFarDig, (p + vec2(e, 0.0)) / 512.0).r - texture2D(uFarDig, (p - vec2(e, 0.0)) / 512.0).r, texture2D(uFarDig, (p + vec2(0.0, e)) / 512.0).r - texture2D(uFarDig, (p - vec2(0.0, e)) / 512.0).r);
+    dug += c * away * 0.7;
+    digSlope -= s * away * 1.3 * (1.0 - smoothstep(0.25, 0.7, px));
+  }
+
+  float fresh = smoothstep(0.02, 0.22, uFresh), cover = fresh * (1.0 - clamp(dug * 6.0, 0.0, 1.0));
+  float edge = piste.y + (vnoise(p * 1.3) - 0.5) * 0.7;
+  float on = smoothstep(0.35, -0.35, edge);
+  float mogul = surf.g, off = 1.0 - on;
+  float ice = smoothstep(0.3, 0.62, surf.r + (broad - 0.5) * 0.35) * (1.0 - fresh * 0.92);
+  float crust = off * smoothstep(0.28, 0.72, surf.b + (broad - 0.5) * 0.3) * (1.0 - 0.7 * fresh);
+  float slush = smoothstep(0.45, 0.85, shade.a + (broad - 0.5) * 0.3) * (1.0 - fresh);
+  float powder = off * (1.0 - crust);
+
+  vec2 s = g;
+  float lumps = 0.0, groove = 0.0, pass = 0.0;
+  // Groomed snow: fine ridges left by the piste basher, in passes 5.2 m wide.
+  float good = smoothstep(0.3, 0.12, abs(length(piste.zw) - 1.0));
+  float groomed = on * good * (1.0 - smoothstep(0.02, 0.4, mogul)) * (1.0 - 0.85 * ice) * (1.0 - fresh * 0.94) * (1.0 - clamp(dug * 22.0 + scraped * 1.3, 0.0, 1.0)) * (1.0 - 0.6 * slush);
+  if (groomed > 0.0) {
+    float K = 6.28318 / 0.17, u = piste.x + 0.03 * sin(p.x * 0.21) + 0.02 * vnoise(p * 0.8);
+    float w = max(fwidth(u), 1e-5);
+    float sharp = 1.0 - smoothstep(0.05, 0.13, w);
+    float wave = u * K;
+    groove = -cos(wave) * sharp;
+    s += piste.zw * sin(wave) * 0.36 * groomed * sharp;
+    float lane = u / 5.2, seam = abs(fract(lane) - 0.5);
+    pass = (mod(floor(lane), 2.0) * 2.0 - 1.0) * (1.0 - smoothstep(0.7, 2.6, w)) * groomed;
+    float line = smoothstep(0.47, 0.492, seam) * (1.0 - smoothstep(0.05, 0.6, w));
+    s += piste.zw * sign(fract(lane) - 0.5) * line * 0.4 * groomed;
+  }
+  // Moguls are worn hard and shiny on top, soft in the troughs.
+  if (mogul > 0.01) {
+    float fade = 1.0 - smoothstep(0.6, 2.4, grazing);
+    vec2 q = vec2(p.x + p.y, p.x - p.y) * MK;
+    float a = 0.5 + 0.5 * cos(q.x), b = 0.5 + 0.5 * cos(q.y), da = -0.5 * sin(q.x) * MK, db = -0.5 * sin(q.y) * MK;
+    s += mogul * MH * vec2(da * b + a * db, da * b - a * db) * fade;
+    lumps += mogul * (a * b - 0.35) * 0.5 * fade;
+  }
+  // The bank of pushed snow along the edge.
+  { float e = (piste.y - 2.2) / 1.7; s += piste.zw * sign(piste.x) * bankAt(piste.y) * -2.0 * e / 1.7 * step(-3.0, e) * step(e, 3.0) * good; }
+
+  // Lumps, hollows and wind ripples, from big to small as you come closer.
+  float near1 = 1.0 - smoothstep(0.02, 0.09, grazing), near2 = 1.0 - smoothstep(0.1, 0.5, grazing), near3 = 1.0 - smoothstep(0.8, 5.0, grazing);
+  float soft = mix(0.35, 1.0, max(powder, fresh * 0.6)) * (1.0 - 0.75 * ice);
+  if (near3 > 0.0) { vec3 r = relief(p + 3.7, 41.0, 1.15 * off * soft); s += r.xy * near3; lumps += r.z * 0.5 * near3; }
+  if (near2 > 0.0) { vec3 r = relief(p.yx * vec2(1.0, -1.0), 7.3, mix(0.012, 0.15, off) * soft + 0.05 * slush); s += vec2(-r.y, r.x) * near2; lumps += r.z * 1.4 * near2; }
+  if (near1 > 0.0) { vec3 r = relief(p, 1.7, (0.011 + 0.026 * powder + 0.03 * slush + 0.02 * bank * 6.0) * (1.0 - 0.7 * ice)); s += r.xy * near1; lumps += r.z * 5.0 * near1; }
+  if (crust > 0.0) {
+    // Sastrugi: the wind carves hard ripples, steep on the side it comes from.
+    float u = dot(p, W), v = p.x * W.y - p.y * W.x, warp = vnoise(vec2(u * 0.35, v * 0.9)) * 2.6 + vnoise(p * 0.11) * 5.0;
+    for (int i = 0; i < 2; i++) {
+      float size = i == 0 ? 2.4 : 0.55, f = fract(u / size + warp * (i == 0 ? 1.0 : 1.7)), k = f < 0.25 ? -0.55 : 0.2;
+      float fade = 1.0 - smoothstep(size * 0.06, size * 0.3, grazing);
+      s += W * k * crust * fade * smoothstep(0.25, 0.6, vnoise(vec2(u * 0.5 / size, v * 1.4 / size) + 7.0));
+    }
+  }
+  s += digSlope;
+
+  float grain; vec3 tilt = vec3(0.0); float flash = 0.0;
+  vec3 n = normalize(vec3(-s.x, 1.0, -s.y));
+  // Crystal grains.
+  float grit = (1.0 - smoothstep(6.0, 34.0, dist)) * (1.0 - 0.8 * ice);
+  vec2 local = mod(vLocal, 64.0);
+  flash = crystals(local, px, n, view, tilt, grain);
+  n = normalize(n + tilt * grit * mix(0.3, 0.52, max(powder, slush)));
+
+  // Colours.
+  vec3 albedo = vec3(0.9, 0.925, 0.95);
+  albedo *= 1.0 + grain * 0.24 * grit;
+  albedo *= 1.0 + pass * 0.022;
+  albedo = mix(albedo, vec3(0.93, 0.945, 0.96), cover * 0.6);
+  albedo = mix(albedo, vec3(0.83, 0.88, 0.92), crust * 0.5);
+  albedo = mix(albedo, vec3(0.74, 0.79, 0.82), slush * 0.55);
+  albedo *= 1.0 - 0.07 * scraped;
+  float ao = 1.0 - shade.g * 0.5;
+  ao *= clamp(1.0 + lumps * 1.3 + groove * 0.12 * groomed, 0.45, 1.12);
+  ao *= 1.0 - 0.45 * clamp(dug * 3.2, 0.0, 1.0);
+
+  float sun = sunlight(vPos, N0);
+  float thin = clamp(0.25 + powder * 0.3 + bank * 7.0 + crust * 0.3 + lumps * 1.2 + mogul * 0.25, 0.0, 1.0) * (1.0 - ice);
+  float inside = clamp(dug * 4.5, 0.0, 1.0) * (1.0 - 0.6 * smoothstep(0.0, 0.7, abs(s.x) + abs(s.y)));
+  vec3 col = snowLight(albedo, n, view, sun, ao, thin, inside);
+
+  // Ice: clear, hard and blue, with the sky in it.
+  if (ice > 0.0) {
+    float veins = vnoise(p * 0.9 + vnoise(p * 0.35) * 3.0), crack = smoothstep(0.035, 0.0, abs(veins - 0.5)) * near2;
+    vec3 ni = normalize(mix(N0, n, 0.35)), r = reflect(-view, ni);
+    float fres = 0.05 + 0.95 * pow(1.0 - sat(dot(ni, view)), 5.0);
+    vec3 deep = mix(vec3(0.2, 0.44, 0.6), vec3(0.42, 0.64, 0.75), veins) + crack * 0.2;
+    vec3 body = snowLight(deep, ni, view, sun, ao, 0.0, 0.25);
+    float spec = pow(sat(dot(r, uSunDir)), 340.0) * 26.0 + pow(sat(dot(r, uSunDir)), 30.0) * 0.55;
+    col = mix(col, body + skyColor(normalize(vec3(r.x, abs(r.y) + 0.02, r.z))) * fres + uSunColor * spec * sun * 0.4, ice * 0.82);
+  }
+  // Smooth hard snow has a soft sheen towards the sun. New snow has none.
+  float sheen = pow(sat(dot(normalize(uSunDir + view), n)), 26.0) * (0.06 + 0.3 * groomed + 0.2 * mogul + 0.25 * crust + 0.3 * slush);
+  col += uSunColor * sheen * sun * 0.42 * (1.0 - cover * 0.7);
+
+  // Rock shows where snow can't lie.
+  float bare = steep + (broad - 0.5) * 0.5 + surf.b * 0.16 - fresh * 0.3;
+  float rocky = smoothstep(0.92, 1.12, bare) * smoothstep(-2.0, 6.0, piste.y);
+  if (rocky > 0.0) {
+    vec4 r = rockAt(vPos, N0);
+    vec4 r2 = rockAt(vPos * 0.17 + 5.0, N0);
+    float h = mix(r.a, r2.a, 0.45);
+    float strata = vnoise(vec2(vPos.y * 0.16 + vnoise(p * 0.02) * 6.0, dot(p, vec2(0.004)))) ;
+    // Snow holds on to the ledges.
+    float ledge = smoothstep(0.2, 0.75, bare * 0.62 + (h - 0.5) * 1.5 - (vnoise(vec2(vPos.y * 0.5, dot(p, vec2(0.09, 0.07)))) - 0.5) * 0.7);
+    rocky *= ledge;
+    vec3 stone = mix(r.rgb, r2.rgb, 0.5);
+    stone = mix(vec3(dot(stone, vec3(0.33))), stone, 0.6) * mix(vec3(0.38, 0.39, 0.45), vec3(0.62, 0.55, 0.5), strata);
+    vec3 nr = normalize(N0 + (h - 0.5) * vec3(N0.x, -0.8, N0.z) * 1.1);
+    col = mix(col, solidLight(stone, nr, sun, ao * (0.5 + 0.6 * h)), rocky);
+  }
+  // Glints: facets that happen to face you, sparse and very bright.
+  float glint = flash * (1.0 - rocky) * (1.0 - 0.6 * ice) * smoothstep(260.0, 30.0, dist) * (0.4 + 0.6 * max(powder, max(cover, groomed * 0.6)));
+  col += (uSunColor * 1.2 + 0.3) * glint * sun * 11.0;
+  // Under a clouded sky they still twinkle, faintly.
+  col += uFill * glint * 0.5 * uCloud;
+
+  // Distant forest, beyond where trees are drawn one by one.
+  float woods = shade.b * smoothstep(${'WOOD_NEAR'}, ${'WOOD_FAR'}, dist);
+  if (woods > 0.02) {
+    float t = vnoise(p / 7.0) * 0.55 + vnoise(p / 3.1) * 0.45, crown = smoothstep(1.0 - woods * 1.15, 1.1 - woods * 1.05, t);
+    vec3 green = mix(vec3(0.035, 0.07, 0.062), vec3(0.09, 0.13, 0.11), t);
+    green = mix(green, vec3(0.62, 0.68, 0.74), 0.1 + 0.55 * fresh);
+    col = mix(col, solidLight(green, normalize(N0 + vec3(0.0, 0.6, 0.0)), sun * 0.75, ao), crown * min(1.0, woods * 1.7));
+  }
+
+  // Spindrift: the wind drags loose snow along the ground like smoke.
+  float blow = uSpin * (0.25 + 0.75 * smoothstep(0.1, 0.6, surf.b + N0.y * 0.1)) * (1.0 - 0.75 * shade.b) * smoothstep(1.5, 12.0, dist) * smoothstep(1500.0, 200.0, dist);
+  if (blow > 0.004) {
+    vec2 dir = normalize(uWind.xz + 1e-3);
+    float len = length(uWind.xz), u = dot(p, dir) - uTime * len * 1.25, v = p.x * dir.y - p.y * dir.x;
+    v += (vnoise(vec2(u * 0.05, v * 0.12)) - 0.5) * 7.0;
+    float a = vnoise(vec2(u * 0.06, v * 0.55)), b = vnoise(vec2(u * 0.17 + uTime * 0.4, v * 1.7)), c = vnoise(vec2(u * 0.021, v * 0.08));
+    float smoke = smoothstep(0.42, 0.95, a * 0.6 + b * 0.4) * smoothstep(0.3, 0.75, c);
+    col = mix(col, (uSunColor * (0.32 + 0.5 * pow(sat(dot(-view, uSunDir)), 4.0)) * sun + uFill * 0.95) * 0.95, sat(smoke * blow * 1.35));
+  }
+  gl_FragColor = vec4(haze(col, vPos), 1.0);
+}`
+
+function gridGeometry(n, hole) {
+  const h = n / 2, pos = new Float32Array((n + 1) * (n + 1) * 3), index = []
+  for (let j = 0, k = 0; j <= n; j++)
+    for (let i = 0; i <= n; i++) {
+      pos[k++] = i - h
+      pos[k++] = j - h
+      pos[k++] = 0
+    }
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      if (hole && abs(i + 0.5 - h) < hole && abs(j + 0.5 - h) < hole) continue
+      const a = j * (n + 1) + i, b = a + 1, c = a + n + 1, d = c + 1
+      if ((i + j) % 2) index.push(a, c, b, b, c, d)
+      else index.push(a, c, d, a, d, b)
+    }
+  const g = new T.InstancedBufferGeometry()
+  g.setAttribute('position', new T.BufferAttribute(pos, 3))
+  g.setIndex(new T.BufferAttribute(new Uint32Array(index), 1))
+  return g
+}
+
+function texture(data, n, format, type, filter = T.LinearFilter) {
+  const t = new T.DataTexture(data, n, n, format, type)
+  t.magFilter = t.minFilter = filter
+  t.needsUpdate = true
+  return t
+}
+
+const picture = (url) => new Promise((done, fail) => {
+  const i = new Image()
+  i.onload = () => done(i)
+  i.onerror = () => fail(new Error('Could not load ' + url))
+  i.src = url
+})
+
+export async function loadPictures() {
+  const [snow, rock] = await Promise.all([picture('./textures/snow-height.webp'), picture('./textures/rock.webp')])
+  // Heights to slopes, so that patches of different sizes simply add up. (From RC Flight Sim.)
+  const n = 512, c = document.createElement('canvas')
+  c.width = c.height = n
+  const g = c.getContext('2d', { willReadFrequently: true })
+  g.drawImage(snow, 0, 0, n, n)
+  const p = g.getImageData(0, 0, n, n).data, out = new Uint8Array(n * n * 4), at = (x, y) => p[(((y + n) % n) * n + ((x + n) % n)) * 4]
+  for (let y = 0, k = 0; y < n; y++)
+    for (let x = 0; x < n; x++, k += 4) {
+      out[k] = clamp(128 + (at(x + 1, y) - at(x - 1, y)) * 2, 0, 255)
+      out[k + 1] = clamp(128 + (at(x, y + 1) - at(x, y - 1)) * 2, 0, 255)
+      out[k + 2] = at(x, y)
+      out[k + 3] = 255
+    }
+  const relief = texture(out, n, T.RGBAFormat, T.UnsignedByteType)
+  const stone = new T.Texture(rock)
+  for (const t of [relief, stone]) {
+    t.wrapS = t.wrapT = T.RepeatWrapping
+    t.minFilter = T.LinearMipmapLinearFilter
+    t.generateMipmaps = true
+    t.anisotropy = 4
+    t.needsUpdate = true
+  }
+  stone.colorSpace = T.NoColorSpace
+  DATA.uRelief.value = relief
+  DATA.uRock.value = stone
+}
+
+export class Terrain {
+  constructor(world, stage) {
+    this.world = world
+    const q = stage.quality, n = q.grid, levels = q.levels
+    this.cell = q.cell
+    this.n = n
+    const count = GRID * GRID
+    DATA.uHeight.value = texture(world.H, N, T.RedFormat, T.FloatType, T.NearestFilter)
+    const edges = new Float32Array(count * 2), surf = new Uint8Array(count * 4), byte = (v) => clamp(v) * 255
+    for (let k = 0; k < count; k++) {
+      edges[k * 2] = world.across[k]
+      edges[k * 2 + 1] = world.edge[k]
+      surf[k * 4] = byte(world.ice[k])
+      surf[k * 4 + 1] = byte(world.mogul[k])
+      surf[k * 4 + 2] = byte(world.scour[k])
+      surf[k * 4 + 3] = byte(world.drift[k])
+    }
+    DATA.uEdge.value = texture(edges, GRID, T.RGFormat, T.FloatType, T.NearestFilter)
+    DATA.uSurface.value = texture(surf, GRID, T.RGBAFormat, T.UnsignedByteType)
+    DATA.uLake.value.set(world.lake.x, world.lake.z, world.lake.rx, world.lake.rz)
+    this.#slopes(stage.renderer)
+
+    // Mountain shadow, occlusion, forest and slush.
+    this.shade = new Uint8Array(count * 4)
+    for (let k = 0; k < count; k++) {
+      this.shade[k * 4] = 255
+      this.shade[k * 4 + 1] = byte(world.occlusion[k])
+      this.shade[k * 4 + 2] = byte(world.forest[k])
+      this.shade[k * 4 + 3] = byte(world.slush[k])
+    }
+    U.uShade.value = texture(this.shade, GRID, T.RGBAFormat, T.UnsignedByteType)
+    // Half-resolution heights are plenty for the shadows of whole mountains.
+    this.low = new Float32Array(count)
+    for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) this.low[j * GRID + i] = world.H[j * 2 * N + i * 2]
+
+    const uniforms = { ...U, ...DATA, uHalf: { value: n / 2 } }
+    const fragmentShader = FRAGMENT.replace('WOOD_NEAR', q.woods[0].toFixed(1)).replace('WOOD_FAR', q.woods[1].toFixed(1))
+    this.material = new T.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader })
+    this.level = Array.from({ length: levels }, (_, i) => ({ cell: q.cell * 2 ** i }))
+    this.parts = [[0, 1, 0], [1, levels, n / 4 - 2]].map(([a, b, hole]) => {
+      const g = gridGeometry(n, hole), at = new T.InstancedBufferAttribute(new Float32Array((b - a) * 3), 3)
+      at.setUsage(T.DynamicDrawUsage)
+      g.setAttribute('aLevel', at)
+      g.instanceCount = b - a
+      const m = new T.Mesh(g, this.material)
+      m.frustumCulled = false
+      stage.scene.add(m)
+      return { at, from: a, to: b }
+    })
+    this.#kickers(stage, uniforms, fragmentShader)
+    this.#distance(stage)
+  }
+
+  // Slopes of the smooth surface, with smaller copies for the distance.
+  #slopes(renderer) {
+    const target = new T.WebGLRenderTarget(N, N, { format: T.RGFormat, type: T.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter })
+    target.texture.anisotropy = 4
+    const m = screenMaterial('precision highp sampler2D; uniform sampler2D uHeight; ' + /* glsl */ `
+      float h(ivec2 p) { return texelFetch(uHeight, clamp(p, ivec2(0), ivec2(${N - 1})), 0).r; }
+      void main() { ivec2 p = ivec2(gl_FragCoord.xy); vec3 w = vec3(1.0, 4.0, 1.0) / 6.0; vec2 g = vec2(0.0);
+        for (int i = -1; i <= 1; i++) { g.x += w[i + 1] * (h(p + ivec2(1, i)) - h(p + ivec2(-1, i))); g.y += w[i + 1] * (h(p + ivec2(i, 1)) - h(p + ivec2(i, -1))); }
+        gl_FragColor = vec4(g / ${(2 * STEP).toFixed(1)}, 0.0, 1.0); }`, { uHeight: DATA.uHeight })
+    pass(renderer, m, target)
+    renderer.setRenderTarget(null)
+    DATA.uSlope.value = target.texture
+  }
+
+  // Jumps are small patches of the same snow, laid on top.
+  #kickers(stage, uniforms, fragmentShader) {
+    const w = this.world, pos = [], slope = [], index = []
+    const paint = []
+    for (const k of w.kickers) {
+      const nu = 20, nv = 14, base = pos.length / 3, half = k.w + 1.05
+      const at = (s, v) => {
+        const x = k.x + k.dx * s * k.len + k.dz * v, z = k.z + k.dz * s * k.len - k.dx * v
+        return [x, z, k.h * max(0, s) ** 1.75 * smooth(k.w + 1, k.w, abs(v))]
+      }
+      for (let i = 0; i <= nu; i++)
+        for (let j = 0; j <= nv; j++) {
+          const s = i / nu, v = (j / nv - 0.5) * 2 * half, [x, z, up] = at(s, v)
+          pos.push(x, w.ground(x, z) + up + (up > 0.02 ? 0.02 : -0.04), z)
+          const ds = (at(min(1, s + 0.02), v)[2] - at(s - 0.02, v)[2]) / ((min(1, s + 0.02) - s + 0.02) * k.len), dv = (at(s, v + 0.1)[2] - at(s, v - 0.1)[2]) / 0.2
+          slope.push(k.dx * ds + k.dz * dv, k.dz * ds - k.dx * dv)
+          if (i && j) {
+            const d = base + i * (nv + 1) + j
+            index.push(d, d - 1, d - nv - 2, d, d - nv - 2, d - nv - 1)
+          }
+        }
+      // The face under the lip.
+      const lip = pos.length / 3
+      for (let j = 0; j <= nv; j++) {
+        const [x, z, up] = at(1, (j / nv - 0.5) * 2 * half)
+        for (const y of [up, -0.3]) {
+          pos.push(x + k.dx * (y > 0 ? 0 : 0.25), w.ground(x, z) + y, z + k.dz * (y > 0 ? 0 : 0.25))
+          slope.push(-k.dx * 2.4, -k.dz * 2.4)
+        }
+        if (j) {
+          const d = lip + j * 2
+          index.push(d, d - 2, d - 1, d, d - 1, d + 1)
+        }
+      }
+      paint.push(k)
+    }
+    const g = new T.BufferGeometry()
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+    g.setAttribute('aSlope', new T.Float32BufferAttribute(slope, 2))
+    g.setIndex(index)
+    const m = new T.Mesh(g, new T.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader, defines: { PATCH: 1 }, side: T.DoubleSide }))
+    stage.scene.add(m)
+    this.jumps = m
+  }
+
+  // The ranges beyond the edge of the map.
+  #distance(stage) {
+    const n = FAR_GRID, h = this.world.far, pos = new Float32Array(n * n * 3), slope = new Float32Array(n * n * 2), index = []
+    this.farSun = new Uint8Array(n * n).fill(255)
+    const x1 = X0 + SIZE, z1 = Z0 + SIZE
+    for (let j = 0, k = 0; j < n; j++)
+      for (let i = 0; i < n; i++, k++) {
+        const x = FAR0 + i * FAR_CELL, z = FAR0 + j * FAR_CELL, inside = min(x - X0, x1 - x, z - Z0, z1 - z)
+        pos.set([x, h[k] - 30 * smooth(60, 300, inside), z], k * 3)
+        const l = j * n + max(0, i - 1), r = j * n + min(n - 1, i + 1), u = max(0, j - 1) * n + i, d = min(n - 1, j + 1) * n + i
+        slope[k * 2] = (h[r] - h[l]) / (2 * FAR_CELL)
+        slope[k * 2 + 1] = (h[d] - h[u]) / (2 * FAR_CELL)
+        if (i && j && inside < 400) index.push(k - n - 1, k - 1, k, k - n - 1, k, k - n)
+      }
+    const g = new T.BufferGeometry()
+    g.setAttribute('position', new T.BufferAttribute(pos, 3))
+    g.setAttribute('aSlope', new T.BufferAttribute(slope, 2))
+    this.farLit = new T.BufferAttribute(this.farSun, 1, true)
+    g.setAttribute('aSun', this.farLit)
+    g.setIndex(index)
+    const m = new T.Mesh(g, new T.ShaderMaterial({
+      uniforms: { ...U, ...DATA },
+      vertexShader: COMMON + 'attribute vec2 aSlope; attribute float aSun; varying vec3 vPos; varying vec2 vSlope; varying float vSun; void main() { vPos = position; vSlope = aSlope; vSun = aSun; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
+      fragmentShader: COMMON + SHADOW + /* glsl */ `
+        varying vec3 vPos; varying vec2 vSlope; varying float vSun; uniform sampler2D uRelief;
+        void main() {
+          vec2 p = vPos.xz, rim = abs(p - vec2(${(X0 + SIZE / 2 - 4).toFixed(1)}, ${(Z0 + SIZE / 2 - 4).toFixed(1)}));
+          if (max(rim.x, rim.y) < ${(SIZE / 2 - 60).toFixed(1)}) discard;
+          vec3 a = texture2D(uRelief, p / 2900.0).rgb, b = texture2D(uRelief, p.yx / 700.0).rgb, c = texture2D(uRelief, p / 190.0).rgb;
+          float high = smoothstep(200.0, 900.0, vPos.y);
+          vec2 s = vSlope * 1.15 + ((a.xy - 0.5) * 1.5 + (b.xy - 0.5).yx * 1.6 + (c.xy - 0.5)) * (0.3 + 0.7 * high);
+          vec3 n = normalize(vec3(-s.x, 1.0, -s.y)), view = normalize(cameraPosition - vPos);
+          float ao = 0.72 + (a.z - 0.43) * 1.0, sun = vSun * (1.0 - 0.93 * uCloud), steep = length(s);
+          vec3 col = snowLight(vec3(0.9, 0.925, 0.95), n, view, sun, ao, 0.2, 0.0);
+          float rock = smoothstep(0.78, 1.15, steep + (b.z - 0.43) * 1.6 - uFresh * 0.6) * smoothstep(120.0, 500.0, vPos.y);
+          col = mix(col, solidLight(mix(vec3(0.15, 0.16, 0.19), vec3(0.27, 0.25, 0.25), b.z), n, sun, ao), rock * 0.86);
+          float wood = smoothstep(860.0, 560.0, vPos.y + (a.z - 0.43) * 700.0) * smoothstep(30.0, 110.0, vPos.y) * smoothstep(0.3, 0.55, b.z + (c.z - 0.43) * 0.8 + steep * 0.12) * (1.0 - rock);
+          col = mix(col, solidLight(mix(vec3(0.05, 0.085, 0.08), vec3(0.62, 0.68, 0.74), 0.1 + 0.5 * smoothstep(0.02, 0.2, uFresh)), n, sun * 0.8, ao), wood * 0.88);
+          gl_FragColor = vec4(haze(col, vPos), 1.0);
+        }`,
+    }))
+    m.frustumCulled = false
+    stage.scene.add(m)
+  }
+
+  // Which slopes the sun reaches. Called when the sun has moved.
+  sun() {
+    const d = U.uSunDir.value, flat = hypot(d.x, d.z) || 1e-3, fall = d.y / flat
+    const inner = sweep(this.low, GRID, CELL, -d.x / flat, -d.z / flat, fall)
+    const wide = 1.5 + 3 / max(0.15, d.y)
+    for (let k = 0; k < inner.length; k++) this.shade[k * 4] = 255 * (1 - smooth(0, wide, inner[k]))
+    U.uShade.value.needsUpdate = true
+    const outer = sweep(this.world.far, FAR_GRID, FAR_CELL, -d.x / flat, -d.z / flat, fall)
+    for (let k = 0; k < outer.length; k++) this.farSun[k] = 255 * (1 - smooth(0, 50, outer[k]))
+    this.farLit.needsUpdate = true
+  }
+  // 0..1: is this place in the shadow of a mountain?
+  lit(x, z) {
+    const i = clamp(Math.round((x - X0) / CELL), 0, GRID - 1), j = clamp(Math.round((z - Z0) / CELL), 0, GRID - 1)
+    return this.shade[(j * GRID + i) * 4] / 255
+  }
+
+  update(x, z) {
+    DATA.uCentre.value.set(x, z)
+    for (const part of this.parts) {
+      for (let l = part.from; l < part.to; l++) {
+        const c = this.level[l].cell
+        part.at.setXYZ(l - part.from, c, Math.round(x / (2 * c)) * 2 * c, Math.round(z / (2 * c)) * 2 * c)
+      }
+      part.at.needsUpdate = true
+    }
+  }
+}

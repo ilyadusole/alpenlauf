@@ -1,0 +1,348 @@
+// The light everything shares: sun, blue skylight, haze, shadows and the way snow scatters light.
+import * as T from 'three'
+
+const v3 = () => ({ value: new T.Vector3() })
+// Every material points at these same objects, so changing one changes the whole scene.
+export const U = {
+  uSunDir: { value: new T.Vector3(0.5, 0.4, 0.6).normalize() },
+  uSunColor: v3(),
+  uSkyTop: v3(),
+  uSkyLow: v3(),
+  uGlow: v3(),
+  uFill: v3(), // skylight on the snow: this is what turns the shadows blue
+  uBounce: v3(),
+  uFog: { value: 0.00012 },
+  uCloud: { value: 0 },
+  uTime: { value: 0 },
+  uFresh: { value: 0 }, // metres of new snow lying on everything
+  uSnowfall: { value: 0 },
+  uWind: { value: new T.Vector3(4, 0, 5) },
+  uPlayer: v3(),
+  uShade: { value: null }, // mountain shadow, occlusion, forest, slush
+  uShadowNear: { value: null },
+  uShadowFar: { value: null },
+  uNear: { value: new T.Matrix4() },
+  uFar: { value: new T.Matrix4() },
+  uGrain: { value: null },
+  uPixel: { value: 0.001 }, // size of a pixel, in metres, one metre away
+}
+
+export const COMMON = /* glsl */ `
+precision highp float;
+precision highp sampler2DShadow;
+uniform vec3 uSunDir, uSunColor, uSkyTop, uSkyLow, uGlow, uFill, uBounce, uWind, uPlayer;
+uniform float uFog, uCloud, uTime, uFresh, uSnowfall, uPixel;
+uniform sampler2D uShade;
+uniform sampler2DShadow uShadowNear, uShadowFar;
+uniform mat4 uNear, uFar;
+float sat(float x) { return clamp(x, 0.0, 1.0); }
+float hash21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+vec3 hash23(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
+float vnoise(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x), mix(hash21(i + vec2(0, 1)), hash21(i + 1.0), f.x), f.y); }
+vec3 skyColor(vec3 d) {
+  float up = max(d.y, 0.0), s = max(dot(d, uSunDir), 0.0);
+  vec3 c = mix(uSkyLow, uSkyTop, 1.0 - exp(-up * 3.4));
+  float low = exp(-up * 5.0);
+  return c + uGlow * (pow(s, 4.0) * 0.34 * low + pow(s, 24.0) * 0.4 + pow(s, 220.0) * 0.7) * (1.0 - 0.85 * uCloud);
+}
+// Haze that thins with height and scatters blue light first, so that distance turns things blue.
+vec3 haze(vec3 col, vec3 pos) {
+  vec3 v = pos - cameraPosition;
+  float dist = length(v), k = 0.0011, dy = v.y * k;
+  vec3 d = v / max(dist, 0.001);
+  float path = abs(dy) < 0.001 ? 1.0 : (1.0 - exp(-dy)) / dy;
+  float depth = uFog * exp(-cameraPosition.y * k) * path * dist + uSnowfall * dist * 0.0042;
+  vec3 through = exp(-depth * vec3(0.72, 1.0, 1.42));
+  vec3 air = skyColor(normalize(vec3(d.x, max(d.y, 0.0) * 0.5 + 0.015, d.z)));
+  return col * through + air * (1.0 - through);
+}
+`
+export const SHADOW = /* glsl */ `
+vec2 worldUv(vec2 p) { return (p - vec2(-4096.0, -6400.0)) / 8192.0 + 0.5 / 1024.0; }
+float sunMap(sampler2DShadow map, mat4 m, vec3 p, float soft, out float inside) {
+  vec3 q = (m * vec4(p, 1.0)).xyz;
+  vec2 e = abs(q.xy - 0.5);
+  inside = 1.0 - smoothstep(0.42, 0.495, max(e.x, e.y));
+  if (inside <= 0.0 || q.z > 1.0) return 1.0;
+  float a = hash21(gl_FragCoord.xy) * 6.283, s = 0.0;
+  mat2 r = mat2(cos(a), sin(a), -sin(a), cos(a));
+  s += texture(map, vec3(q.xy + r * vec2(-0.7, -0.35) * soft, q.z));
+  s += texture(map, vec3(q.xy + r * vec2(0.55, -0.62) * soft, q.z));
+  s += texture(map, vec3(q.xy + r * vec2(-0.28, 0.75) * soft, q.z));
+  s += texture(map, vec3(q.xy + r * vec2(0.8, 0.42) * soft, q.z));
+  s += texture(map, vec3(q.xy, q.z));
+  return s * 0.2;
+}
+// Sunlight reaching a point: nearby things, distant trees, then whole mountains.
+float sunlight(vec3 p, vec3 n) {
+  float near, far, base = 0.0;
+  float a = sunMap(uShadowNear, uNear, p + n * 0.035, 0.00085, near);
+  float b = sunMap(uShadowFar, uFar, p + n * 0.6, 0.0013, far);
+  float s = mix(1.0, mix(b, min(a, mix(b, 1.0, 0.85)), near), max(far, near));
+  if (far <= 0.0) s = 1.0;
+  return s * texture2D(uShade, worldUv(p.xz)).r * (1.0 - 0.93 * uCloud);
+}
+// Snow is not a surface but a deep pile of clear crystals. Light enters, bounces about and leaves
+// somewhere else. Red is absorbed first, so what comes from deep inside is blue.
+vec3 snowLight(vec3 albedo, vec3 n, vec3 view, float sun, float ao, float thin, float inside) {
+  float ndl = dot(n, uSunDir);
+  vec3 wrap = vec3(0.07, 0.15, 0.31);
+  vec3 lit = clamp((ndl + wrap) / (1.0 + wrap), 0.0, 1.0);
+  // The edges of shadows glow blue where light has seeped in sideways.
+  vec3 seep = pow(vec3(sun), vec3(1.4, 1.0, 0.66));
+  vec3 sky = mix(uBounce, uFill, 0.5 + 0.5 * n.y) * ao;
+  vec3 col = uSunColor * lit * seep + sky;
+  // Thin crests and loose banks pass sunlight from behind.
+  float behind = pow(sat(dot(-view, normalize(uSunDir + n * 0.3))), 3.0);
+  col += uSunColor * vec3(0.42, 0.78, 1.0) * behind * thin * (0.25 + 0.75 * sun) * 0.9;
+  // Down in a track, light arrives through its walls.
+  col += (uFill * 0.5 + uSunColor * 0.16 * sun) * vec3(0.05, 0.55, 1.0) * inside;
+  return albedo * col;
+}
+vec3 solidLight(vec3 albedo, vec3 n, float sun, float ao) {
+  return albedo * (uSunColor * max(dot(n, uSunDir), 0.0) * sun + mix(uBounce, uFill, 0.5 + 0.5 * n.y) * ao);
+}
+`
+// Real snow is a heap of crystals. Each has its own facet, which lights up when it mirrors the sun
+// to the eye, so the field flashes as you move. The grains keep a constant size on screen.
+export const CRYSTALS = /* glsl */ `
+float crystalLayer(vec2 p, float size, vec3 n, vec3 h, float rough, inout vec3 tilt) {
+  vec2 c = floor(p / size), f = p / size - c - 0.5;
+  vec3 r = hash23(c);
+  vec2 o = f - (r.xy - 0.5) * 0.7;
+  float body = smoothstep(0.62, 0.12, length(o));
+  tilt += vec3(r.x - 0.5, 0.0, r.y - 0.5) * body;
+  vec3 facet = normalize(n + (hash23(c + 71.7) * 2.0 - 1.0) * rough);
+  float flash = pow(sat(dot(facet, h)), 900.0) * step(0.55, r.z);
+  return flash * smoothstep(0.5, 0.05, length(o)) ;
+}
+// Returns the strength of the flashes, and leans the normal of each grain.
+float crystals(vec2 p, float px, vec3 n, vec3 view, out vec3 tilt, out float grain) {
+  vec3 h = normalize(uSunDir + view);
+  tilt = vec3(0.0);
+  float level = log2(max(px * 2.4, 0.0045)), f = fract(level), s = exp2(floor(level));
+  vec3 a = vec3(0.0), b = vec3(0.0);
+  float x = crystalLayer(p, s, n, h, 0.42, a), y = crystalLayer(p + 13.7, s * 2.0, n, h, 0.42, b);
+  tilt = mix(a, b, f);
+  grain = tilt.x + tilt.z;
+  return mix(x, y, f);
+}
+`
+
+// Two sun shadow maps: a sharp one around the skier and a wide one for the forest.
+class ShadowMap {
+  constructor(size, half, depth) {
+    this.size = size
+    this.half = half
+    this.camera = new T.OrthographicCamera(-half, half, half, -half, 1, depth)
+    this.depth = depth
+    this.target = new T.WebGLRenderTarget(size, size, { depthBuffer: true })
+    this.target.depthTexture = new T.DepthTexture(size, size, T.UnsignedIntType)
+    this.target.depthTexture.compareFunction = T.LessEqualCompare
+    this.target.depthTexture.magFilter = this.target.depthTexture.minFilter = T.LinearFilter
+    this.matrix = new T.Matrix4()
+  }
+  aim(centre) {
+    const sun = U.uSunDir.value, cam = this.camera, texel = (2 * this.half) / this.size
+    cam.up.set(0, 1, 0)
+    cam.position.set(0, 0, 0)
+    cam.lookAt(-sun.x, -sun.y, -sun.z)
+    cam.updateMatrixWorld()
+    // Move in whole texels, so that shadow edges don't crawl.
+    const local = centre.clone().applyMatrix4(cam.matrixWorld.clone().invert())
+    local.x = Math.round(local.x / texel) * texel
+    local.y = Math.round(local.y / texel) * texel
+    local.z += this.depth * 0.5
+    cam.position.copy(local.applyMatrix4(cam.matrixWorld))
+    cam.updateMatrixWorld()
+    this.matrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5 - 0.0004, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse)
+  }
+}
+
+const SKY_FRAGMENT = COMMON + /* glsl */ `
+varying vec3 vDir;
+float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; } return s; }
+uniform float uStars;
+void main() {
+  vec3 d = normalize(vDir);
+  vec3 c = skyColor(d);
+  float s = max(dot(d, uSunDir), 0.0);
+  // High, combed-out cirrus, brightest towards the sun.
+  if (d.y > 0.01) {
+    vec2 q = d.xz / (d.y + 0.16);
+    vec2 w = q + uTime * vec2(0.0022, 0.0031);
+    float streak = fbm(vec2(w.x * 0.9 + w.y * 0.5, w.y * 0.35 - w.x * 0.2) * 2.6 + fbm(w * 1.3) * 1.3);
+    float cirrus = smoothstep(0.46, 0.86, streak) * smoothstep(0.01, 0.2, d.y);
+    vec3 lit = uSunColor * (0.2 + 0.36 * pow(s, 6.0)) + uFill * 0.5;
+    c = mix(c, lit, cirrus * 0.62 * (1.0 - uCloud));
+    float deck = fbm(w * 1.7 + 4.0) * 0.6 + fbm(w * 4.1) * 0.4;
+    c = mix(c, mix(uSkyLow, uSkyTop, 0.35) * (0.86 + 0.34 * deck) + uGlow * 0.1 * pow(s, 3.0), uCloud * smoothstep(0.0, 0.12, d.y));
+    vec2 cell = floor(d.xz / (d.y + 0.4) * 190.0);
+    c += uStars * step(0.9972, hash21(cell)) * (0.5 + 0.5 * sin(uTime * 2.0 + cell.x)) * smoothstep(0.05, 0.35, d.y) * (1.0 - uCloud);
+  }
+  c += uSunColor * smoothstep(0.99955, 0.99975, dot(d, uSunDir)) * 9.0 * (1.0 - uCloud);
+  gl_FragColor = vec4(c, 1.0);
+}`
+
+const quad = new T.Mesh(new T.PlaneGeometry(2, 2))
+quad.frustumCulled = false
+const quadCamera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+const FULL = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }'
+export function pass(renderer, material, target, clear = false) {
+  quad.material = material
+  renderer.setRenderTarget(target)
+  const auto = renderer.autoClear
+  renderer.autoClear = clear
+  renderer.render(quad, quadCamera)
+  renderer.autoClear = auto
+}
+export const screenMaterial = (fragmentShader, uniforms, more = {}) => new T.ShaderMaterial({ vertexShader: FULL, fragmentShader: 'precision highp float; varying vec2 vUv;\n' + fragmentShader, uniforms, depthTest: false, depthWrite: false, ...more })
+
+export class Stage {
+  constructor(canvas, quality) {
+    const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' })
+    if (!gl) throw new Error('WebGL 2 is unavailable')
+    this.quality = quality
+    this.renderer = new T.WebGLRenderer({ canvas, context: gl })
+    this.renderer.info.autoReset = false
+    this.renderer.autoClear = false
+    this.scene = new T.Scene()
+    this.scene.matrixWorldAutoUpdate = true
+    this.camera = new T.PerspectiveCamera(62, 1, 0.12, 42000)
+    this.near = new ShadowMap(quality.shadow, 42, 700)
+    this.far = new ShadowMap(quality.shadow, 330, 2600)
+    U.uShadowNear.value = this.near.target.depthTexture
+    U.uShadowFar.value = this.far.target.depthTexture
+    U.uNear.value = this.near.matrix
+    U.uFar.value = this.far.matrix
+    this.stars = { value: 0 }
+    this.sky = new T.Mesh(
+      new T.SphereGeometry(30000, 32, 24),
+      new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, uniforms: { ...U, uStars: this.stars }, fragmentShader: SKY_FRAGMENT, vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0); }' }),
+    )
+    this.sky.frustumCulled = false
+    this.sky.renderOrder = -10
+    this.scene.add(this.sky)
+    this.casters = [] // { mesh, near: material, far: material }
+    this.farAt = new T.Vector3(1e9, 0, 0)
+    this.#post()
+  }
+
+  // Register something that casts shadows, with the materials to use in each map.
+  cast(mesh, near, far) {
+    this.casters.push({ mesh, near, far })
+    return mesh
+  }
+
+  #post() {
+    this.scenePass = { tScene: { value: null }, tBloom: { value: null }, tRays: { value: null }, uSun: { value: new T.Vector3() }, uSpeed: { value: 0 }, uExposure: { value: 1 }, uTime: U.uTime, uFlash: { value: 0 }, uWarm: { value: new T.Vector3(1, 1, 1) }, uTint: { value: new T.Vector3(1, 1, 1) } }
+    this.bright = screenMaterial(`uniform sampler2D tScene; uniform float uExposure;
+      void main() { vec2 e = 1.0 / vec2(textureSize(tScene, 0)); vec3 c = vec3(0.0);
+        for (int i = 0; i < 4; i++) { vec3 s = min(texture2D(tScene, vUv + e * (vec2(i % 2, i / 2) * 2.0 - 1.0)).rgb * uExposure, vec3(14.0)); c += s / (1.0 + 0.22 * max(s.r, max(s.g, s.b))); }
+        c *= 0.25; float l = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(c * smoothstep(0.92, 1.9, l), 1.0); }`, { tScene: this.scenePass.tScene, uExposure: this.scenePass.uExposure })
+    this.down = screenMaterial(`uniform sampler2D tIn; void main() { vec2 e = 1.0 / vec2(textureSize(tIn, 0)); vec3 c = texture2D(tIn, vUv).rgb * 4.0;
+        c += texture2D(tIn, vUv + e).rgb + texture2D(tIn, vUv - e).rgb + texture2D(tIn, vUv + vec2(e.x, -e.y)).rgb + texture2D(tIn, vUv + vec2(-e.x, e.y)).rgb; gl_FragColor = vec4(c / 8.0, 1.0); }`, { tIn: { value: null } })
+    this.up = screenMaterial(`uniform sampler2D tIn; void main() { vec2 e = 1.0 / vec2(textureSize(tIn, 0)); vec3 c = vec3(0.0);
+        c += texture2D(tIn, vUv + vec2(-2.0, 0.0) * e).rgb + texture2D(tIn, vUv + vec2(2.0, 0.0) * e).rgb + texture2D(tIn, vUv + vec2(0.0, 2.0) * e).rgb + texture2D(tIn, vUv + vec2(0.0, -2.0) * e).rgb;
+        c += 2.0 * (texture2D(tIn, vUv + e).rgb + texture2D(tIn, vUv - e).rgb + texture2D(tIn, vUv + vec2(e.x, -e.y)).rgb + texture2D(tIn, vUv + vec2(-e.x, e.y)).rgb); gl_FragColor = vec4(c / 12.0, 1.0); }`, { tIn: { value: null } }, { blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor, transparent: true })
+    this.rays = screenMaterial(`uniform sampler2D tIn; uniform vec3 uSun; void main() { vec3 c = vec3(0.0); vec2 p = vUv, s = (uSun.xy - vUv) / 26.0; float w = 1.0;
+        for (int i = 0; i < 26; i++) { p += s; c += texture2D(tIn, p).rgb * w; w *= 0.945; } gl_FragColor = vec4(c / 16.0 * uSun.z, 1.0); }`, { tIn: { value: null }, uSun: this.scenePass.uSun })
+    this.final = screenMaterial(`uniform sampler2D tScene, tBloom, tRays; uniform float uSpeed, uExposure, uTime, uFlash; uniform vec3 uSun, uTint;
+      float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      vec3 film(vec3 x) { x = max(x, 0.0); vec3 a = x * (x * 2.35 + 0.08), b = x * (x * 2.18 + 0.62) + 0.16; return clamp(a / b, 0.0, 1.0); }
+      void main() {
+        vec2 c = vUv - 0.5; vec3 col;
+        float blur = uSpeed * dot(c, c);
+        if (blur > 0.0004) { col = vec3(0.0); for (int i = 0; i < 6; i++) col += texture2D(tScene, vUv - c * blur * (float(i) + h(gl_FragCoord.xy)) / 6.0).rgb; col /= 6.0; }
+        else col = texture2D(tScene, vUv).rgb;
+        col = col * uExposure + texture2D(tBloom, vUv).rgb * 0.13 + texture2D(tRays, vUv).rgb * 0.5;
+        col *= uTint;
+        col = film(col);
+        float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        col = mix(vec3(l), col, 1.16);
+        col *= 1.0 - 0.42 * dot(c, c);
+        col = mix(col, vec3(0.96, 0.98, 1.0), uFlash);
+        col = mix(col * 12.92, 1.055 * pow(max(col, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, col));
+        gl_FragColor = vec4(col + (h(gl_FragCoord.xy + fract(uTime)) - 0.5) / 255.0, 1.0);
+      }`, this.scenePass)
+  }
+
+  size(w, h) {
+    const q = this.quality, ratio = Math.min(devicePixelRatio || 1, q.ratio, Math.sqrt(q.pixels / (w * h)))
+    this.renderer.setPixelRatio(ratio)
+    this.renderer.setSize(w, h, false)
+    this.camera.aspect = w / h
+    this.main?.dispose()
+    for (const t of this.chain || []) t.dispose()
+    const W = Math.round(w * ratio), H = Math.round(h * ratio), half = { type: T.HalfFloatType, depthBuffer: false }
+    this.pixels = H
+    this.main = new T.WebGLRenderTarget(W, H, { type: T.HalfFloatType, samples: q.samples })
+    this.chain = Array.from({ length: 6 }, (_, i) => new T.WebGLRenderTarget(Math.max(2, W >> (i + 1)), Math.max(2, H >> (i + 1)), half))
+    this.shaft = new T.WebGLRenderTarget(Math.max(2, W >> 2), Math.max(2, H >> 2), half)
+  }
+
+  #shadows(focus) {
+    const r = this.renderer, move = this.farAt.distanceTo(focus) > 30 || this.staleSun
+    const maps = [[this.near, 'near']]
+    this.near.aim(focus)
+    if (move) {
+      this.far.aim(focus)
+      this.farAt.copy(focus)
+      this.staleSun = false
+      maps.push([this.far, 'far'])
+    }
+    const hidden = []
+    this.scene.traverse((o) => {
+      if ((o.isMesh || o.isPoints || o.isLine) && o.visible) {
+        hidden.push([o, o.material])
+        o.visible = false
+      }
+    })
+    for (const [map, key] of maps) {
+      for (const c of this.casters) {
+        c.was = hidden.some(([o]) => o === c.mesh)
+        c.mesh.visible = !!c[key] && (c.was || c.shadowOnly)
+        if (c[key]) c.mesh.material = c[key]
+      }
+      r.setRenderTarget(map.target)
+      r.clear()
+      r.render(this.scene, map.camera)
+    }
+    for (const c of this.casters) c.mesh.visible = false
+    for (const [o, m] of hidden) {
+      o.visible = true
+      o.material = m
+    }
+  }
+
+  draw(focus, speed) {
+    const r = this.renderer, cam = this.camera
+    r.info.reset()
+    cam.updateMatrixWorld()
+    U.uPixel.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / this.pixels
+    this.#shadows(focus)
+    r.setRenderTarget(this.main)
+    r.clear()
+    r.render(this.scene, cam)
+    const sun = U.uSunDir.value.clone().multiplyScalar(1000).add(cam.position).project(cam), facing = cam.getWorldDirection(new T.Vector3()).dot(U.uSunDir.value)
+    const s = this.scenePass
+    s.uSun.value.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5, Math.max(0, Math.min(1, facing * 2 - 0.5)) * (1 - U.uCloud.value))
+    s.tScene.value = this.main.texture
+    s.uSpeed.value = speed
+    pass(r, this.bright, this.chain[0])
+    for (let i = 1; i < 6; i++) {
+      this.down.uniforms.tIn.value = this.chain[i - 1].texture
+      pass(r, this.down, this.chain[i])
+    }
+    this.rays.uniforms.tIn.value = this.chain[2].texture
+    pass(r, this.rays, this.shaft)
+    for (let i = 5; i > 0; i--) {
+      this.up.uniforms.tIn.value = this.chain[i].texture
+      pass(r, this.up, this.chain[i - 1])
+    }
+    s.tBloom.value = this.chain[0].texture
+    s.tRays.value = this.shaft.texture
+    pass(r, this.final, null)
+  }
+}
