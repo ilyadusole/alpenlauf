@@ -43,6 +43,7 @@ A gamepad works too. Touch devices get on-screen buttons, and you drag to steer.
 | `world.js`, `park.js`, `lift-lines.js`, `sim.js` | The ski area and the physics. No graphics, so the tests use the same code as the game. |
 | `save.js`, `meter.js` | Saved progress, and the frame times you can switch on in the pause menu (or with F). |
 | `terrain.js`, `deform.js` | Snow surface: ground mesh, snow shader, tracks, drifts, spindrift. |
+| `chunks.js` | The mountain in squares of 256 m, simplified beforehand to four levels of detail (used further off, on Low). |
 | `light.js`, `weather.js` | Sky, shadows, haze, bloom, weather and time of day. |
 | `trees.js`, `solids.js`, `props.js`, `lifts.js` | Forest (models up close, then pictures of 1, 4 and 16 trees out to the horizon), village, signs, lights and lifts. |
 | `skeleton.js` | The skier's 19 named bones and how they move: knees that absorb bumps, arms that keep the balance. |

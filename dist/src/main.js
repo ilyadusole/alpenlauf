@@ -25,7 +25,7 @@ import { clamp, mix, smooth, turnTo, hypot, sin, cos, atan2, abs, min, max, floo
 
 const $ = (id) => document.getElementById(id)
 const TIERS = {
-  low: { lite: true, shadow: 1024, close: [768, 31], ratio: 1.5, pixels: 0.8e6, first: 5.5e5, least: 3e5, samples: 0, grid: 80, cell: 0.24, levels: 11, woods: [700, 1300], dig: 1024, trees: [26, 64, 500, 1400], powder: 2200, drift: 34, flakes: 5000, crowd: 60 },
+  low: { lite: true, shadow: 1024, close: [768, 31], ratio: 1.5, pixels: 0.8e6, first: 5.5e5, least: 3e5, samples: 0, grid: 64, cell: 0.24, levels: 11, woods: [700, 1300], dig: 1024, trees: [26, 64, 500, 1400], powder: 2200, drift: 34, flakes: 5000, crowd: 60 },
   medium: { shadow: 2048, close: [2048, 42], ratio: 1.5, pixels: 2.1e6, first: 2.1e6, least: 4.5e5, samples: 2, grid: 160, cell: 0.14, levels: 11, woods: [1100, 2000], dig: 2048, trees: [52, 140, 1300, 3000], powder: 3800, drift: 60, flakes: 11000, crowd: 110 },
   high: { shadow: 2048, close: [2048, 42], ratio: 2, pixels: 4.2e6, first: 4.2e6, least: 9e5, samples: 4, grid: 192, cell: 0.12, levels: 11, woods: [1500, 2600], dig: 2048, trees: [66, 180, 2000, 4500], powder: 5000, drift: 90, flakes: 20000, crowd: 160 },
 }
@@ -757,6 +757,7 @@ async function start() {
       fixtures.update(e, U.uPixel.value)
       forest.update(stage.camera)
       terrain.update(e.x, e.z, lifts.frustum)
+      terrain.look(stage.camera)
       if (backdrop) stage.panorama = () => backdrop.update(dt, stage.camera)
       // The torch on the helmet.
       const night = mode === 'ski' ? 1 : 0
@@ -804,7 +805,7 @@ async function start() {
     }
   } catch {}
   // Handles for the tests and for tinkering in the console.
-  window.lauftal = { backdrop, meter, measure, skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
+  window.lauftal = { terrain, backdrop, meter, measure, skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
   if (!asked.has('still')) requestAnimationFrame((t) => {
     last = t
     loop(t)

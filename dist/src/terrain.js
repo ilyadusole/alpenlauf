@@ -5,6 +5,7 @@ import * as T from 'three'
 import { U, COMMON, SHADOW, CRYSTALS, pass, screenMaterial } from './light.js'
 import { GRID, CELL, X0, Z0, SIZE, FAR_GRID, FAR_CELL, FAR0 } from './grid.js'
 import { N, STEP, MOGUL_K, MOGUL_H, WIND, sweep } from './world.js'
+import { Chunks, WIDE } from './chunks.js'
 import { EDGE, LIVE, FAR_OFF, BEYOND } from './backdrop.js'
 import { clamp, mix, smooth, min, max, hypot, abs, floor, random } from './math.js'
 
@@ -75,7 +76,7 @@ varying vec2 vLocal;
 varying vec2 vLift;
 #ifdef PATCH
 attribute vec2 aSlope;
-#else
+#elif !defined(CHUNK)
 attribute vec3 aLevel;
 uniform float uHalf;
 #endif
@@ -85,17 +86,14 @@ void main() {
     vLift = aSlope;
     vLocal = mod(p.xz, 64.0) + (p.xz - floor(p.xz / 64.0) * 64.0 - mod(p.xz, 64.0));
     vPos = p;
+  #elif defined(CHUNK)
+    vPos = position; vLift = vLocal = vec2(0.0);
   #else
     float cell = aLevel.x;
     vec2 ij = position.xy, w = aLevel.yz + ij * cell, off = abs(w - uCentre);
     float far = max(off.x, off.y), m = clamp((far / (uHalf * cell) - 0.7) / 0.2, 0.0, 1.0);
     vec2 slide = -fract(ij * 0.5) * 2.0 * cell * m;
     w += slide;
-    #if defined(LITE) && !defined(PANO)
-      // The panorama takes over from here.
-      vec2 out2 = w - uCentre; float away = length(out2);
-      if (away > ${EDGE.toFixed(1)}) w = uCentre + out2 * ${EDGE.toFixed(1)} / away;
-    #endif
     vec2 base = floor(aLevel.yz / 64.0) * 64.0;
     vLocal = (aLevel.yz - base) + ij * cell + slide;
     // It stops at the rim. Done here rather than for every pixel, so that what lies behind a slope is skipped early.
@@ -119,6 +117,9 @@ varying vec2 vLocal;
 varying vec2 vLift;
 uniform sampler2D uRelief, uRock;
 uniform float uSpin;
+#ifdef CHUNK
+uniform float uInner;
+#endif
 #ifdef LITE
 #define GRAINS 90.0
 #define TRACKS 135.0
@@ -150,6 +151,11 @@ vec4 rockAt(vec3 p, vec3 n) {
   return c;
 }
 void main() {
+  #if defined(CHUNK) && !defined(PANO)
+    // Closer than this the fine ground is drawn, and beyond EDGE the panorama.
+    vec2 from = vPos.xz - uCentre;
+    if (max(abs(from.x), abs(from.y)) < uInner || dot(from, from) > ${(EDGE * EDGE).toFixed(1)}) discard;
+  #endif
   vec2 p = vPos.xz;
   vec3 toEye = cameraPosition - vPos;
   float dist = length(toEye), px = dist * uPixel;
@@ -443,6 +449,7 @@ export async function loadPictures() {
 export class Terrain {
   constructor(world, stage, fixtures) {
     this.world = world
+    this.ridges = fixtures.ridges
     const q = stage.quality, n = q.grid, levels = q.levels
     this.cell = q.cell
     this.n = n
@@ -487,7 +494,7 @@ export class Terrain {
     this.level = Array.from({ length: levels }, (_, i) => ({ cell: q.cell * 2 ** i }))
     // The ring you stand in, and the others in quarters: those behind you aren't drawn.
     const plain = this.level.findIndex(({ cell }) => (n / 4 - 2) * cell > (q.lite ? 135 : 255)), round = (from, to) => [0, 1, 2, 3].map((q) => [from, to, n / 4 - 2, q])
-    const hole = (l) => (n / 4 - 2) * this.level[l].cell, near = q.lite ? this.level.findIndex((_, l) => hole(l) > EDGE) : levels
+    
     const part = (material, layer) => ([a, b, hole, quarter]) => {
       const g = gridGeometry(n, hole, quarter), at = new T.InstancedBufferAttribute(new Float32Array((b - a) * 3), 3)
       at.setUsage(T.DynamicDrawUsage)
@@ -500,12 +507,15 @@ export class Terrain {
       stage.scene.add(m)
       return { at, from: a, to: b, quarter, g, m }
     }
-    this.parts = [[0, 1, 0], ...round(1, plain), ...round(plain, near)].map(part(null, LIVE))
+    this.parts = [[0, 1, 0], ...round(1, plain), ...(q.lite ? [] : round(plain, levels))].map(part(null, LIVE))
     if (q.lite) {
-      // The same ground again, seen from where the panorama is drawn.
+      // Further off it comes in chunks, simplified beforehand: once as you see it, out to where the
+      // panorama takes over, and once for the panorama.
+      const inner = this.level[plain - 1].cell * (n / 2 - 5)
+      this.chunks = new Chunks(world)
+      this.wide = this.#chunk(stage, { ...uniforms, uInner: { value: inner } }, fragmentShader, {}, LIVE, 40000, { from: inner, to: EDGE, far: [320, 600, 1e9] })
       this.farCentre = { value: new T.Vector2() }
-      const far = this.level.findIndex((_, l) => hole(l) * 2.2 > 500)
-      this.farParts = round(far, levels).map(part(new T.ShaderMaterial({ uniforms: { ...uniforms, uCentre: this.farCentre }, vertexShader: VERTEX, fragmentShader, defines: { FAR: 1, PANO: 1 } }), FAR_OFF))
+      this.pano = this.#chunk(stage, { ...uniforms, uCentre: this.farCentre }, fragmentShader, { PANO: 1 }, FAR_OFF, 60000, { from: 0, to: 1e6, far: [0, 900, 2000] })
     }
     this.#shapes(stage, uniforms, fragmentShader, fixtures)
     this.#distance(stage)
@@ -694,10 +704,50 @@ export class Terrain {
     DATA.uCentre.value.set(x, z)
     this.#around(this.parts, x, z, frustum)
   }
-  // For the panorama.
-  distant(x, z, frustum) {
-    this.farCentre.value.set(x, z)
-    this.#around(this.farParts, x, z, frustum)
+  // One shape that holds all the chunks to be drawn.
+  #chunk(stage, uniforms, fragmentShader, defines, layer, room, range) {
+    const g = new T.BufferGeometry(), out = { v: new Float32Array(room * 3), index: new Uint32Array(room * 3), corners: 0, count: 0 }
+    g.setAttribute('position', new T.BufferAttribute(out.v, 3).setUsage(T.DynamicDrawUsage))
+    g.setIndex(new T.BufferAttribute(out.index, 1).setUsage(T.DynamicDrawUsage))
+    g.setDrawRange(0, 0)
+    const m = new T.Mesh(g, new T.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader, defines: { FAR: 1, CHUNK: 1, ...defines } }))
+    m.layers.set(layer)
+    m.frustumCulled = false
+    m.renderOrder = 24
+    stage.scene.add(m)
+    return { g, m, out, range, box: new T.Box3() }
+  }
+  // `spare`: how much further than the picture to look, as a share of the distance.
+  #gather({ g, out, range, box }, eye, frustum, spare) {
+    const { from, to, far } = range
+    this.chunks.gather(eye, from, to, far, (c) => {
+      const more = spare ? 12 + spare * hypot(c.x - eye.x, c.z - eye.z) : 0, half = WIDE / 2 + more
+      box.min.set(c.x - half, c.low - more - 8, c.z - half)
+      box.max.set(c.x + half, c.high + more, c.z + half)
+      return frustum.intersectsBox(box) && !(spare && this.ridges.hide(eye, c.tops))
+    }, out)
+    for (const [a, n] of [[g.attributes.position, out.corners * 3], [g.index, out.count]]) {
+      a.clearUpdateRanges()
+      a.addUpdateRange(0, n)
+      a.needsUpdate = true
+    }
+    g.setDrawRange(0, out.count)
+  }
+  // For one piece of the panorama.
+  distant(from, frustum) {
+    this.farCentre.value.set(from.x, from.z)
+    this.#gather(this.pano, from, frustum, 0)
+  }
+  // The chunks in view, found again when you have moved or turned a little.
+  look(camera) {
+    if (!this.wide) return
+    const s = (this.seen ||= { at: new T.Vector3(1e9, 0, 0), turn: new T.Quaternion(), fov: 0, frustum: new T.Frustum(), m: new T.Matrix4() }), eye = camera.position
+    if (s.at.distanceTo(eye) < 12 && s.turn.angleTo(camera.quaternion) < 0.07 && abs(s.fov - camera.fov) < 2) return
+    s.at.copy(eye)
+    s.turn.copy(camera.quaternion)
+    s.fov = camera.fov
+    s.frustum.setFromProjectionMatrix(s.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    this.#gather(this.wide, eye, s.frustum, 0.09)
   }
   #around(parts, x, z, frustum) {
     const box = (this.box ||= new T.Box3()), { low } = this

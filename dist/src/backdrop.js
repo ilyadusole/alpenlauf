@@ -141,7 +141,7 @@ export class Backdrop {
     this.beyond.mesh.layers.set(FAR_OFF) // the background of the other
     this.near = new Dome(stage, FAR_OFF, 450, (from, frustum) => {
       trees(from)
-      if (from) terrain.distant(from.x, from.z, frustum)
+      if (from) terrain.distant(from, frustum)
     }, 3)
     stage.sky.layers.set(BEYOND)
   }
