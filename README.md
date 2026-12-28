@@ -58,11 +58,13 @@ The runs, lifts and peaks are listed in `tools/resort-plan.mjs`. `npm run world`
 
 ### Tests
 
-`npm test` needs Node 22 or newer. It skis every run from top to village, and checks the snow types, tricks, rails, half-pipe, trees and lifts.
+`npm test` needs Node 22 or newer. It skis every run from top to village, and checks the snow types, tricks, rails, half-pipe, trees, lifts and saved games.
+
+`npm run test:browser` starts the game in Chromium and tries the menus, pausing, touch, sound, losing the focus and damaged saves. It needs Playwright: `npm install --no-save playwright@1.63.0 && npx playwright install chromium`.
 
 ### Publishing
 
-Each push to `main` runs the tests and publishes `dist` to GitHub Pages (`.github/workflows/pages.yml`). This needs **Settings > Pages > Source** set to **GitHub Actions** once. The short commit hash is shown as the build number at the bottom of the pause menu.
+Pull requests and pushes to `main` run both sets of tests. When they pass, a push to `main` publishes `dist` to GitHub Pages (`.github/workflows/pages.yml`). This needs **Settings > Pages > Source** set to **GitHub Actions** once. The short commit hash is shown as the build number at the bottom of the pause menu.
 
 ## The first prototype
 

@@ -25,31 +25,32 @@ export class Input {
     addEventListener('keyup', (e) => this.held.delete(KEYS[e.code]))
     addEventListener('blur', () => this.clear())
     // Left thumb steers anywhere on the left half. A mouse drag looks round.
-    let id = null, from = 0, mouse = null
+    this.drag = { id: null, from: 0, mouse: null }
+    const d = this.drag
     surface.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse') {
-        mouse = [e.clientX, e.clientY]
+        d.mouse = [e.clientX, e.clientY]
         surface.setPointerCapture(e.pointerId)
-      } else if (id === null) {
-        id = e.pointerId
-        from = e.clientX
+      } else if (d.id === null) {
+        d.id = e.pointerId
+        d.from = e.clientX
       }
     })
     addEventListener('pointermove', (e) => {
-      if (e.pointerId === id) this.touch.steer = clamp((e.clientX - from) / 58, -1, 1)
-      else if (mouse) {
+      if (e.pointerId === d.id) this.touch.steer = clamp((e.clientX - d.from) / 58, -1, 1)
+      else if (d.mouse) {
         this.look.on = true
-        this.look.x += (e.clientX - mouse[0]) * 0.005
-        this.look.y = clamp(this.look.y + (e.clientY - mouse[1]) * 0.003, -0.4, 1.2)
-        mouse = [e.clientX, e.clientY]
+        this.look.x += (e.clientX - d.mouse[0]) * 0.005
+        this.look.y = clamp(this.look.y + (e.clientY - d.mouse[1]) * 0.003, -0.4, 1.2)
+        d.mouse = [e.clientX, e.clientY]
       }
     })
     const end = (e) => {
-      if (e.pointerId === id) {
-        id = null
+      if (e.pointerId === d.id) {
+        d.id = null
         this.touch.steer = 0
       }
-      mouse = null
+      d.mouse = null
       this.look.on = false
     }
     addEventListener('pointerup', end)
@@ -70,9 +71,12 @@ export class Input {
       b.addEventListener('contextmenu', (e) => e.preventDefault())
     }
   }
+  // Let go of everything: keys, thumb and mouse.
   clear() {
     this.held.clear()
     this.touch.steer = 0
+    this.drag.id = this.drag.mouse = null
+    this.look.on = false
   }
   read(dt) {
     const h = (k) => (this.held.has(k) || this.held.has('t-' + k) ? 1 : 0), s = this.state

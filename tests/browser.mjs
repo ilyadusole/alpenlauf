@@ -1,0 +1,158 @@
+// The game in a real browser: does it start, can you ski, pause and come back, and does it survive
+// damaged saves? It needs Playwright, which is not part of the repository:
+//   npm install --no-save playwright@1.63.0 && npx playwright install chromium
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { extname, join, normalize } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const { chromium } = createRequire(import.meta.url)('playwright')
+const root = fileURLToPath(new URL('../dist/', import.meta.url))
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
+const server = createServer(async (q, r) => {
+  const path = normalize(decodeURIComponent(new URL(q.url, 'http://x').pathname))
+  try {
+    const body = await readFile(join(root, path.endsWith('/') ? path + 'index.html' : path))
+    r.writeHead(200, { 'content-type': types[extname(path) || '.html'] || 'application/octet-stream' }).end(body)
+  } catch {
+    r.writeHead(404).end()
+  }
+})
+await new Promise((r) => server.listen(0, '127.0.0.1', r))
+const home = `http://127.0.0.1:${server.address().port}/?still&graphics=low`
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] })
+
+// `still` stops the game's own clock, so a test moves it on with tick() and always sees the same.
+async function visit(name, test, { save, ...options } = {}) {
+  const context = await browser.newContext({ viewport: { width: 480, height: 270 }, ...options }), page = await context.newPage(), wrong = []
+  page.on('pageerror', (e) => wrong.push(e.message))
+  page.on('console', (m) => m.type() === 'error' && !/favicon/.test(m.location().url) && wrong.push(m.text()))
+  if (save !== undefined) await page.addInitScript((s) => sessionStorage.seen || ((sessionStorage.seen = 1), localStorage.setItem('lauftal', s)), save)
+  const ready = async () => {
+    await page.waitForFunction(() => window.lauftal || document.body.classList.contains('failed'), null, { timeout: 60000 })
+    assert.ok(await page.evaluate(() => !!window.lauftal), 'the game does not start: ' + wrong.join('; '))
+  }
+  try {
+    await page.goto(home)
+    await ready()
+    await test(page, ready)
+    assert.deepEqual(wrong, [], 'errors in the console')
+    console.log('ok  ', name)
+  } catch (e) {
+    process.exitCode = 1
+    console.log('FAIL', name, '\n', e.message)
+  }
+  await context.close()
+}
+// The picture fades out and in again before you stand on the snow.
+const dropIn = async (page, press = 'click') => {
+  await page[press]('#go')
+  await page.waitForFunction(() => lauftal.mode === 'ski', null, { timeout: 10000 })
+}
+const run = (page, frames) => page.evaluate((n) => {
+  for (let i = 0; i < n; i++) lauftal.tick(1 / 60, i === n - 1)
+}, frames)
+
+const tests = [
+  () => visit('start, ski, pause, go on', async (page) => {
+    assert.equal(await page.evaluate(() => lauftal.mode), 'lobby')
+    await dropIn(page)
+    await page.keyboard.down('KeyW')
+    await run(page, 180)
+    await page.keyboard.up('KeyW')
+    const before = await page.evaluate(() => [lauftal.p.speed, lauftal.p.x, lauftal.p.z])
+    assert.ok(before[0] > 3, 'the skier moves')
+    await page.keyboard.press('KeyP')
+    assert.ok(await page.isVisible('#pause'))
+    await run(page, 30)
+    assert.deepEqual(await page.evaluate(() => [lauftal.p.speed, lauftal.p.x, lauftal.p.z]), before, 'nothing moves while paused')
+    await page.click('#resume')
+    assert.ok(!(await page.isVisible('#pause')))
+    await run(page, 30)
+    assert.notDeepEqual(await page.evaluate(() => [lauftal.p.speed, lauftal.p.x, lauftal.p.z]), before)
+    await page.keyboard.press('KeyM')
+    assert.ok(await page.isVisible('#map'))
+    await page.keyboard.press('Escape')
+    assert.ok(!(await page.isVisible('#map')))
+  }),
+  () => visit('leaving the page', async (page) => {
+    await dropIn(page)
+    await run(page, 30)
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    assert.ok(await page.isVisible('#pause'), 'the game pauses')
+    await page.waitForFunction(() => lauftal.sound.ac.state === 'suspended', null, { timeout: 5000 })
+    await page.evaluate(() => {
+      delete document.hidden
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await page.waitForFunction(() => lauftal.sound.ac.state === 'running', null, { timeout: 5000 })
+  }),
+  () => visit('losing the focus lets go of keys and mouse', async (page) => {
+    await dropIn(page)
+    // A spot with nothing over the picture.
+    const [x, y] = await page.evaluate(() => {
+      for (let y = 250; y > 60; y -= 10) for (let x = 60; x < 380; x += 10) if ([0, 40].every((d) => document.elementFromPoint(x + d, y)?.id === 'view')) return [x, y]
+    })
+    const look = () => page.evaluate(() => lauftal.input.look.x)
+    await page.keyboard.down('KeyA')
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 20, y)
+    const turned = await look()
+    assert.ok(turned > 0, 'dragging looks round')
+    await page.evaluate(() => dispatchEvent(new Event('blur')))
+    await page.mouse.move(x + 40, y)
+    assert.equal(await look(), turned)
+    assert.equal(await page.evaluate(() => lauftal.input.held.size), 0)
+    await page.mouse.up()
+    await page.mouse.down()
+    await page.mouse.move(x, y)
+    assert.ok((await look()) < turned, 'and the mouse works again')
+  }),
+  () => visit('touch', async (page) => {
+    await dropIn(page, 'tap')
+    const touch = (type, x, pointerId = 9) => page.evaluate(([type, x, pointerId]) => document.getElementById('view').dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', pointerId, clientX: x, clientY: 150 })), [type, x, pointerId])
+    const steer = () => page.evaluate(() => lauftal.input.touch.steer)
+    await touch('pointerdown', 100)
+    await touch('pointermove', 200)
+    assert.equal(await steer(), 1)
+    await touch('pointerup', 200, 10)
+    assert.equal(await steer(), 1, 'another finger does not stop the steering')
+    await touch('pointercancel', 200)
+    assert.equal(await steer(), 0)
+    await touch('pointerdown', 100)
+    await page.evaluate(() => dispatchEvent(new Event('blur')))
+    await touch('pointermove', 200)
+    assert.equal(await steer(), 0, 'a lost finger does not steer')
+    await touch('pointerdown', 200, 11)
+    await touch('pointermove', 100, 11)
+    assert.equal(await steer(), -1)
+  }, { hasTouch: true, isMobile: true }),
+  () => visit('a saved game comes back', async (page, ready) => {
+    assert.deepEqual(await page.evaluate(() => [lauftal.saved.score, lauftal.saved.bells, lauftal.eye.view]), [700, [2], 'wide'])
+    await dropIn(page)
+    await page.keyboard.press('KeyV')
+    const view = await page.evaluate(() => lauftal.eye.view)
+    assert.notEqual(view, 'wide')
+    await page.reload()
+    await ready()
+    assert.deepEqual(await page.evaluate(() => [lauftal.saved.score, lauftal.eye.view]), [700, view])
+  }, { save: '{"score":700,"bells":[2],"view":"wide"}' }),
+  ...['{"bells":null,"best":null,"score":"abc","outfit":"constructor"}', '{oops'].map((save) => () => visit('damaged save ' + save, async (page) => {
+    await page.click('#openmap')
+    assert.ok(await page.isVisible('#map'))
+    assert.equal(await page.evaluate(() => lauftal.saved.score), 0)
+  }, { save })),
+]
+// Two at a time: each of them draws the mountain without a graphics card.
+await Promise.all([0, 1].map(async () => {
+  while (tests.length) await tests.shift()()
+}))
+await browser.close()
+server.close()
+if (!process.exitCode) console.log('Browser: all checks passed')

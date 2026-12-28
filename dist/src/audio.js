@@ -37,6 +37,11 @@ export class Sound {
       this.on = false
     }
   }
+  // Nobody wants to hear the wind from a game they can't see.
+  away(gone) {
+    if (gone) this.ac?.suspend?.().catch(() => {})
+    else if (this.on) this.ac?.resume?.().catch(() => {})
+  }
   toggle() {
     this.on = !this.on
     if (this.on) this.wake()

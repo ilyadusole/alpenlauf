@@ -14,6 +14,7 @@ import { Powder, Spindrift, Snowfall, Smoke } from './effects.js'
 import { Eye, VIEWS } from './camera.js'
 import { Sound } from './audio.js'
 import { Input } from './input.js'
+import { readSave } from './save.js'
 import { drawMap, toMap, MAP_W, MAP_H, COLOURS } from './map.js'
 import { cablePoint, carrierAt, loopPoint } from './lift-lines.js'
 import { clamp, mix, smooth, turnTo, hypot, sin, cos, atan2, abs, min, max, floor, PI } from './math.js'
@@ -27,10 +28,11 @@ const TIERS = {
 
 // ---- What is kept between visits ----
 const KEY = 'lauftal'
-const saved = { best: {}, bells: [], trails: [], links: [], score: 0, top: 0, down: 0, view: 'chase', time: 'morning', weather: '', sound: true, tier: '', outfit: 'classic' }
+let stored = null
 try {
-  Object.assign(saved, JSON.parse(localStorage.getItem(KEY) || '{}'))
+  stored = localStorage.getItem(KEY)
 } catch {}
+const saved = readSave(stored, { view: VIEWS, time: Object.keys(TIMES), weather: Object.keys(WEATHERS), tier: Object.keys(TIERS), outfit: Object.keys(OUTFITS) })
 const save = () => {
   try {
     localStorage.setItem(KEY, JSON.stringify(saved))
@@ -40,7 +42,7 @@ const save = () => {
 const touch = matchMedia('(pointer: coarse)').matches
 document.body.classList.toggle('touch', touch)
 const asked = new URLSearchParams(location.search)
-const tier = TIERS[asked.get('graphics')] ? asked.get('graphics') : TIERS[saved.tier] ? saved.tier : touch || (navigator.hardwareConcurrency || 8) < 5 ? 'low' : 'medium'
+const tier = Object.hasOwn(TIERS, asked.get('graphics')) ? asked.get('graphics') : saved.tier || (touch || (navigator.hardwareConcurrency || 8) < 5 ? 'low' : 'medium')
 
 const time = (t) => `${floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`
 const metres = (m) => (m >= 10000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m).toLocaleString('en') + ' m')
@@ -73,13 +75,13 @@ async function start() {
   const props = new Props(world, stage), lifts = new Lifts(world, stage), crowd = new Crowd(world, stage, quality.crowd)
   const powder = new Powder(stage, quality.powder), drift = new Spindrift(world, stage, quality.drift), flakes = new Snowfall(stage, quality.flakes)
   new Smoke(stage, props.chimneys)
-  const skier = new Skier(stage, world, OUTFITS[saved.outfit] || OUTFITS.classic), eye = new Eye(stage.camera, world), sound = new Sound()
+  const skier = new Skier(stage, world, OUTFITS[saved.outfit]), eye = new Eye(stage.camera, world), sound = new Sound()
   await wait(0.9, 'Printing the piste map')
   const chart = drawMap(world)
   sound.on = saved.sound
-  eye.view = VIEWS.includes(saved.view) ? saved.view : 'chase'
-  weather.time = TIMES[saved.time] ? saved.time : 'morning'
-  if (WEATHERS[saved.weather]) weather.set(saved.weather)
+  eye.view = saved.view
+  weather.time = saved.time
+  if (saved.weather) weather.set(saved.weather)
   weather.look = null
   weather.hurry()
   for (const b of props.bells) b.got = saved.bells.includes(b.id)
@@ -317,7 +319,7 @@ async function start() {
     for (const id of ['sky', 'sky2']) $(id).textContent = weather.fixed ? WEATHERS[weather.kind].name : 'Changing weather'
     $('viewname').textContent = { chase: 'Behind', wide: 'Wide', helmet: 'Helmet' }[eye.view]
     for (const b of document.querySelectorAll('.tiers button')) b.setAttribute('aria-pressed', b.dataset.tier === tier)
-    $('outfit').textContent = (OUTFITS[saved.outfit] || OUTFITS.classic).name
+    $('outfit').textContent = OUTFITS[saved.outfit].name
     for (const b of document.querySelectorAll('#peaks button')) b.setAttribute('aria-pressed', b.dataset.id === peak.id)
   }
   const cycle = (list, now) => list[(list.indexOf(now) + 1) % list.length]
@@ -504,7 +506,7 @@ async function start() {
     refresh()
   })
   click('outfit', () => {
-    saved.outfit = cycle(Object.keys(OUTFITS), saved.outfit in OUTFITS ? saved.outfit : 'classic')
+    saved.outfit = cycle(Object.keys(OUTFITS), saved.outfit)
     skier.dress(OUTFITS[saved.outfit])
     save()
     refresh()
@@ -532,7 +534,10 @@ async function start() {
   click('full', () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}))
   addEventListener('pointerdown', () => sound.wake(), { once: true })
   addEventListener('keydown', () => sound.wake(), { once: true })
-  document.addEventListener('visibilitychange', () => document.hidden && mode === 'ski' && !paused && !mapOpen && act.pause())
+  document.addEventListener('visibilitychange', () => {
+    sound.away(document.hidden)
+    if (document.hidden && mode === 'ski' && !paused && !mapOpen) act.pause()
+  })
   addEventListener('pagehide', save)
 
   // ---- Every frame ----
