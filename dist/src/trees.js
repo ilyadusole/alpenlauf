@@ -1,13 +1,25 @@
 // The forest. Spruces and larches are built from whole boughs, as in RC Flight Sim
 // (src/world/fluffy.js), whose bough painting and branching this is adapted from.
-// Close trees are full models, those further off have fewer sprays, and distant ones are pictures of
-// the same models, taken when the game starts and lit afresh every frame.
+// Close trees are full models and those further off have fewer sprays. Then come pictures of the same
+// models, taken when the game starts and lit afresh every frame: of single trees, of 4 at once, and of
+// 16 at once all the way to the horizon.
 import * as T from 'three'
 import { U, COMMON, SHADOW } from './light.js'
 import { SIZE, X0, Z0 } from './grid.js'
+import { N } from './world.js'
+import { SNOW_DATA, FAR_SUN } from './terrain.js'
 import { random, clamp, mix, min, max, floor, hypot, sin, cos, abs, PI } from './math.js'
 
 const LEAF_K = 0.72
+// Solid things are drawn nearest first, then the ground, and the sky last: whatever is hidden is
+// skipped before its colour is worked out (from RC Flight Sim's layers.js).
+const byDistance = (d) => 1 + d / (d + 400)
+// Send only the part of a list that is in use to the graphics card.
+const upload = (a, count) => {
+  a.clearUpdateRanges()
+  a.addUpdateRange(0, count * a.itemSize)
+  a.needsUpdate = count > 0
+}
 const byte = (v) => clamp(Math.round(v), 0, 255)
 
 // One bough seen from above, tip up: a stem with side shoots, and shoots of their own, each a brush
@@ -232,51 +244,89 @@ void main() {
 }`
 
 // ---- Pictures of the models, for the distance ----
-const CELLS = KINDS.length, VIEW = 256
-function photograph(renderer, geometries, bough) {
-  const w = CELLS * VIEW, h = 2 * VIEW, target = () => new T.WebGLRenderTarget(w, h, { type: T.UnsignedByteType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter })
-  const colour = target(), shape = target(), scene = new T.Scene(), camera = new T.OrthographicCamera(-0.56, 0.56, 0.56, -0.56, 0.1, 10)
+// Single trees, then whole groves on one card. A grove is a group of trees with a place each, so
+// the pictures of 4 or 16 trees look like the trees they stand for. Each picture is taken twice:
+// from the side and from above.
+const GROUPS = {
+  one: { size: 256, across: 1, list: KINDS.map((_, kind) => [{ kind, x: 0, z: 0, h: 1 }]) },
+  // Metres on a card 26 m high. Columns: how full it is; the last is the tree line's dwarfs.
+  few: { size: 128, across: 1, metres: 26, list: [grove(1, 2, 0, 1), grove(2, 2, 0, 1), grove(3, 2, 0, 1), grove(4, 2, 0, 1), grove(4, 2, 1, 2)] },
+  many: { size: 128, across: 2, metres: 26, list: [grove(5, 4, 0, 3), grove(10, 4, 0, 4), grove(15, 4, 0, 5), grove(12, 4, 1, 6)] },
+}
+function grove(count, side, dwarf, seed) {
+  const rnd = random(40 + seed * 7 + count), gap = 9.1, spots = []
+  for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) spots.push([(i + 0.1 + 0.8 * rnd() - side / 2) * gap, (j + 0.1 + 0.8 * rnd() - side / 2) * gap, rnd()])
+  if (count === 1) spots[0] = [0, 0, 0]
+  const kinds = [0, 1, 2, 1, 0, 2, 1, 3]
+  return spots.sort((a, b) => a[2] - b[2]).slice(0, count).map(([x, z], k) => ({ kind: dwarf ? 4 : kinds[(k + seed) % 8], x, z, h: dwarf ? 5 + 4 * rnd() : 13 + 11 * rnd() }))
+}
+function photograph(renderer, geometries, bough, { size, across, metres = 1, list }) {
+  const w = list.length * size * across, h = 2 * size, target = () => new T.WebGLRenderTarget(w, h, { type: T.UnsignedByteType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter })
+  const colour = target(), shape = target(), scene = new T.Scene(), camera = new T.OrthographicCamera(-0.56 * across, 0.56 * across, 0.56, -0.56, 0.1, 10)
   const material = (what) => new T.ShaderMaterial({
     side: T.DoubleSide,
     uniforms: { ...U, uBough: { value: bough }, uKind: { value: 0 } },
-    vertexShader: COMMON + 'attribute vec3 aOver; attribute float aTone; varying vec2 vUv; varying vec3 vPos, vN, vOver; varying float vTone; void main() { vUv = uv; vPos = position; vN = normal; vOver = aOver; vTone = aTone; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
+    vertexShader: COMMON + 'attribute vec3 aOver; attribute float aTone; varying vec2 vUv; varying vec3 vPos, vN, vOver; varying float vTone; void main() { vUv = uv; vPos = position; mat3 t = mat3(modelMatrix); vN = normalize(t * normal); vOver = normalize(t * aOver); vTone = aTone; gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }',
     fragmentShader: COMMON + BOUGH + `uniform float uKind; varying vec2 vUv; varying vec3 vPos, vN, vOver; varying float vTone;
       void main() { vec3 view = normalize(cameraPosition - vec3(0.0, 0.5, 0.0)); float snow; vec4 c = treeColour(vUv, uKind, vTone, vPos.y, vOver, view, 0.62, snow); if (c.a < 0.4) discard;
         ${what ? 'vec3 n = normalize(normalize(vN + vec3(0.0, 0.15, 0.0)) + snow * vec3(0.0, 0.5, 0.0)); gl_FragColor = vec4((viewMatrix * vec4(n, 0.0)).xyz * 0.5 + 0.5, 0.02 + 0.98 * snow);' : 'gl_FragColor = vec4(sqrt(c.rgb), 1.0);'} }`,
   })
-  const mats = [material(0), material(1)], clear = new T.Color()
+  const mats = [0, 1].map((what) => KINDS.map((_, k) => {
+    const m = material(what)
+    m.uniforms.uKind.value = k
+    return m
+  }))
+  // Plain copies: the pictures show one tree at a time.
+  const plain = geometries.map((from) => {
+    const g = new T.BufferGeometry()
+    g.index = from.index
+    for (const n of ['position', 'normal', 'uv', 'aOver', 'aTone']) g.setAttribute(n, from.getAttribute(n))
+    return g
+  })
+  const clear = new T.Color()
   renderer.getClearColor(clear)
   for (const [what, t] of [colour, shape].entries()) {
     renderer.setRenderTarget(t)
     renderer.setClearColor(what ? 0x8080ff : 0x1c2b22, 0)
     renderer.clear()
-    for (let k = 0; k < CELLS; k++)
+    for (const [k, trees] of list.entries()) {
+      const meshes = trees.map((tree, i) => {
+        const m = new T.Mesh(plain[tree.kind], mats[what][tree.kind])
+        m.position.set(tree.x / metres, 0, tree.z / metres)
+        m.rotation.y = i * 2.4
+        m.scale.setScalar(tree.h / metres)
+        m.frustumCulled = false
+        scene.add(m)
+        return m
+      })
       for (let v = 0; v < 2; v++) {
         const el = v * 0.7
         camera.position.set(0, 0.5 + 3 * sin(el), 3 * cos(el))
         camera.lookAt(0, 0.5, 0)
-        // Plain copies: the pictures show one tree each.
-        const g = new T.BufferGeometry()
-        g.index = geometries[k].index
-        for (const n of ['position', 'normal', 'uv', 'aOver', 'aTone']) g.setAttribute(n, geometries[k].getAttribute(n))
-        const m = new T.Mesh(g, mats[what])
-        mats[what].uniforms.uKind.value = k
-        m.frustumCulled = false
-        scene.add(m)
-        t.viewport.set(k * VIEW, v * VIEW, VIEW, VIEW)
+        t.viewport.set(k * size * across, v * size, size * across, size)
         renderer.setRenderTarget(t)
         renderer.render(scene, camera)
-        scene.remove(m)
       }
+      for (const m of meshes) scene.remove(m)
+    }
     t.viewport.set(0, 0, w, h)
   }
   renderer.setRenderTarget(null)
-  return [colour.texture, shape.texture]
+  return { uColour: { value: colour.texture }, uShape: { value: shape.texture }, uCells: { value: list.length } }
 }
-const CARD_VERTEX = COMMON + PLACE + /* glsl */ `
-uniform vec2 uFade;
-varying vec2 vUv; varying vec3 vPos, vRight, vUp3, vFront; varying float vSnow, vTone, vH, vTilt; flat varying vec2 vShow; flat varying float vKind;
+// One card shows a picture, turned to face you. Far off, sun, shade and haze hardly change across a
+// tree, so they are worked out at its corners and not for every pixel (after RC Flight Sim's treeSun.js).
+const CARD_VERTEX = COMMON + SHADOW.replaceAll('gl_FragCoord', 'vec4(0.0)') + PLACE + /* glsl */ `
+uniform vec2 uFade; uniform float uBand; uniform sampler2D uFarSun;
+#ifdef GROVE
+attribute vec2 iLean; // which way the ground slopes
+uniform float uWide;
+#endif
+varying vec2 vUv; varying vec3 vRight, vUp3, vFront, vLamps, vThrough, vAir, vMean; varying float vSun, vAo; flat varying vec2 vShow; flat varying float vKind, vSnow, vTone, vTilt, vBehind, vSmall;
 void main() {
+  float d = distance(iAt.xz, uTreeEye.xz);
+  if (d < uFade.x || d > uFade.y + uBand) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vShow = vec2(smoothstep(uFade.x, uFade.x + FADE_IN, d), 1.0 - smoothstep(uFade.y, uFade.y + uBand, d));
   vec3 mid = iAt.xyz + vec3(0.0, iAt.w * 0.5, 0.0), f = normalize(cameraPosition - mid);
   vRight = normalize(vec3(f.z, 0.0, -f.x));
   // Turns up towards you when seen from above.
@@ -287,36 +337,62 @@ void main() {
   vFront = flatF * cos(el) + vec3(0.0, sin(el), 0.0);
   vUp3 = cross(vFront, vRight);
   float mirror = fract(iLook.y * 13.0) < 0.5 ? -1.0 : 1.0;
-  vPos = mid + (vRight * position.x * (0.88 + 0.3 * fract(iLook.y * 7.0)) + vUp3 * position.y) * iAt.w * 1.12;
-  vUv = vec2(position.x * mirror + 0.5, position.y + 0.5); vH = position.y + 0.5; vRight *= mirror;
-  vSnow = iLook.z; vTone = 0.8 + 0.4 * iLook.y; vKind = iLook.w;
-  float d = distance(iAt.xz, uTreeEye.xz);
-  vShow = vec2(smoothstep(uFade.x, uFade.x + 14.0, d), (1.0 - smoothstep(uFade.y * 0.72, uFade.y, d + (iLook.y - 0.5) * uFade.y * 0.12)));
-  gl_Position = projectionMatrix * viewMatrix * vec4(vPos, 1.0);
-  if (d < uFade.x || d > uFade.y) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-}`
-const CARD_FRAGMENT = COMMON + SHADOW + DITHER + /* glsl */ `
-uniform sampler2D uColour, uShape;
-varying vec2 vUv; varying vec3 vPos, vRight, vUp3, vFront; varying float vSnow, vTone, vH, vTilt; flat varying vec2 vShow; flat varying float vKind;
-void main() {
-  fadeBetween(vShow);
-  float row = dither() < vTilt ? 0.5 : 0.0;
-  vec2 uv = vec2((vKind + clamp(vUv.x, 0.02, 0.98)) / ${CELLS}.0, clamp(vUv.y, 0.02, 0.98) * 0.5 + row);
-  vec4 c = texture2D(uColour, uv), s = texture2D(uShape, uv);
-  if (c.a < 0.36) discard;
-  vec3 m = s.xyz / max(s.a > 0.0 ? 1.0 : 1.0, 0.01) * 2.0 - 1.0, n = normalize(vRight * m.x + vUp3 * m.y + vFront * m.z);
-  vec3 green = c.rgb / max(c.a, 0.4); green *= green * vTone;
-  float load = clamp(vSnow + uFresh * 1.5, 0.0, 1.0), snow = clamp((s.a / c.a - 0.02) * (0.35 + load * 1.35), 0.0, 1.0);
-  vec3 view = normalize(cameraPosition - vPos);
+  vH_
+  vUv = vec2(position.x * mirror + 0.5, position.y + 0.5); float h = vUv.y; vRight *= mirror;
+  vSnow = clamp(iLook.z + uFresh * 1.5, 0.0, 1.0); vTone = 0.8 + 0.4 * iLook.y; vKind = iLook.w;
   // Neighbours shade the lower half of a tree in the forest.
-  float wood = texture2D(uShade, worldUv(vPos.xz)).b, ao = mix(1.0, 0.35 + 0.65 * vH, 0.5 + 0.5 * wood);
-  float sun = sunlight(vPos, n) * mix(1.0, smoothstep(0.0, 0.75, vH + 0.25), wood);
-  vec3 lamps = lampLight(vPos, n);
-  float through = pow(sat(dot(-view, uSunDir)), 3.0) * 0.6 * sun;
-  vec3 col = solidLight(green, n, sun, ao) + green * (uSunColor * vec3(1.3, 1.25, 0.6) * through + lamps);
-  vec3 white = vec3(0.88, 0.91, 0.94);
-  col = mix(col, snowLight(white, normalize(n + vec3(0.0, 0.25, 0.0)), view, sun, ao, 0.7, 0.0) + white * lamps, snow);
-  gl_FragColor = vec4(haze(col, vPos), 1.0);
+  vec4 shade = texture2D(uShade, worldUv(iAt.xz));
+  float wood = SHADE_WOOD; vAo = mix(1.0, 0.35 + 0.65 * h, 0.5 + 0.5 * wood);
+  vSun = SHADE_SUN * (1.0 - 0.93 * uCloud) * mix(1.0, smoothstep(0.0, 0.75, h + 0.25), wood);
+  #ifdef CAST
+  { // What stands between this tree and the sun, looked up just outside its own crown.
+    vec3 q = (uFar * vec4(vec3(iAt.x, pos.y, iAt.z) + normalize(vec3(uSunDir.x, 0.0, uSunDir.z)) * iAt.w * 0.2 + uSunDir * 1.5, 1.0)).xyz;
+    vec2 e = abs(q.xy - 0.5);
+    if (max(e.x, e.y) < 0.495 && q.z < 1.0) vSun *= mix(1.0, texture(uShadowFar, q), 1.0 - smoothstep(0.42, 0.495, max(e.x, e.y)));
+  }
+  #endif
+  vLamps = IN_MAP * lampLight(pos, vec3(0.0, 1.0, 0.0));
+  // haze() gives air for black, and air plus what comes through for white.
+  vAir = haze(vec3(0.0), pos); vThrough = haze(vec3(1.0), pos) - vAir;
+  // Once a tree is only a few pixels tall its own light and dark would just flicker.
+  #ifdef GROVE
+    vec3 ground = normalize(vec3(-iLean.x, 1.0, -iLean.y));
+  #else
+    vec3 ground = vec3(0.0, 1.0, 0.0);
+  #endif
+  vSmall = 0.72 * (1.0 - smoothstep(3.0, 11.0, 17.0 / (distance(cameraPosition, mid) * uPixel)));
+  vMean = forestLight(iAt.y, ground, SHADE_SUN * (1.0 - 0.93 * uCloud), 1.0) * (0.4 + 1.35 * h) * (0.86 + 0.28 * iLook.y);
+  vBehind = pow(sat(dot(-f, uSunDir)), 3.0) * 0.6;
+  gl_Position = projectionMatrix * viewMatrix * vec4(pos, 1.0);
+}`.replace('vH_', `
+  #ifdef GROVE
+    float side = position.x * uWide * iAt.w * 1.12;
+    vec3 pos = mid + vRight * side + vUp3 * position.y * iAt.w * 1.12 * iLook.x;
+    pos.y += dot(iLean, vRight.xz) * side - iAt.w * 0.5 * (1.0 - iLook.x);
+  #else
+    vec3 pos = mid + (vRight * position.x * (0.88 + 0.3 * fract(iLook.y * 7.0)) + vUp3 * position.y) * iAt.w * 1.12;
+  #endif
+`)
+const CARD_FRAGMENT = COMMON + SHADOW + DITHER + /* glsl */ `
+uniform sampler2D uColour, uShape; uniform float uCells;
+varying vec2 vUv; varying vec3 vRight, vUp3, vFront, vLamps, vThrough, vAir, vMean; varying float vSun, vAo; flat varying vec2 vShow; flat varying float vKind, vSnow, vTone, vTilt, vBehind, vSmall;
+void main() {
+  float h = dither();
+  if (h > vShow.x || 1.0 - h > vShow.y) discard;
+  float row = h < vTilt ? 0.5 : 0.0;
+  vec2 uv = vec2((vKind + clamp(vUv.x, 0.02, 0.98)) / uCells, clamp(vUv.y, 0.02, 0.98) * 0.5 + row);
+  vec4 c = texture2D(uColour, uv);
+  if (c.a < 0.36) discard;
+  vec4 s = texture2D(uShape, uv);
+  vec3 m = s.xyz * 2.0 - 1.0, n = normalize(vRight * m.x + vUp3 * m.y + vFront * m.z);
+  vec3 green = c.rgb / max(c.a, 0.4); green *= green * vTone;
+  float snow = clamp((s.a / c.a - 0.02) * (0.35 + vSnow * 1.35), 0.0, 1.0);
+  vec3 col = solidLight(green, n, vSun, vAo) + green * (uSunColor * vec3(1.3, 1.25, 0.6) * vBehind * vSun + vLamps);
+  vec3 white = vec3(0.88, 0.91, 0.94), up = normalize(n + vec3(0.0, 0.25, 0.0));
+  // snowLight() without the parts too small to see from here.
+  vec3 wrap = vec3(0.07, 0.15, 0.31), lit = clamp((dot(up, uSunDir) + wrap) / (1.0 + wrap), 0.0, 1.0);
+  vec3 bright = white * (uSunColor * (lit + vec3(0.42, 0.78, 1.0) * vBehind) * vSun + mix(uBounce, uFill, 0.5 + 0.5 * up.y) * vAo + vLamps);
+  gl_FragColor = vec4(mix(mix(col, bright, snow), vMean + vLamps * 0.3, vSmall) * vThrough + vAir, 1.0);
 }`
 
 const DEPTH_VERTEX = COMMON + PLACE + 'varying vec2 vUv; flat varying float vKind; void main() { mat2 t; vUv = uv; vKind = iLook.w; gl_Position = projectionMatrix * viewMatrix * vec4(standing(position, t), 1.0); }'
@@ -325,7 +401,7 @@ export class Forest {
   constructor(world, stage) {
     this.world = world
     const q = stage.quality
-    this.reach = q.trees // [full models, simple models, pictures]
+    this.reach = q.trees // [full models, simple models, single pictures, pictures of 4]; pictures of 16 beyond
     const S = 512, canvas = document.createElement('canvas')
     canvas.width = S * 2
     canvas.height = S
@@ -359,6 +435,7 @@ export class Forest {
         geometry.instanceCount = 0
         const mesh = new T.Mesh(geometry, material)
         mesh.frustumCulled = false
+        mesh.renderOrder = few ? 0.9 : 0.8
         stage.scene.add(mesh)
         if (depth) stage.cast(mesh, depth, null)
         return { mesh, at, look, room, few, kind, count: 0 }
@@ -376,37 +453,107 @@ export class Forest {
     stage.scene.add(this.cones)
     stage.casters.push({ mesh: this.cones, near: null, far: this.cones.material, shadowOnly: true })
 
-    const [colour, shape] = photograph(stage.renderer, full, bough)
-    const cards = new T.ShaderMaterial({ uniforms: { ...base, uColour: { value: colour }, uShape: { value: shape }, uFade: { value: new T.Vector2(middle - 14, far) } }, vertexShader: CARD_VERTEX, fragmentShader: CARD_FRAGMENT })
-    // The pictures stand in tiles, so that only those in view are drawn.
-    const tile = 256, n = SIZE / tile, across = SIZE / world.blockSize, per = tile / world.blockSize
-    this.tiles = []
+    this.#tiles(stage, base, full, simple, bough)
+    this.last = { x: 1e9, z: 0 }
+  }
+  // Everything beyond the models: single trees, then groups of 4, then of 16, in tiles, so that only
+  // those in view are drawn.
+  #tiles(stage, base, full, simple, bough) {
+    const { world } = this, [, middle, singles, groves] = this.reach, all = world.blocks.flat().filter((t) => !t.rock)
     const plane = new T.PlaneGeometry(1, 1)
-    for (let j = 0; j < n; j++)
-      for (let i = 0; i < n; i++) {
-        const list = []
-        for (let b = 0; b < per; b++) for (let a = 0; a < per; a++) for (const t of world.blocks[(j * per + b) * across + i * per + a]) if (!t.rock) list.push(t)
-        if (!list.length) continue
-        const at = new Float32Array(list.length * 4), look = new Float32Array(list.length * 4)
-        let lo = 1e9, hi = -1e9
+    this.tiles = []
+    const layer = (name, models, from, to, band, tile, items, defines) => {
+      const material = new T.ShaderMaterial({
+        uniforms: { ...base, ...photograph(stage.renderer, models, bough, GROUPS[name]), uFade: { value: new T.Vector2(from, to) }, uBand: { value: band }, uWide: { value: GROUPS[name].across }, uFarSun: SNOW_DATA.uFarSun },
+        vertexShader: CARD_VERTEX, fragmentShader: CARD_FRAGMENT, defines,
+      })
+      const cells = new Map()
+      for (const t of items) {
+        const key = floor((t.x - X0) / tile) + ',' + floor((t.z - Z0) / tile)
+        if (!cells.has(key)) cells.set(key, [])
+        cells.get(key).push(t)
+      }
+      for (const list of cells.values()) {
+        const at = new Float32Array(list.length * 4), look = new Float32Array(list.length * 4), lean = new Float32Array(list.length * 2), box = new T.Box3(), p = new T.Vector3(), spots = new Map()
         list.forEach((t, k) => {
-          this.#write(at, look, k, t)
-          lo = min(lo, t.y)
-          hi = max(hi, t.y + t.h)
+          if (t.size) {
+            at.set([t.x, t.y, t.z, t.size], k * 4)
+            look.set([t.tall, t.tone, t.snow, t.kind], k * 4)
+            lean.set(t.lean, k * 2)
+          } else this.#write(at, look, k, t)
+          const top = t.y + (t.size || t.h)
+          box.expandByPoint(p.set(t.x, t.y, t.z)).expandByPoint(p.set(t.x, top, t.z))
+          // The highest treetop in each 64 m square, to find out what is hidden behind a ridge.
+          const spot = floor(t.x / 64) + ',' + floor(t.z / 64)
+          if (!(spots.get(spot)?.[1] > top)) spots.set(spot, [t.x, top, t.z])
         })
         const g = new T.InstancedBufferGeometry()
         g.index = plane.index
         g.setAttribute('position', plane.attributes.position)
         g.setAttribute('iAt', new T.InstancedBufferAttribute(at, 4))
         g.setAttribute('iLook', new T.InstancedBufferAttribute(look, 4))
+        if (defines.GROVE) g.setAttribute('iLean', new T.InstancedBufferAttribute(lean, 2))
         g.instanceCount = list.length
-        const x = X0 + (i + 0.5) * tile, z = Z0 + (j + 0.5) * tile
-        g.boundingSphere = new T.Sphere(new T.Vector3(x, (lo + hi) / 2, z), hypot(tile * 0.72, (hi - lo) / 2))
-        const mesh = new T.Mesh(g, cards)
+        g.boundingSphere = box.expandByScalar(30).getBoundingSphere(new T.Sphere())
+        const mesh = new T.Mesh(g, material), { center, radius } = g.boundingSphere
         stage.scene.add(mesh)
-        this.tiles.push({ mesh, x, z })
+        this.tiles.push({ mesh, x: center.x, y: center.y, z: center.z, r: radius, from, to: to + band, spots: [...spots.values()], hidden: false })
       }
-    this.last = { x: 1e9, z: 0 }
+    }
+    const inside = { SHADE_WOOD: 'shade.b', SHADE_SUN: 'shade.r', IN_MAP: '1.0' }
+    layer('one', full, middle - 14, singles, singles * 0.2, 256, all, { ...inside, FADE_IN: '14.0', CAST: 1 })
+    layer('few', simple, singles, groves, groves * 0.2, 512, this.#groves(all, 2), { ...inside, FADE_IN: (singles * 0.2).toFixed(1), GROVE: 1 })
+    layer('many', simple, groves, 1e6, 1, 512, this.#groves(all, 4), { ...inside, FADE_IN: (groves * 0.2).toFixed(1), GROVE: 1 })
+    // Forests on the ranges beyond the map.
+    layer('many', simple, 1, 1e6, 1, 2048, world.beyond || [], { SHADE_WOOD: '1.0', SHADE_SUN: FAR_SUN('iAt.xz'), IN_MAP: '0.0', FADE_IN: '1.0', GROVE: 1, OUTSIDE: 1 })
+    // The lowest ground in each 32 m square: what is certain to block the view.
+    const n = 256, step = SIZE / n, low = (this.low = new Float32Array(n * n).fill(1e9)), per = (N / n) | 0
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const k = min(n - 1, floor(j / per)) * n + min(n - 1, floor(i / per))
+      low[k] = min(low[k], world.H[j * N + i])
+    }
+    this.turn = 0
+    this.step = step
+    this.from = new T.Vector3(1e9, 0, 0)
+  }
+  // Trees gathered on the grid they were planted on, `side` by `side` of them to a picture.
+  #groves(all, side) {
+    const { world } = this, cells = new Map(), out = []
+    for (const t of all) {
+      const key = floor(floor(t.id / 1024) / side) * 1024 + floor((t.id % 1024) / side)
+      if (!cells.has(key)) cells.set(key, [])
+      cells.get(key).push(t)
+    }
+    for (const list of cells.values()) {
+      const n = list.length, mean = (f) => list.reduce((a, t) => a + f(t), 0) / n, x = mean((t) => t.x), z = mean((t) => t.z)
+      const dwarf = mean((t) => (t.kind === 4 ? 1 : 0)) > 0.5, [nx, ny, nz] = world.normal(x, z, 8), tone = list[0].tone
+      const steep = min(1, 1.1 / (hypot(nx, nz) / ny || 1))
+      out.push({
+        x, z, y: world.ground(x, z) - 0.5, size: 26, tone, tall: clamp(mean((t) => t.h) / (dwarf ? 7 : 17), 0.6, 1.4), lean: [(-nx / ny) * steep, (-nz / ny) * steep],
+        snow: clamp(0.26 + mean((t) => t.y) / 1500 + (dwarf ? 0.4 : 0)),
+        kind: side === 2 ? (dwarf ? 4 : n - 1) : dwarf ? 3 : n < 7 ? 0 : n < 12 ? 1 : 2,
+      })
+    }
+    return out
+  }
+  // Can any treetop of this tile be seen over the ridges in between?
+  #behind(tile, eye) {
+    const { low, step } = this, n = 256
+    for (const [x, y, z] of tile.spots) {
+      const dx = x - eye.x, dy = y + 12 - eye.y, dz = z - eye.z, far = hypot(dx, dz)
+      if (far < 500) return false
+      let clear = true
+      for (let d = 64; d < far - 100; d += step) {
+        const t = d / far, i = floor((eye.x + dx * t - X0) / step), j = floor((eye.z + dz * t - Z0) / step)
+        if (i < 0 || j < 0 || i >= n || j >= n) break
+        if (low[j * n + i] > eye.y + dy * t) {
+          clear = false
+          break
+        }
+      }
+      if (clear) return false
+    }
+    return true
   }
   #write(at, look, k, t) {
     at[k * 4] = t.x
@@ -421,8 +568,20 @@ export class Forest {
   }
   update(eye) {
     this.eye.value.copy(eye)
-    const [near, middle, far] = this.reach
-    for (const t of this.tiles) t.mesh.visible = hypot(t.x - eye.x, t.z - eye.z) < far + 180
+    const [near, middle] = this.reach
+    // After a jump look at every tile, otherwise at a few each frame.
+    const jump = this.from.distanceTo(eye) > 60, count = jump ? this.tiles.length : 12
+    for (let k = 0; k < count; k++) {
+      const t = this.tiles[(this.turn = (this.turn + 1) % this.tiles.length)]
+      t.hidden = this.#behind(t, eye)
+    }
+    this.from.copy(eye)
+    for (const t of this.tiles) {
+      const d = hypot(t.x - eye.x, t.z - eye.z)
+      t.mesh.visible = !t.hidden && d - t.r < t.to && d + t.r > t.from
+      // Nearest first, so that what they hide costs nothing.
+      t.mesh.renderOrder = byDistance(d)
+    }
     if (hypot(eye.x - this.last.x, eye.z - this.last.z) < 6) return
     this.last = { x: eye.x, z: eye.z }
     for (const m of this.models) m.count = 0
@@ -441,9 +600,11 @@ export class Forest {
     for (const m of this.models) {
       m.mesh.geometry.instanceCount = m.count
       m.mesh.visible = m.count > 0
-      m.at.needsUpdate = m.look.needsUpdate = true
+      upload(m.at, m.count)
+      upload(m.look, m.count)
     }
     this.cones.geometry.instanceCount = cones
-    this.coneAt.needsUpdate = this.coneLook.needsUpdate = true
+    upload(this.coneAt, cones)
+    upload(this.coneLook, cones)
   }
 }

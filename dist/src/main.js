@@ -20,9 +20,9 @@ import { clamp, mix, smooth, turnTo, hypot, sin, cos, atan2, abs, min, max, floo
 
 const $ = (id) => document.getElementById(id)
 const TIERS = {
-  low: { shadow: 1024, ratio: 1, pixels: 1.0e6, samples: 0, grid: 112, cell: 0.2, levels: 11, woods: [700, 1300], dig: 1024, trees: [38, 105, 1300], powder: 900, drift: 34, flakes: 5000, crowd: 60 },
-  medium: { shadow: 2048, ratio: 1.5, pixels: 2.1e6, samples: 2, grid: 160, cell: 0.14, levels: 11, woods: [1100, 2000], dig: 2048, trees: [52, 140, 2000], powder: 1800, drift: 60, flakes: 11000, crowd: 110 },
-  high: { shadow: 2048, ratio: 2, pixels: 4.2e6, samples: 4, grid: 192, cell: 0.12, levels: 11, woods: [1500, 2600], dig: 2048, trees: [66, 180, 2600], powder: 3000, drift: 90, flakes: 20000, crowd: 160 },
+  low: { shadow: 1024, ratio: 1.5, pixels: 1.0e6, samples: 0, grid: 112, cell: 0.2, levels: 11, woods: [700, 1300], dig: 1024, trees: [38, 105, 800, 2000], powder: 900, drift: 34, flakes: 5000, crowd: 60 },
+  medium: { shadow: 2048, ratio: 1.5, pixels: 2.1e6, samples: 2, grid: 160, cell: 0.14, levels: 11, woods: [1100, 2000], dig: 2048, trees: [52, 140, 1300, 3000], powder: 1800, drift: 60, flakes: 11000, crowd: 110 },
+  high: { shadow: 2048, ratio: 2, pixels: 4.2e6, samples: 4, grid: 192, cell: 0.12, levels: 11, woods: [1500, 2600], dig: 2048, trees: [66, 180, 2000, 4500], powder: 3000, drift: 90, flakes: 20000, crowd: 160 },
 }
 
 // ---- What is kept between visits ----
@@ -704,7 +704,7 @@ async function start() {
       flakes.update(dt)
       props.update(dt, e, clock)
       forest.update(e)
-      terrain.update(e.x, e.z)
+      terrain.update(e.x, e.z, lifts.frustum)
       // The torch on the helmet.
       const night = mode === 'ski' ? 1 : 0
       U.uHead.value.set(who.x, (who.y ?? 0) + 1.75, who.z, night)

@@ -87,11 +87,14 @@ float sunMap(sampler2DShadow map, mat4 m, vec3 p, float soft, out float inside) 
 // Sunlight reaching a point: nearby things, distant trees, then whole mountains.
 float sunlight(vec3 p, vec3 n) {
   float near, far, base = 0.0;
+  float shade = texture2D(uShade, worldUv(p.xz)).r * (1.0 - 0.93 * uCloud);
+  if (shade < 0.004) return 0.0;
   float a = sunMap(uShadowNear, uNear, p + n * 0.035, 0.00085, near);
+  if (near >= 1.0) return a * shade;
   float b = sunMap(uShadowFar, uFar, p + n * 0.6, 0.0013, far);
-  float s = mix(1.0, mix(b, min(a, mix(b, 1.0, 0.85)), near), max(far, near));
+  float s = mix(1.0, mix(b, a, near), max(far, near));
   if (far <= 0.0) s = 1.0;
-  return s * texture2D(uShade, worldUv(p.xz)).r * (1.0 - 0.93 * uCloud);
+  return s * shade;
 }
 // Snow is not a surface but a deep pile of clear crystals. Light enters, bounces about and leaves
 // somewhere else. Red is absorbed first, so what comes from deep inside is blue.
@@ -118,6 +121,12 @@ vec3 lampLight(vec3 p, vec3 n) {
   float d = length(to);
   c += vec3(1.0, 0.93, 0.8) * uHead.w * smoothstep(0.8, 0.975, dot(-to / d, uHeadDir)) * (0.25 + 0.75 * max(dot(n, to / d), 0.0)) * 42.0 / (14.0 + d * d);
   return c * uNight;
+}
+// Forest from far off, where a tree is smaller than a pixel: needles and snow in one colour.
+vec3 forestLight(float y, vec3 n, float sun, float ao) {
+  float load = clamp(0.26 + y / 1500.0 + uFresh * 1.5, 0.0, 1.0);
+  vec3 a = mix(vec3(0.045, 0.078, 0.07), vec3(0.84, 0.88, 0.93), 0.03 + 0.2 * load);
+  return a * (uSunColor * (max(dot(n, uSunDir), 0.0) * 0.6 + 0.1) * sun + mix(uBounce, uFill, 0.62) * ao * 0.9);
 }
 vec3 solidLight(vec3 albedo, vec3 n, float sun, float ao) {
   return albedo * (uSunColor * max(dot(n, uSunDir), 0.0) * sun + mix(uBounce, uFill, 0.5 + 0.5 * n.y) * ao);
@@ -238,10 +247,10 @@ export class Stage {
     this.stars = { value: 0 }
     this.sky = new T.Mesh(
       new T.SphereGeometry(30000, 32, 24),
-      new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, uniforms: { ...U, uStars: this.stars }, fragmentShader: SKY_FRAGMENT, vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0); }' }),
+      new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, uniforms: { ...U, uStars: this.stars }, fragmentShader: SKY_FRAGMENT, vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0); gl_Position.z = gl_Position.w; }' }),
     )
     this.sky.frustumCulled = false
-    this.sky.renderOrder = -10
+    this.sky.renderOrder = 30 // last, and only where nothing else is
     this.scene.add(this.sky)
     this.casters = [] // { mesh, near: material, far: material }
     this.farAt = new T.Vector3(1e9, 0, 0)

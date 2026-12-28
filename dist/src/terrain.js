@@ -5,7 +5,7 @@ import * as T from 'three'
 import { U, COMMON, SHADOW, CRYSTALS, pass, screenMaterial } from './light.js'
 import { GRID, CELL, X0, Z0, SIZE, FAR_GRID, FAR_CELL, FAR0 } from './grid.js'
 import { N, STEP, MOGUL_K, MOGUL_H, WIND, sweep } from './world.js'
-import { clamp, mix, smooth, min, max, hypot, abs, floor } from './math.js'
+import { clamp, mix, smooth, min, max, hypot, abs, floor, random } from './math.js'
 
 const DATA = {
   uHeight: { value: null },
@@ -20,8 +20,10 @@ const DATA = {
   uCentre: { value: new T.Vector2() },
   uSpin: { value: 0 },
   uLake: { value: new T.Vector4() },
+  uFarSun: { value: null }, // sun and shade on the ranges beyond the map
 }
 export const SNOW_DATA = DATA
+export const FAR_SUN = (p) => `texture2D(uFarSun, (${p} - ${FAR0.toFixed(1)}) / ${(FAR_GRID * FAR_CELL).toFixed(1)} + 0.5 / ${FAR_GRID.toFixed(1)}).r`
 
 export const GROUND = /* glsl */ `
 precision highp sampler2D;
@@ -228,7 +230,7 @@ void main() {
   // Crystal grains.
   float grit = (1.0 - smoothstep(6.0, 34.0, dist)) * (1.0 - 0.8 * ice);
   vec2 local = mod(vLocal, 64.0);
-  flash = crystals(local, px, n, view, tilt, grain);
+  if (dist < 260.0) flash = crystals(local, px, n, view, tilt, grain); else grain = 0.0;
   n = normalize(n + tilt * grit * mix(0.3, 0.52, max(powder, slush)));
 
   // Colours.
@@ -289,10 +291,8 @@ void main() {
   // Distant forest, beyond where trees are drawn one by one.
   float woods = shade.b * smoothstep(${'WOOD_NEAR'}, ${'WOOD_FAR'}, dist);
   if (woods > 0.02) {
-    float t = vnoise(p / 7.0) * 0.55 + vnoise(p / 3.1) * 0.45, crown = smoothstep(1.0 - woods * 1.15, 1.1 - woods * 1.05, t);
-    vec3 green = mix(vec3(0.035, 0.07, 0.062), vec3(0.09, 0.13, 0.11), t);
-    green = mix(green, vec3(0.62, 0.68, 0.74), 0.1 + 0.55 * fresh);
-    col = mix(col, solidLight(green, normalize(N0 + vec3(0.0, 0.6, 0.0)), sun * 0.75, ao), crown * min(1.0, woods * 1.7));
+    float t = mix(vnoise(p / 7.0) * 0.55 + vnoise(p / 3.1) * 0.45, 0.5, smoothstep(1.0, 4.0, px)), crown = smoothstep(1.0 - woods * 1.15, 1.1 - woods * 1.05, t);
+    col = mix(col, forestLight(vPos.y, N0, sun, ao) * mix(0.45, 0.95, t), crown * min(1.0, woods * 1.7));
   }
 
   // Spindrift: the wind drags loose snow along the ground like smoke.
@@ -311,7 +311,8 @@ void main() {
   gl_FragColor = vec4(haze(col, vPos), 1.0);
 }`
 
-function gridGeometry(n, hole) {
+// `quarter`: only the part towards east, south, west or north (0..3).
+function gridGeometry(n, hole, quarter) {
   const h = n / 2, pos = new Float32Array((n + 1) * (n + 1) * 3), index = []
   for (let j = 0, k = 0; j <= n; j++)
     for (let i = 0; i <= n; i++) {
@@ -322,6 +323,8 @@ function gridGeometry(n, hole) {
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       if (hole && abs(i + 0.5 - h) < hole && abs(j + 0.5 - h) < hole) continue
+      const u = i + 0.5 - h, v = j + 0.5 - h
+      if (quarter !== undefined && (abs(u) > abs(v) ? (u > 0 ? 0 : 2) : v > 0 ? 1 : 3) !== quarter) continue
       const a = j * (n + 1) + i, b = a + 1, c = a + n + 1, d = c + 1
       if ((i + j) % 2) index.push(a, c, b, b, c, d)
       else index.push(a, c, d, a, d, b)
@@ -361,6 +364,10 @@ export async function loadPictures() {
       out[k + 2] = at(x, y)
       out[k + 3] = 255
     }
+  // Broad lumps only (the same as its 16 times smaller copy), for planting the forests far away.
+  const few = n / 16
+  DATA.broad = new Float32Array(few * few)
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) DATA.broad[floor(y / 16) * few + floor(x / 16)] += out[(y * n + x) * 4 + 2] / 255 / 256
   const relief = texture(out, n, T.RGBAFormat, T.UnsignedByteType)
   const stone = new T.Texture(rock)
   for (const t of [relief, stone]) {
@@ -418,15 +425,17 @@ export class Terrain {
     const fragmentShader = FRAGMENT.replace('WOOD_NEAR', q.woods[0].toFixed(1)).replace('WOOD_FAR', q.woods[1].toFixed(1))
     this.material = new T.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader })
     this.level = Array.from({ length: levels }, (_, i) => ({ cell: q.cell * 2 ** i }))
-    this.parts = [[0, 1, 0], [1, levels, n / 4 - 2]].map(([a, b, hole]) => {
-      const g = gridGeometry(n, hole), at = new T.InstancedBufferAttribute(new Float32Array((b - a) * 3), 3)
+    // The ring you stand in, and the others in quarters: those behind you aren't drawn.
+    this.parts = [[0, 1, 0], ...[0, 1, 2, 3].map((q) => [1, levels, n / 4 - 2, q])].map(([a, b, hole, quarter]) => {
+      const g = gridGeometry(n, hole, quarter), at = new T.InstancedBufferAttribute(new Float32Array((b - a) * 3), 3)
       at.setUsage(T.DynamicDrawUsage)
       g.setAttribute('aLevel', at)
       g.instanceCount = b - a
       const m = new T.Mesh(g, this.material)
       m.frustumCulled = false
+      m.renderOrder = 20 + a
       stage.scene.add(m)
-      return { at, from: a, to: b }
+      return { at, from: a, to: b, quarter, g, m }
     })
     this.#shapes(stage, uniforms, fragmentShader)
     this.#distance(stage)
@@ -503,52 +512,81 @@ export class Terrain {
     g.setIndex(index)
     this.patches = new T.Mesh(g, new T.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader, defines: { PATCH: 1 }, side: T.DoubleSide }))
     this.patches.frustumCulled = false
+    this.patches.renderOrder = 19
     stage.scene.add(this.patches)
   }
 
   // The ranges beyond the edge of the map.
   #distance(stage) {
-    const n = FAR_GRID, h = this.world.far, pos = new Float32Array(n * n * 3), slope = new Float32Array(n * n * 2), index = []
+    const n = FAR_GRID, h = this.world.far, x1 = X0 + SIZE, z1 = Z0 + SIZE
+    const inside = (x, z) => min(x - X0, x1 - x, z - Z0, z1 - z)
     this.farSun = new Uint8Array(n * n).fill(255)
-    const x1 = X0 + SIZE, z1 = Z0 + SIZE
-    for (let j = 0, k = 0; j < n; j++)
-      for (let i = 0; i < n; i++, k++) {
-        const x = FAR0 + i * FAR_CELL, z = FAR0 + j * FAR_CELL, inside = min(x - X0, x1 - x, z - Z0, z1 - z)
-        pos.set([x, h[k] - 30 * smooth(60, 300, inside), z], k * 3)
-        const l = j * n + max(0, i - 1), r = j * n + min(n - 1, i + 1), u = max(0, j - 1) * n + i, d = min(n - 1, j + 1) * n + i
-        slope[k * 2] = (h[r] - h[l]) / (2 * FAR_CELL)
-        slope[k * 2 + 1] = (h[d] - h[u]) / (2 * FAR_CELL)
-        if (i && j && inside < 400) index.push(k - n - 1, k - 1, k, k - n - 1, k, k - n)
-      }
-    const g = new T.BufferGeometry()
-    g.setAttribute('position', new T.BufferAttribute(pos, 3))
-    g.setAttribute('aSlope', new T.BufferAttribute(slope, 2))
-    this.farLit = new T.BufferAttribute(this.farSun, 1, true)
-    g.setAttribute('aSun', this.farLit)
-    g.setIndex(index)
-    const m = new T.Mesh(g, new T.ShaderMaterial({
+    DATA.uFarSun.value = texture(this.farSun, n, T.RedFormat, T.UnsignedByteType)
+    const at = (i, j) => h[clamp(j, 0, n - 1) * n + clamp(i, 0, n - 1)]
+    const material = new T.ShaderMaterial({
       uniforms: { ...U, ...DATA },
-      vertexShader: COMMON + 'attribute vec2 aSlope; attribute float aSun; varying vec3 vPos; varying vec2 vSlope; varying float vSun; void main() { vPos = position; vSlope = aSlope; vSun = aSun; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
+      vertexShader: COMMON + 'uniform sampler2D uFarSun; attribute vec2 aSlope; varying vec3 vPos; varying vec2 vSlope; varying float vSun; void main() { vPos = position; vSlope = aSlope; vSun = ' + FAR_SUN('position.xz') + '; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
       fragmentShader: COMMON + SHADOW + /* glsl */ `
         varying vec3 vPos; varying vec2 vSlope; varying float vSun; uniform sampler2D uRelief;
         void main() {
           vec2 p = vPos.xz, rim = abs(p - vec2(${(X0 + SIZE / 2 - 4).toFixed(1)}, ${(Z0 + SIZE / 2 - 4).toFixed(1)}));
           if (max(rim.x, rim.y) < ${(SIZE / 2 - 60).toFixed(1)}) discard;
           vec3 a = texture2D(uRelief, p / 2900.0).rgb, b = texture2D(uRelief, p.yx / 700.0).rgb, c = texture2D(uRelief, p / 190.0).rgb;
-          float high = smoothstep(200.0, 900.0, vPos.y);
+          float high = smoothstep(200.0, 900.0, vPos.y), al = textureLod(uRelief, p / 2900.0, 4.0).b, bl = textureLod(uRelief, p.yx / 700.0, 4.0).b, cl = textureLod(uRelief, p / 190.0, 4.0).b;
           vec2 s = vSlope * 1.15 + ((a.xy - 0.5) * 1.5 + (b.xy - 0.5).yx * 1.6 + (c.xy - 0.5)) * (0.3 + 0.7 * high);
           vec3 n = normalize(vec3(-s.x, 1.0, -s.y)), view = normalize(cameraPosition - vPos);
           float ao = 0.72 + (a.z - 0.43) * 1.0, sun = vSun * (1.0 - 0.93 * uCloud), steep = length(s);
           vec3 col = snowLight(vec3(0.9, 0.925, 0.95), n, view, sun, ao, 0.2, 0.0);
           float rock = smoothstep(0.78, 1.15, steep + (b.z - 0.43) * 1.6 - uFresh * 0.6) * smoothstep(120.0, 500.0, vPos.y);
           col = mix(col, solidLight(mix(vec3(0.15, 0.16, 0.19), vec3(0.27, 0.25, 0.25), b.z), n, sun, ao), rock * 0.86);
-          float wood = (1.0 - smoothstep(560.0, 860.0, vPos.y + (a.z - 0.43) * 700.0)) * smoothstep(30.0, 110.0, vPos.y) * smoothstep(0.3, 0.55, b.z + (c.z - 0.43) * 0.8 + steep * 0.12) * (1.0 - rock);
-          col = mix(col, solidLight(mix(vec3(0.05, 0.085, 0.08), vec3(0.62, 0.68, 0.74), 0.1 + 0.5 * smoothstep(0.02, 0.2, uFresh)), n, sun * 0.8, ao), wood * 0.88);
+          float wood = (1.0 - smoothstep(560.0, 860.0, vPos.y + (al - 0.43) * 700.0)) * smoothstep(30.0, 110.0, vPos.y) * smoothstep(0.33, 0.5, bl + (cl - 0.43) * 0.8 + length(vSlope) * 0.12) * (1.0 - rock);
+          col = mix(col, forestLight(vPos.y, n, sun, ao), wood * 0.94);
           gl_FragColor = vec4(haze(col, vPos), 1.0);
         }`,
-    }))
-    m.frustumCulled = false
-    stage.scene.add(m)
+    })
+    // In squares, so that those out of view are skipped. Coarser far away, with a skirt to hide the seams.
+    const side = 32
+    for (let tj = 0; tj < n - 1; tj += side)
+      for (let ti = 0; ti < n - 1; ti += side) {
+        const away = hypot(FAR0 + (ti + side / 2) * FAR_CELL - X0 - SIZE / 2, FAR0 + (tj + side / 2) * FAR_CELL - Z0 - SIZE / 2)
+        const step = away > 15000 ? 4 : away > 9500 ? 2 : 1, m = side / step, pos = [], slope = [], index = []
+        for (let b = -1; b <= m + 1; b++)
+          for (let a = -1; a <= m + 1; a++) {
+            const i = min(n - 1, ti + clamp(a, 0, m) * step), j = min(n - 1, tj + clamp(b, 0, m) * step), rim = a < 0 || b < 0 || a > m || b > m
+            const x = FAR0 + i * FAR_CELL, z = FAR0 + j * FAR_CELL
+            pos.push(x, at(i, j) - 30 * smooth(60, 300, inside(x, z)) - (rim ? 60 * step : 0), z)
+            slope.push((at(i + step, j) - at(i - step, j)) / (2 * step * FAR_CELL), (at(i, j + step) - at(i, j - step)) / (2 * step * FAR_CELL))
+            const w = m + 3, k = pos.length / 3 - 1
+            if (a >= 0 && b >= 0 && inside(x, z) < 400) index.push(k - w - 1, k - 1, k, k - w - 1, k, k - w)
+          }
+        if (!index.length) continue
+        const g = new T.BufferGeometry()
+        g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+        g.setAttribute('aSlope', new T.Float32BufferAttribute(slope, 2))
+        g.setIndex(index)
+        const mesh = new T.Mesh(g, material)
+        mesh.renderOrder = 25 + away / 1e5
+        stage.scene.add(mesh)
+      }
+    // Forest stands on them out to some distance; beyond that it is only a colour on the ground.
+    const few = 32, broad = (x, z, size) => {
+      const u = x / size * few - 0.5, v = z / size * few - 0.5, i = floor(u), j = floor(v), a = u - i, b = v - j
+      const p = (i, j) => DATA.broad[(((j % few) + few) % few) * few + (((i % few) + few) % few)]
+      return (p(i, j) * (1 - a) + p(i + 1, j) * a) * (1 - b) + (p(i, j + 1) * (1 - a) + p(i + 1, j + 1) * a) * b
+    }
+    const out = (this.world.beyond = []), rnd = random(77), gap = 50, reach = 5500
+    for (let z0 = Z0 - reach; z0 < z1 + reach; z0 += gap)
+      for (let x0 = X0 - reach; x0 < x1 + reach; x0 += gap) {
+        const x = x0 + rnd() * gap * 0.8, z = z0 + rnd() * gap * 0.8, pick = rnd()
+        if (inside(x, z) > -14) continue
+        const u = (x - FAR0) / FAR_CELL, v = (z - FAR0) / FAR_CELL, i = floor(u), j = floor(v), a = u - i, b = v - j
+        const y = (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b
+        const gx = (at(i + 1, j) - at(i, j)) / FAR_CELL, gz = (at(i, j + 1) - at(i, j)) / FAR_CELL, steep = hypot(gx, gz)
+        const wood = (1 - smooth(560, 860, y + (broad(x, z, 2900) - 0.43) * 700)) * smooth(30, 110, y) * smooth(0.33, 0.5, broad(z, x, 700) + (broad(x, z, 190) - 0.43) * 0.8 + steep * 0.12) * (1 - smooth(0.85, 1.2, steep))
+        if (pick > wood) continue
+        const k = min(1, 1.1 / (steep || 1))
+        out.push({ x, y: y - 3, z, size: 32, tall: 0.85 + 0.3 * rnd(), tone: rnd(), snow: clamp(0.26 + y / 1500), kind: wood > 0.75 ? 2 : 1, lean: [gx * k, gz * k] })
+      }
   }
 
   // Which slopes the sun reaches. Called when the sun has moved.
@@ -560,7 +598,7 @@ export class Terrain {
     U.uShade.value.needsUpdate = true
     const outer = sweep(this.world.far, FAR_GRID, FAR_CELL, -d.x / flat, -d.z / flat, fall)
     for (let k = 0; k < outer.length; k++) this.farSun[k] = 255 * (1 - smooth(0, 50, outer[k]))
-    this.farLit.needsUpdate = true
+    DATA.uFarSun.value.needsUpdate = true
   }
   // 0..1: is this place in the shadow of a mountain?
   lit(x, z) {
@@ -568,14 +606,26 @@ export class Terrain {
     return this.shade[(j * GRID + i) * 4] / 255
   }
 
-  update(x, z) {
+  update(x, z, frustum) {
     DATA.uCentre.value.set(x, z)
-    for (const part of this.parts) {
-      for (let l = part.from; l < part.to; l++) {
-        const c = this.level[l].cell
-        part.at.setXYZ(l - part.from, c, Math.round(x / (2 * c)) * 2 * c, Math.round(z / (2 * c)) * 2 * c)
+    const box = (this.box ||= new T.Box3()), { low } = this
+    for (const { at, from, to, quarter, g, m } of this.parts) {
+      let n = 0
+      for (let l = from; l < to; l++) {
+        const c = this.level[l].cell, reach = (this.n / 2) * c
+        if (quarter !== undefined) {
+          // A box round this quarter, tall enough for any slope within it.
+          const side = [0, 1, 0, 1][quarter], sign = quarter < 2 ? 1 : -1, y = low[clamp(Math.round((z - Z0) / CELL), 0, GRID - 1) * GRID + clamp(Math.round((x - X0) / CELL), 0, GRID - 1)]
+          const near = sign * reach * 0.44, wide = sign * reach * 1.06, tall = reach * 1.3 + 6
+          box.min.set(side ? x - reach * 1.06 : x + min(near, wide), max(-80, y - tall), side ? z + min(near, wide) : z - reach * 1.06)
+          box.max.set(side ? x + reach * 1.06 : x + max(near, wide), min(1700, y + tall), side ? z + max(near, wide) : z + reach * 1.06)
+          if (!frustum.intersectsBox(box)) continue
+        }
+        at.setXYZ(n++, c, Math.round(x / (2 * c)) * 2 * c, Math.round(z / (2 * c)) * 2 * c)
       }
-      part.at.needsUpdate = true
+      g.instanceCount = n
+      m.visible = n > 0
+      at.needsUpdate = true
     }
   }
 }
