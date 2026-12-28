@@ -157,6 +157,13 @@ export class World {
             this.trailEdge[q] = min(this.trailEdge[q], hypot(px - f * dx, pz - f * dz) - a.w)
           }
       }
+    // The streets and the square of the village are trodden too.
+    for (let j = floor((-70 - Z0) / CELL); j <= (290 - Z0) / CELL; j++)
+      for (let k = floor((-330 - X0) / CELL); k <= (420 - X0) / CELL; k++) {
+        const x = X0 + k * CELL, z = Z0 + j * CELL, q = j * GRID + k
+        const street = abs(z - (72 + 10 * sin(x / 60))) - 5 + max(0, abs(x) - 250), lane = abs(x) - 5 + max(0, z - 210), square = hypot(x / 1.7, z - 24) - 38, chair = hypot(x - 330, z + 60) - 24
+        this.trailEdge[q] = min(this.trailEdge[q], street, lane, square, chair)
+      }
     const reach = 64
     for (const [id, run] of this.pistes.entries())
       for (let i = 1; i < run.pts.length; i++) {
@@ -189,23 +196,23 @@ export class World {
         return s < -14 || abs((x - a[0]) * uz - (z - a[1]) * ux) > r + 7
       })
     // l and w are half the length and half the depth; turn is the heading of the ridge.
-    list.push({ kind: 'church', x: -78, z: 118, l: 11, w: 5.5, h: 8, turn: 0.2 })
-    list.push({ kind: 'hotel', x: 62, z: 96, l: 17, w: 8.5, h: 12.5, turn: -0.12 })
-    list.push({ kind: 'hotel', x: -118, z: 62, l: 14, w: 7.5, h: 10.5, turn: 1.2 })
-    list.push({ kind: 'hut', x: -30, z: 60, l: 9, w: 5.5, h: 5.6, turn: 0.05 })
-    list.push({ kind: 'hut', x: 126, z: 28, l: 8, w: 5, h: 5.4, turn: -0.5 })
-    for (let k = 0; k < 900 && list.length < 46; k++) {
-      const a = rnd() * PI * 2, r = 62 + 190 * sqrt(rnd()), x = cos(a) * r * 1.45, z = 88 + sin(a) * r * 0.72
-      const l = 5.5 + rnd() * 4, w = l * (0.62 + rnd() * 0.16)
+    list.push({ kind: 'church', x: -78, z: 118, l: 11, w: 5.5, h: 13.5, turn: 0.2 })
+    list.push({ kind: 'hotel', x: 62, z: 96, l: 17, w: 8.5, h: 17.5, turn: -0.12 })
+    list.push({ kind: 'hotel', x: -118, z: 62, l: 14, w: 7.5, h: 14.5, turn: 1.2 })
+    list.push({ kind: 'hut', x: -30, z: 60, l: 9, w: 5.5, h: 7.4, turn: 0.05 })
+    list.push({ kind: 'hut', x: 126, z: 28, l: 8, w: 5, h: 7, turn: -0.5 })
+    for (let k = 0; k < 4000 && list.length < 66; k++) {
+      const a = rnd() * PI * 2, r = 50 + 190 * rnd() ** 0.8, x = cos(a) * r * 1.45, z = 88 + sin(a) * r * 0.72
+      const l = 5 + rnd() * 3, w = l * (0.72 + rnd() * 0.14)
       if (z < 34 && abs(x) < 130) continue
       if (abs(z - (72 + 10 * sin(x / 60))) < 8 || (abs(x) < 9 && z > 20)) continue // streets
-      if (!clear(x, z, l + 4)) continue
+      if (!clear(x, z, l + 2.5)) continue
       const facing = abs(z - 74) > 60 ? 0 : PI / 2
-      list.push({ kind: 'chalet', x, z, l, w, h: 5.2 + rnd() * 3.2, turn: facing + (rnd() - 0.5) * 0.7 })
+      list.push({ kind: 'chalet', x, z, l, w, h: 8 + rnd() * 3, turn: facing + (rnd() - 0.5) * 0.7 })
     }
     // Mountain huts beside the tops.
     for (const [i, p] of this.peaks.entries())
-      list.push({ kind: 'hut', peak: p.id, x: p.x + (i % 2 ? 27 : -27), z: p.z - 9, l: 8, w: 5, h: 5, turn: 0.4 * (i - 1.5) })
+      list.push({ kind: 'hut', peak: p.id, x: p.x + (i % 2 ? 27 : -27), z: p.z - 9, l: 8, w: 5, h: 6.8, turn: 0.4 * (i - 1.5) })
     this.buildings = list
   }
 
@@ -259,7 +266,7 @@ export class World {
         for (let i = floor((b.x - r - X0) / CELL); i <= (b.x + r - X0) / CELL; i++) {
           const x = X0 + i * CELL - b.x, z = Z0 + j * CELL - b.z, d = hypot(x, z)
           const side = (x * WIND[0] + z * WIND[1]) / (d || 1)
-          add[j * n + i] += 0.95 * smooth(r, r - 9, d) * (0.45 + 0.55 * side) * smooth(1, 7, this.edge[j * n + i])
+          add[j * n + i] += 0.95 * smooth(r, r - 9, d) * (0.45 + 0.55 * side) * smooth(1, 7, this.edge[j * n + i]) * smooth(-2, 6, this.trailEdge[j * n + i])
         }
     }
     for (let k = 0; k < count; k++) base[k] += add[k]
@@ -283,9 +290,10 @@ export class World {
         // Thick forest stands on both sides of the trails.
         d = max(d, 0.95 * smooth(34, 12, this.trailEdge[k]) * (1 - smooth(620, 760, y)))
         d *= smooth(4, 10, this.edge[k])
-        d *= smooth(215, 330, hypot(x / 1.5, z - 70)) * smooth(1.12, 1.3, hypot((x - this.lake.x) / this.lake.rx, (z - this.lake.z) / this.lake.rz))
+        const home = 1 - smooth(215, 330, hypot(x / 1.5, z - 70))
+        d = mix(d, 0.17 * smooth(20, 60, z) * smooth(2, 7, this.trailEdge[k]), home) * smooth(1.12, 1.3, hypot((x - this.lake.x) / this.lake.rx, (z - this.lake.z) / this.lake.rz))
         // The valley floor is farmland.
-        d *= smooth(4, 34, abs(y) + 60 * smooth(-500, -900, z))
+        d *= max(home, smooth(4, 34, abs(y) + 60 * smooth(-500, -900, z)))
         for (const [ax, az, ux, uz, len, drag] of lines) {
           const s = (x - ax) * ux + (z - az) * uz
           if (s > -20 && s < len + 20) d *= smooth(drag ? 4 : 8, drag ? 9 : 14, abs((x - ax) * uz - (z - az) * ux))
@@ -293,7 +301,7 @@ export class World {
         this.forest[k] = d
       }
     // Trees on a jittered grid, grouped into square blocks.
-    const gap = 11.2, count = floor(SIZE / gap)
+    const gap = 9.1, count = floor(SIZE / gap)
     this.blockSize = 128
     this.blocks = Array.from({ length: (SIZE / this.blockSize) ** 2 }, () => [])
     const across = SIZE / this.blockSize
@@ -301,7 +309,8 @@ export class World {
       for (let i = 1; i < count - 1; i++) {
         const x = X0 + (i + 0.08 + 0.84 * hash(i, j, 1)) * gap, z = Z0 + (j + 0.08 + 0.84 * hash(i, j, 2)) * gap
         const d = this.sample(this.forest, x, z)
-        if (d < 0.05 || hash(i, j, 3) > d * 0.94 || this.sample(this.edge, x, z) < 4 || this.sample(this.trailEdge, x, z) < 1.2 || this.#onBridge(x, z, 12)) continue
+        if (d < 0.05 || hash(i, j, 3) > d * 1.05 || this.sample(this.edge, x, z) < 4 || this.sample(this.trailEdge, x, z) < 1.2 || this.#onBridge(x, z, 12)) continue
+        if (z > 0 && this.buildings.some((b) => hypot(b.x - x, b.z - z) < max(b.l, b.w) + 3.5)) continue
         const y = this.height(x, z), upper = smooth(420, 800, y), r = hash(i, j, 4), old = hash(i, j, 5)
         // Kinds: 0 and 1 spruce, 2 slender spruce, 3 larch, 4 snow-covered dwarf at the tree line.
         const kind = upper * r > 0.52 ? 4 : r < 0.09 ? 3 : r < 0.42 ? 0 : r < 0.72 ? 1 : 2
@@ -424,7 +433,7 @@ export class World {
             last = null
             continue
           }
-          const post = tree ? { x: tree.x - ox * (0.6 + tree.h * 0.1), z: tree.z - oz * (0.6 + tree.h * 0.1), tree: true } : { x, z }
+          const post = tree ? { x: tree.x - ox * (0.9 + tree.h * 0.17), z: tree.z - oz * (0.9 + tree.h * 0.17), tree: true } : { x, z }
           post.ground = this.ground(post.x, post.z)
           post.y = post.ground + 4.3 + 0.5 * rnd()
           if (last && hypot(post.x - last.x, post.z - last.z) < 34) this.strings.push([last, post])
@@ -451,10 +460,10 @@ export class World {
           for (let c = 0; c < 3; c++) this.glow[(j * GRID + i) * 3 + c] += colour[c] * w
         }
     }
-    for (const [a, b] of this.strings) shed((a.x + b.x) / 2, (a.z + b.z) / 2, 9, 34, [0.62, 0.34, 0.12])
-    for (const m of this.masts) shed(m.x + m.nx * 13, m.z + m.nz * 13, 17, 62, [0.72, 0.8, 0.95])
-    for (const b of this.buildings) shed(b.x, b.z, 12, 42, [0.5, 0.27, 0.1])
-    for (const l of this.lines) for (const t of [l.towers[0], l.towers.at(-1)]) shed(t.x, t.z, 12, 48, [0.75, 0.62, 0.42])
+    for (const [a, b] of this.strings) shed((a.x + b.x) / 2, (a.z + b.z) / 2, 9, 36, [1.15, 0.6, 0.2])
+    for (const m of this.masts) shed(m.x + m.nx * 13, m.z + m.nz * 13, 17, 66, [1.1, 1.2, 1.4])
+    for (const b of this.buildings) shed(b.x, b.z, 12, 40, [0.7, 0.37, 0.13])
+    for (const l of this.lines) for (const t of [l.towers[0], l.towers.at(-1)]) shed(t.x, t.z, 12, 48, [1.0, 0.8, 0.52])
   }
 
   onRun(run, s) {

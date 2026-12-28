@@ -198,7 +198,7 @@ for (let j = 0; j < N; j++)
     const d = hypot(x / 1.5, z - 70)
     // The pistes gather on an even apron above the square.
     const apron = max(0, hypot(x, z + 95) - 40) * 0.078 * smooth(-40, -210, z)
-    h[k] = mix(apron, h[k], mix(smooth(520, 1050, hypot(x, z + 95)), smooth(170, 520, d), smooth(-60, 60, z)))
+    h[k] = mix(apron, h[k], mix(smooth(520, 1050, hypot(x, z + 95)), smooth(170, 520, d), smooth(-420, 60, z)))
     const l = hypot((x - lake.x) / lake.rx, (z - lake.z) / lake.rz) + 0.12 * noise(x / 130, z / 130, 120)
     h[k] = mix(lake.y, h[k], smooth(0.92, 1.5, l))
   }
@@ -313,7 +313,6 @@ function gauss(values, sigma) {
   })
 }
 
-// Set STAGE=runs to stop here (while designing runs, the mountain itself is kept in a file).
 console.time('runs')
 const runs = []
 for (const plan of runPlans) {

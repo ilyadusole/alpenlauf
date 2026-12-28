@@ -15,7 +15,7 @@ y=alt(x,z)
 from scipy.interpolate import CubicSpline
 from scipy.ndimage import gaussian_filter
 import os
-os.makedirs('dist/map',exist_ok=True)
+os.makedirs('classic/map',exist_ok=True)
 # 1.3x vertical relief for this arcade course
 factor=1.3
 y=y*factor
@@ -39,7 +39,7 @@ Y=field(X,Z)
 pts=np.array([X,Z,W,A,Y]).T
 print('course', pts[240],pts[1440],Y[240]-Y[1440],np.degrees(np.arcsin(-np.gradient(smooth(Y,4))))[240:1441:40].round(1))
 print('curvature',np.gradient(A)[240:1441].min(),np.gradient(A)[240:1441].max())
-def save(name,a):a.astype('<i2').tofile('dist/map/'+name+'.bin')
+def save(name,a):a.astype('<i2').tofile('classic/map/'+name+'.bin')
 save('heights',np.round(elev*40));save('edge',np.round((dist-W[j])*10))
 trees=np.array(m['trees']).reshape(-1,4)
 td,ti=t.query(trees[:,:2])
@@ -50,4 +50,4 @@ save('peaks',far[::3,::3])
 save('near',np.round(grid[::4,::4]*40))
 buildings=[b for b in m['buildings'] if t.query(b['pts'][0])[0]<430]
 res=dict(credits=m['credits'],route=pts[180:1501].round(4).tolist(),trees=trees.tolist(),buildings=buildings,lifts=[l for l in m['ski']['lifts'] if l['name'] in ['Gasselhöhe II','Sepp\'n Jet Reiteralm II','Muldenlift II']])
-json.dump(res,open('dist/map/piste.json','w',encoding='utf-8'),separators=(',',':'))
+json.dump(res,open('classic/map/piste.json','w',encoding='utf-8'),separators=(',',':'))

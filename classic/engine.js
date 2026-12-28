@@ -1,5 +1,5 @@
 import { snowPixels, orient, drawForest } from './winter.js'
-import * as T from './three.module.min.js'
+import * as T from '../dist/vendor/three.module.min.js'
 import { min, max, clamp, mix } from './art.js'
 export { T }
 export const scene = new T.Scene(),

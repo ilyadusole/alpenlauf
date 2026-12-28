@@ -37,10 +37,10 @@ class Map2 {
         precision highp float; varying vec2 vP; varying vec4 vShape; varying float vLen;
         void main() {
           float w = vShape.x, along = clamp(vP.x, 0.0, vLen), d = length(vec2(vP.x - along, vP.y)), side = sign(vP.y) * sign(vShape.w + 1e-6);
-          float dug = vShape.y * smoothstep(w * 1.15, w * 0.62, d);
+          float dug = vShape.y * (1.0 - smoothstep(w * 0.62, w * 1.15, d));
           float on = step(0.0, vP.x) * step(vP.x, vLen);
-          float heap = abs(vShape.z) * on * smoothstep(w * 0.9, w * 1.35, d) * smoothstep(w * 2.5 + 0.1, w * 1.4, d) * (abs(vShape.w) > 0.01 ? 0.3 + 0.7 * step(0.0, side) : 1.0);
-          gl_FragColor = vec4(dug, heap, smoothstep(w * 1.3, w * 0.7, d) * min(1.0, 0.35 + abs(vShape.w)), 1.0);
+          float heap = abs(vShape.z) * on * smoothstep(w * 0.9, w * 1.35, d) * (1.0 - smoothstep(w * 1.4, w * 2.5 + 0.1, d)) * (abs(vShape.w) > 0.01 ? 0.3 + 0.7 * step(0.0, side) : 1.0);
+          gl_FragColor = vec4(dug, heap, (1.0 - smoothstep(w * 0.7, w * 1.3, d)) * min(1.0, 0.35 + abs(vShape.w)), 1.0);
         }`,
     }))
     this.stamps.frustumCulled = false

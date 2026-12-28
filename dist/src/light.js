@@ -17,6 +17,7 @@ export const U = {
   uFresh: { value: 0 }, // metres of new snow lying on everything
   uSnowfall: { value: 0 },
   uWind: { value: new T.Vector3(4, 0, 5) },
+  uBlown: { value: 0 }, // how far the air has moved, so gusts never make a pattern jump
   uPlayer: v3(),
   uShade: { value: null }, // mountain shadow, occlusion, forest, slush
   uShadowNear: { value: null },
@@ -24,6 +25,10 @@ export const U = {
   uNear: { value: new T.Matrix4() },
   uFar: { value: new T.Matrix4() },
   uGrain: { value: null },
+  uLampMap: { value: null }, // light of the lamps on the ground, by night
+  uNight: { value: 0 },
+  uHead: { value: new T.Vector4(0, 0, 0, 0) }, // the skier's head torch: where, and how bright
+  uHeadDir: { value: new T.Vector3(0, 0, 1) },
   uPixel: { value: 0.001 }, // size of a pixel, in metres, one metre away
 }
 
@@ -31,8 +36,13 @@ export const COMMON = /* glsl */ `
 precision highp float;
 precision highp sampler2DShadow;
 uniform vec3 uSunDir, uSunColor, uSkyTop, uSkyLow, uGlow, uFill, uBounce, uWind, uPlayer;
+uniform float uBlown;
+const vec2 WIND_DIR = vec2(0.6, 0.8);
 uniform float uFog, uCloud, uTime, uFresh, uSnowfall, uPixel;
-uniform sampler2D uShade;
+uniform sampler2D uShade, uLampMap;
+uniform float uNight;
+uniform vec4 uHead;
+uniform vec3 uHeadDir;
 uniform sampler2DShadow uShadowNear, uShadowFar;
 uniform mat4 uNear, uFar;
 float sat(float x) { return clamp(x, 0.0, 1.0); }
@@ -52,7 +62,7 @@ vec3 haze(vec3 col, vec3 pos) {
   float dist = length(v), k = 0.0011, dy = v.y * k;
   vec3 d = v / max(dist, 0.001);
   float path = abs(dy) < 0.001 ? 1.0 : (1.0 - exp(-dy)) / dy;
-  float depth = uFog * exp(-cameraPosition.y * k) * path * dist + uSnowfall * dist * 0.0042;
+  float depth = uFog * exp(-cameraPosition.y * k) * path * dist + uSnowfall * dist * 0.003;
   vec3 through = exp(-depth * vec3(0.72, 1.0, 1.42));
   vec3 air = skyColor(normalize(vec3(d.x, max(d.y, 0.0) * 0.5 + 0.015, d.z)));
   return col * through + air * (1.0 - through);
@@ -100,6 +110,15 @@ vec3 snowLight(vec3 albedo, vec3 n, vec3 view, float sun, float ao, float thin, 
   col += (uFill * 0.5 + uSunColor * 0.16 * sun) * vec3(0.05, 0.55, 1.0) * inside;
   return albedo * col;
 }
+// Floodlights, strings of bulbs, windows, and the torch on the skier's helmet.
+vec3 lampLight(vec3 p, vec3 n) {
+  if (uNight < 0.01) return vec3(0.0);
+  vec3 c = texture2D(uLampMap, worldUv(p.xz)).rgb * (0.55 + 0.45 * n.y) * 2.1;
+  vec3 to = uHead.xyz - p;
+  float d = length(to);
+  c += vec3(1.0, 0.93, 0.8) * uHead.w * smoothstep(0.8, 0.975, dot(-to / d, uHeadDir)) * (0.25 + 0.75 * max(dot(n, to / d), 0.0)) * 42.0 / (14.0 + d * d);
+  return c * uNight;
+}
 vec3 solidLight(vec3 albedo, vec3 n, float sun, float ao) {
   return albedo * (uSunColor * max(dot(n, uSunDir), 0.0) * sun + mix(uBounce, uFill, 0.5 + 0.5 * n.y) * ao);
 }
@@ -111,11 +130,11 @@ float crystalLayer(vec2 p, float size, vec3 n, vec3 h, float rough, inout vec3 t
   vec2 c = floor(p / size), f = p / size - c - 0.5;
   vec3 r = hash23(c);
   vec2 o = f - (r.xy - 0.5) * 0.7;
-  float body = smoothstep(0.62, 0.12, length(o));
+  float body = (1.0 - smoothstep(0.12, 0.62, length(o)));
   tilt += vec3(r.x - 0.5, 0.0, r.y - 0.5) * body;
   vec3 facet = normalize(n + (hash23(c + 71.7) * 2.0 - 1.0) * rough);
   float flash = pow(sat(dot(facet, h)), 900.0) * step(0.55, r.z);
-  return flash * smoothstep(0.5, 0.05, length(o)) ;
+  return flash * (1.0 - smoothstep(0.05, 0.5, length(o))) ;
 }
 // Returns the strength of the flashes, and leans the normal of each grain.
 float crystals(vec2 p, float px, vec3 n, vec3 view, out vec3 tilt, out float grain) {
@@ -256,7 +275,7 @@ export class Stage {
         float blur = uSpeed * dot(c, c);
         if (blur > 0.0004) { col = vec3(0.0); for (int i = 0; i < 6; i++) col += texture2D(tScene, vUv - c * blur * (float(i) + h(gl_FragCoord.xy)) / 6.0).rgb; col /= 6.0; }
         else col = texture2D(tScene, vUv).rgb;
-        col = col * uExposure + texture2D(tBloom, vUv).rgb * 0.13 + texture2D(tRays, vUv).rgb * 0.5;
+        col = col * uExposure + texture2D(tBloom, vUv).rgb * 0.11 + texture2D(tRays, vUv).rgb * 0.26;
         col *= uTint;
         col = film(col);
         float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -292,24 +311,25 @@ export class Stage {
       this.staleSun = false
       maps.push([this.far, 'far'])
     }
-    const hidden = []
+    const hidden = [], shown = new Set()
     this.scene.traverse((o) => {
       if ((o.isMesh || o.isPoints || o.isLine) && o.visible) {
         hidden.push([o, o.material])
+        shown.add(o)
         o.visible = false
       }
     })
+    const casters = this.casters.filter((c) => c.shadowOnly || shown.has(c.mesh))
     for (const [map, key] of maps) {
-      for (const c of this.casters) {
-        c.was = hidden.some(([o]) => o === c.mesh)
-        c.mesh.visible = !!c[key] && (c.was || c.shadowOnly)
+      for (const c of casters) {
+        c.mesh.visible = !!c[key]
         if (c[key]) c.mesh.material = c[key]
       }
       r.setRenderTarget(map.target)
       r.clear()
       r.render(this.scene, map.camera)
     }
-    for (const c of this.casters) c.mesh.visible = false
+    for (const c of casters) c.mesh.visible = false
     for (const [o, m] of hidden) {
       o.visible = true
       o.material = m

@@ -1,4 +1,4 @@
-import * as T from './three.module.min.js'
+import * as T from '../dist/vendor/three.module.min.js'
 import { canvas, clamp, mix, rnd, cos, sin } from './art.js'
 import { point, width, ground, map } from './course.js'
 

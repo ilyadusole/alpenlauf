@@ -5,7 +5,7 @@ import * as T from 'three'
 import { U, COMMON, SHADOW, CRYSTALS, pass, screenMaterial } from './light.js'
 import { GRID, CELL, X0, Z0, SIZE, FAR_GRID, FAR_CELL, FAR0 } from './grid.js'
 import { N, STEP, MOGUL_K, MOGUL_H, WIND, sweep } from './world.js'
-import { clamp, smooth, min, max, hypot, abs, floor } from './math.js'
+import { clamp, mix, smooth, min, max, hypot, abs, floor } from './math.js'
 
 const DATA = {
   uHeight: { value: null },
@@ -168,17 +168,20 @@ void main() {
 
   float fresh = smoothstep(0.02, 0.22, uFresh), cover = fresh * (1.0 - clamp(dug * 6.0, 0.0, 1.0));
   float edge = piste.y + (vnoise(p * 1.3) - 0.5) * 0.7;
-  float on = smoothstep(0.35, -0.35, edge);
+  float on = (1.0 - smoothstep(-0.35, 0.35, edge));
   float mogul = surf.g, off = 1.0 - on;
   float ice = smoothstep(0.3, 0.62, surf.r + (broad - 0.5) * 0.35) * (1.0 - fresh * 0.92);
   float crust = off * smoothstep(0.28, 0.72, surf.b + (broad - 0.5) * 0.3) * (1.0 - 0.7 * fresh);
   float slush = smoothstep(0.45, 0.85, shade.a + (broad - 0.5) * 0.3) * (1.0 - fresh);
-  float powder = off * (1.0 - crust);
+  float trod = off * surf.a * (1.0 - 0.8 * fresh);
+  crust *= 1.0 - trod;
+  float powder = off * (1.0 - crust) * (1.0 - 0.8 * trod);
+  off *= 1.0 - 0.72 * trod;
 
   vec2 s = g;
   float lumps = 0.0, groove = 0.0, pass = 0.0;
   // Groomed snow: fine ridges left by the piste basher, in passes 5.2 m wide.
-  float good = smoothstep(0.3, 0.12, abs(length(piste.zw) - 1.0));
+  float good = (1.0 - smoothstep(0.12, 0.3, abs(length(piste.zw) - 1.0)));
   float groomed = on * good * (1.0 - smoothstep(0.02, 0.4, mogul)) * (1.0 - 0.85 * ice) * (1.0 - fresh * 0.94) * (1.0 - clamp(dug * 22.0 + scraped * 1.3, 0.0, 1.0)) * (1.0 - 0.6 * slush);
   if (groomed > 0.0) {
     float K = 6.28318 / 0.17, u = piste.x + 0.03 * sin(p.x * 0.21) + 0.02 * vnoise(p * 0.8);
@@ -186,7 +189,7 @@ void main() {
     float sharp = 1.0 - smoothstep(0.05, 0.13, w);
     float wave = u * K;
     groove = -cos(wave) * sharp;
-    s += piste.zw * sin(wave) * 0.36 * groomed * sharp;
+    s += piste.zw * sin(wave) * 0.62 * groomed * sharp;
     float lane = u / 5.2, seam = abs(fract(lane) - 0.5);
     pass = (mod(floor(lane), 2.0) * 2.0 - 1.0) * (1.0 - smoothstep(0.7, 2.6, w)) * groomed;
     float line = smoothstep(0.47, 0.492, seam) * (1.0 - smoothstep(0.05, 0.6, w));
@@ -231,27 +234,28 @@ void main() {
   // Colours.
   vec3 albedo = vec3(0.9, 0.925, 0.95);
   albedo *= 1.0 + grain * 0.24 * grit;
-  albedo *= 1.0 + pass * 0.022;
+  albedo *= 1.0 + pass * 0.035;
   albedo = mix(albedo, vec3(0.93, 0.945, 0.96), cover * 0.6);
   albedo = mix(albedo, vec3(0.83, 0.88, 0.92), crust * 0.5);
   albedo = mix(albedo, vec3(0.74, 0.79, 0.82), slush * 0.55);
-  albedo *= 1.0 - 0.07 * scraped;
+  albedo *= 1.0 - 0.07 * scraped - 0.045 * trod;
   float ao = 1.0 - shade.g * 0.5;
-  ao *= clamp(1.0 + lumps * 1.3 + groove * 0.12 * groomed, 0.45, 1.12);
+  ao *= clamp(1.0 + lumps * 1.3 + groove * 0.2 * groomed, 0.45, 1.12);
   ao *= 1.0 - 0.45 * clamp(dug * 3.2, 0.0, 1.0);
 
   float sun = sunlight(vPos, N0);
   float thin = clamp(0.25 + powder * 0.3 + bank * 7.0 + crust * 0.3 + lumps * 1.2 + mogul * 0.25, 0.0, 1.0) * (1.0 - ice);
   float inside = clamp(dug * 4.5, 0.0, 1.0) * (1.0 - 0.6 * smoothstep(0.0, 0.7, abs(s.x) + abs(s.y)));
-  vec3 col = snowLight(albedo, n, view, sun, ao, thin, inside);
+  vec3 lamps = lampLight(vPos, n);
+  vec3 col = snowLight(albedo, n, view, sun, ao, thin, inside) + albedo * lamps;
 
   // Ice: clear, hard and blue, with the sky in it.
   if (ice > 0.0) {
-    float veins = vnoise(p * 0.9 + vnoise(p * 0.35) * 3.0), crack = smoothstep(0.035, 0.0, abs(veins - 0.5)) * near2;
+    float veins = vnoise(p * 0.9 + vnoise(p * 0.35) * 3.0), crack = (1.0 - smoothstep(0.0, 0.035, abs(veins - 0.5))) * near2;
     vec3 ni = normalize(mix(N0, n, 0.35)), r = reflect(-view, ni);
     float fres = 0.05 + 0.95 * pow(1.0 - sat(dot(ni, view)), 5.0);
     vec3 deep = mix(vec3(0.2, 0.44, 0.6), vec3(0.42, 0.64, 0.75), veins) + crack * 0.2;
-    vec3 body = snowLight(deep, ni, view, sun, ao, 0.0, 0.25);
+    vec3 body = snowLight(deep, ni, view, sun, ao, 0.0, 0.25) + deep * lamps;
     float spec = pow(sat(dot(r, uSunDir)), 340.0) * 26.0 + pow(sat(dot(r, uSunDir)), 30.0) * 0.55;
     col = mix(col, body + skyColor(normalize(vec3(r.x, abs(r.y) + 0.02, r.z))) * fres + uSunColor * spec * sun * 0.4, ice * 0.82);
   }
@@ -261,7 +265,7 @@ void main() {
 
   // Rock shows where snow can't lie.
   float bare = steep + (broad - 0.5) * 0.5 + surf.b * 0.16 - fresh * 0.3;
-  float rocky = smoothstep(0.92, 1.12, bare) * smoothstep(-2.0, 6.0, piste.y);
+  float rocky = smoothstep(0.98, 1.2, bare) * smoothstep(-2.0, 6.0, piste.y);
   if (rocky > 0.0) {
     vec4 r = rockAt(vPos, N0);
     vec4 r2 = rockAt(vPos * 0.17 + 5.0, N0);
@@ -271,15 +275,16 @@ void main() {
     float ledge = smoothstep(0.2, 0.75, bare * 0.62 + (h - 0.5) * 1.5 - (vnoise(vec2(vPos.y * 0.5, dot(p, vec2(0.09, 0.07)))) - 0.5) * 0.7);
     rocky *= ledge;
     vec3 stone = mix(r.rgb, r2.rgb, 0.5);
-    stone = mix(vec3(dot(stone, vec3(0.33))), stone, 0.6) * mix(vec3(0.38, 0.39, 0.45), vec3(0.62, 0.55, 0.5), strata);
+    stone = mix(vec3(dot(stone, vec3(0.33))), stone, 0.4) * mix(vec3(0.3, 0.32, 0.38), vec3(0.5, 0.48, 0.5), strata);
     vec3 nr = normalize(N0 + (h - 0.5) * vec3(N0.x, -0.8, N0.z) * 1.1);
-    col = mix(col, solidLight(stone, nr, sun, ao * (0.5 + 0.6 * h)), rocky);
+    col = mix(col, solidLight(stone, nr, sun, ao * (0.5 + 0.6 * h)) + stone * lamps, rocky);
   }
   // Glints: facets that happen to face you, sparse and very bright.
-  float glint = flash * (1.0 - rocky) * (1.0 - 0.6 * ice) * smoothstep(260.0, 30.0, dist) * (0.4 + 0.6 * max(powder, max(cover, groomed * 0.6)));
+  float glint = flash * (1.0 - rocky) * (1.0 - 0.6 * ice) * (1.0 - smoothstep(30.0, 260.0, dist)) * (0.4 + 0.6 * max(powder, max(cover, groomed * 0.6)));
   col += (uSunColor * 1.2 + 0.3) * glint * sun * 11.0;
   // Under a clouded sky they still twinkle, faintly.
   col += uFill * glint * 0.5 * uCloud;
+  col += lamps * glint * 14.0;
 
   // Distant forest, beyond where trees are drawn one by one.
   float woods = shade.b * smoothstep(${'WOOD_NEAR'}, ${'WOOD_FAR'}, dist);
@@ -291,14 +296,17 @@ void main() {
   }
 
   // Spindrift: the wind drags loose snow along the ground like smoke.
-  float blow = uSpin * (0.25 + 0.75 * smoothstep(0.1, 0.6, surf.b + N0.y * 0.1)) * (1.0 - 0.75 * shade.b) * smoothstep(1.5, 12.0, dist) * smoothstep(1500.0, 200.0, dist);
+  float blow = uSpin * (0.45 + 0.55 * smoothstep(0.1, 0.6, surf.b + N0.y * 0.1)) * (1.0 - 0.75 * shade.b) * smoothstep(0.5, 6.0, dist) * (1.0 - smoothstep(200.0, 1500.0, dist));
   if (blow > 0.004) {
-    vec2 dir = normalize(uWind.xz + 1e-3);
-    float len = length(uWind.xz), u = dot(p, dir) - uTime * len * 1.25, v = p.x * dir.y - p.y * dir.x;
+    vec2 dir = WIND_DIR;
+    float u = dot(p, dir) - uBlown * 1.25, v = p.x * dir.y - p.y * dir.x;
     v += (vnoise(vec2(u * 0.05, v * 0.12)) - 0.5) * 7.0;
-    float a = vnoise(vec2(u * 0.06, v * 0.55)), b = vnoise(vec2(u * 0.17 + uTime * 0.4, v * 1.7)), c = vnoise(vec2(u * 0.021, v * 0.08));
-    float smoke = smoothstep(0.42, 0.95, a * 0.6 + b * 0.4) * smoothstep(0.3, 0.75, c);
-    col = mix(col, (uSunColor * (0.32 + 0.5 * pow(sat(dot(-view, uSunDir)), 4.0)) * sun + uFill * 0.95) * 0.95, sat(smoke * blow * 1.35));
+    float a = vnoise(vec2(u * 0.09, v * 0.6)), b = vnoise(vec2(u * 0.24 + uTime * 0.4, v * 1.9)), c = vnoise(vec2(u * 0.024, v * 0.07));
+    float gust = 0.55 + 0.45 * smoothstep(0.35, 0.6, c), smoke = smoothstep(0.5, 0.74, a * 0.62 + b * 0.38) * gust, gap = (1.0 - smoothstep(0.4, 0.62, a * 0.62 + b * 0.38)) * gust;
+    // The streaks shade the snow between them, and glow when the sun is behind.
+    float back = pow(sat(dot(-view, uSunDir)), 3.0);
+    col *= 1.0 - vec3(0.72, 0.52, 0.28) * gap * sat(blow);
+    col = mix(col, uSunColor * (0.34 + 1.0 * back) * sun + uFill * 1.25, sat(smoke * blow * 0.9));
   }
   gl_FragColor = vec4(haze(col, vPos), 1.0);
 }`
@@ -382,7 +390,7 @@ export class Terrain {
       surf[k * 4] = byte(world.ice[k])
       surf[k * 4 + 1] = byte(world.mogul[k])
       surf[k * 4 + 2] = byte(world.scour[k])
-      surf[k * 4 + 3] = byte(world.drift[k])
+      surf[k * 4 + 3] = byte(max(smooth(3.5, -1, world.trailEdge[k]), 0.62 * smooth(330, 230, hypot((X0 + (k % GRID) * CELL) / 1.5, Z0 + floor(k / GRID) * CELL - 70)))) // trodden: trails, streets, the village
     }
     DATA.uEdge.value = texture(edges, GRID, T.RGFormat, T.FloatType, T.NearestFilter)
     DATA.uSurface.value = texture(surf, GRID, T.RGBAFormat, T.UnsignedByteType)
@@ -397,6 +405,10 @@ export class Terrain {
       this.shade[k * 4 + 2] = byte(world.forest[k])
       this.shade[k * 4 + 3] = byte(world.slush[k])
     }
+    // By night: how much light the lamps throw on each spot.
+    const glow = new Uint8Array(count * 4)
+    for (let k = 0; k < count; k++) for (let c = 0; c < 3; c++) glow[k * 4 + c] = byte(world.glow[k * 3 + c] / 2)
+    U.uLampMap.value = texture(glow, GRID, T.RGBAFormat, T.UnsignedByteType)
     U.uShade.value = texture(this.shade, GRID, T.RGBAFormat, T.UnsignedByteType)
     // Half-resolution heights are plenty for the shadows of whole mountains.
     this.low = new Float32Array(count)
@@ -416,7 +428,7 @@ export class Terrain {
       stage.scene.add(m)
       return { at, from: a, to: b }
     })
-    this.#kickers(stage, uniforms, fragmentShader)
+    this.#shapes(stage, uniforms, fragmentShader)
     this.#distance(stage)
   }
 
@@ -434,49 +446,64 @@ export class Terrain {
     DATA.uSlope.value = target.texture
   }
 
-  // Jumps are small patches of the same snow, laid on top.
-  #kickers(stage, uniforms, fragmentShader) {
+  // Jumps, pipe, bowls and the bridge are patches of the same snow, laid on top.
+  #shapes(stage, uniforms, fragmentShader) {
     const w = this.world, pos = [], slope = [], index = []
-    const paint = []
-    for (const k of w.kickers) {
-      const nu = 20, nv = 14, base = pos.length / 3, half = k.w + 1.05
-      const at = (s, v) => {
-        const x = k.x + k.dx * s * k.len + k.dz * v, z = k.z + k.dz * s * k.len - k.dx * v
-        return [x, z, k.h * max(0, s) ** 1.75 * smooth(k.w + 1, k.w, abs(v))]
-      }
+    const patch = (f, height, lift) => {
+      const [u0, u1, nu, v0, v1, nv] = f.grid, base = pos.length / 3
+      const place = (u, v) => [f.x + f.dx * u + f.dz * v, f.z + f.dz * u - f.dx * v]
       for (let i = 0; i <= nu; i++)
         for (let j = 0; j <= nv; j++) {
-          const s = i / nu, v = (j / nv - 0.5) * 2 * half, [x, z, up] = at(s, v)
-          pos.push(x, w.ground(x, z) + up + (up > 0.02 ? 0.02 : -0.04), z)
-          const ds = (at(min(1, s + 0.02), v)[2] - at(s - 0.02, v)[2]) / ((min(1, s + 0.02) - s + 0.02) * k.len), dv = (at(s, v + 0.1)[2] - at(s, v - 0.1)[2]) / 0.2
-          slope.push(k.dx * ds + k.dz * dv, k.dz * ds - k.dx * dv)
+          const u = mix(u0, u1, i / nu), v = mix(v0, v1, j / nv), [x, z] = place(u, v)
+          pos.push(x, height(u, v, x, z), z)
+          const e = 0.12, ds = (lift(min(u1, u + e), v) - lift(max(u0, u - e), v)) / (min(u1, u + e) - max(u0, u - e)), dv = (lift(u, v + e) - lift(u, v - e)) / (2 * e)
+          slope.push(f.dx * ds + f.dz * dv, f.dz * ds - f.dx * dv)
           if (i && j) {
             const d = base + i * (nv + 1) + j
             index.push(d, d - 1, d - nv - 2, d, d - nv - 2, d - nv - 1)
           }
         }
-      // The face under the lip.
-      const lip = pos.length / 3
+      return place
+    }
+    for (const f of w.shapes) {
+      const place = patch(f, (u, v, x, z) => {
+        const up = f.up(u, v)
+        return w.ground(x, z) + up + (up > 0.02 ? 0.015 : -0.05)
+      }, f.up)
+      if (!f.face) continue
+      // The upright face under the lip.
+      const [, u1, , v0, v1, nv] = f.grid, lip = pos.length / 3
       for (let j = 0; j <= nv; j++) {
-        const [x, z, up] = at(1, (j / nv - 0.5) * 2 * half)
+        const v = mix(v0, v1, j / nv), up = f.up(u1, v), [x, z] = place(u1, v)
         for (const y of [up, -0.3]) {
-          pos.push(x + k.dx * (y > 0 ? 0 : 0.25), w.ground(x, z) + y, z + k.dz * (y > 0 ? 0 : 0.25))
-          slope.push(-k.dx * 2.4, -k.dz * 2.4)
+          const out = y > 0 ? 0 : 0.25
+          pos.push(x + f.dx * out, w.ground(x, z) + y, z + f.dz * out)
+          slope.push(-f.dx * 2.4, -f.dz * 2.4)
         }
         if (j) {
           const d = lip + j * 2
           index.push(d, d - 2, d - 1, d, d - 1, d + 1)
         }
       }
-      paint.push(k)
+    }
+    for (const b of w.bridges) {
+      // Slopes come out right only if the ground's own slope is taken away again.
+      const n = pos.length / 3
+      patch({ ...b, grid: [-b.reach, b.reach, 60, -b.half, b.half, 10] }, (u) => b.deck(u) + 0.01, () => 0)
+      const fall = (b.y1 - b.y0) / (2 * b.reach)
+      for (let k = n; k < pos.length / 3; k++) {
+        const x = pos[k * 3], z = pos[k * 3 + 2], e = 1
+        slope[k * 2] = b.dx * fall - (w.ground(x + e, z) - w.ground(x - e, z)) / (2 * e)
+        slope[k * 2 + 1] = b.dz * fall - (w.ground(x, z + e) - w.ground(x, z - e)) / (2 * e)
+      }
     }
     const g = new T.BufferGeometry()
     g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
     g.setAttribute('aSlope', new T.Float32BufferAttribute(slope, 2))
     g.setIndex(index)
-    const m = new T.Mesh(g, new T.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader, defines: { PATCH: 1 }, side: T.DoubleSide }))
-    stage.scene.add(m)
-    this.jumps = m
+    this.patches = new T.Mesh(g, new T.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader, defines: { PATCH: 1 }, side: T.DoubleSide }))
+    this.patches.frustumCulled = false
+    stage.scene.add(this.patches)
   }
 
   // The ranges beyond the edge of the map.
@@ -515,7 +542,7 @@ export class Terrain {
           vec3 col = snowLight(vec3(0.9, 0.925, 0.95), n, view, sun, ao, 0.2, 0.0);
           float rock = smoothstep(0.78, 1.15, steep + (b.z - 0.43) * 1.6 - uFresh * 0.6) * smoothstep(120.0, 500.0, vPos.y);
           col = mix(col, solidLight(mix(vec3(0.15, 0.16, 0.19), vec3(0.27, 0.25, 0.25), b.z), n, sun, ao), rock * 0.86);
-          float wood = smoothstep(860.0, 560.0, vPos.y + (a.z - 0.43) * 700.0) * smoothstep(30.0, 110.0, vPos.y) * smoothstep(0.3, 0.55, b.z + (c.z - 0.43) * 0.8 + steep * 0.12) * (1.0 - rock);
+          float wood = (1.0 - smoothstep(560.0, 860.0, vPos.y + (a.z - 0.43) * 700.0)) * smoothstep(30.0, 110.0, vPos.y) * smoothstep(0.3, 0.55, b.z + (c.z - 0.43) * 0.8 + steep * 0.12) * (1.0 - rock);
           col = mix(col, solidLight(mix(vec3(0.05, 0.085, 0.08), vec3(0.62, 0.68, 0.74), 0.1 + 0.5 * smoothstep(0.02, 0.2, uFresh)), n, sun * 0.8, ao), wood * 0.88);
           gl_FragColor = vec4(haze(col, vPos), 1.0);
         }`,

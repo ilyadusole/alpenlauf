@@ -1,54 +1,67 @@
 # Alpenlauf
 
-An original, single-player Three.js ski game. The playable run follows a 1,200 m section of the Gasselhöhe World Cup piste at Reiteralm. Its 424 m drop uses 1.3× vertical relief. The skier follows the bends in the piste, with assisted edge recovery. Lifts and chalets are scenery. A fictional gondola crosses the run near the start. Other skiers have no collision penalty.
+An open world skiing game for the browser. Four mountains rise above the invented village of Lauftal, and every run ends there, at the gondola.
+
+- **Runs:** 12 pistes (blue, red and black), 7 narrow forest trails and 9 traverses that join them. Some cross, and one crossing is a bridge. You can also ski anywhere in between.
+- **Lifts:** gondolas, chairlifts and button lifts. Ride one, skip the ride, or jump to any top from the piste map.
+- **Snow:** corduroy, powder, ice, moguls, wind crust and slush each ski differently. Skis cut tracks into the snow, which fresh snowfall slowly fills. Drifts build up in the lee of ridges.
+- **Snow park:** jumps, a half-pipe, half bowls and rails.
+- **Weather and time:** sunshine, cloud, wind with spindrift, snowfall and storms. Morning, midday, golden hour and night, with floodlights and strings of lights between the trees on some runs.
 
 ## Play locally
 
-Serve the `dist` directory over HTTP. No bundler, npm install, CDN or API key is needed.
+Serve `dist` over HTTP. No bundler, install step or API key is needed.
 
 ```sh
-python -m http.server 8000 --directory dist
+npm start        # or: python3 -m http.server 8000 --directory dist
 ```
 
-On Windows you can use `py` in place of `python`. Open [localhost](http://localhost:8000/) with hardware acceleration enabled. A lower-detail software renderer is included for browsers without WebGL 2. To host the game elsewhere, serve the contents of `dist` together. Keep the map data and credits alongside the game.
+Open [localhost:8000](http://localhost:8000/). The game needs WebGL 2 and is meant for a computer or phone with a real graphics chip. Graphics can be set to low, medium or high in the pause menu, or with `?graphics=low` in the address.
 
-## Skiing
+| Move | Keyboard |
+| --- | --- |
+| Steer, or spin in the air | A / D or left / right |
+| Tuck, push off, front flip | W or up |
+| Brake, backflip | S or down |
+| Crouch, then jump on release | Space |
+| Sharper carve, or grab in the air | Shift |
+| Ride a lift, or skip the ride | E |
+| Piste map | M |
+| Change view | V |
+| Back on your feet | R |
+| Time of day, weather | T, N |
+| Pause | P or Esc |
 
-Start in **Free ski** for a relaxed descent with other skiers. Gravity starts you gliding. Release the steering to ease back downhill. Try linking two carves, landing a jump and tucking to reach 60 km/h. Pause to see the stamps earned on the current run. In **Slalom**, steer between each pair of matching flags. A miss adds three seconds. The best time is saved in the browser.
+A gamepad works too. Touch devices get on-screen buttons, and you drag to steer.
 
-| Move | Keyboard | Gamepad |
-| --- | --- | --- |
-| Start or jump | Space | A |
-| Carve | A / D or left / right | Left stick |
-| Tight turn | Hold Shift while turning | Right bumper |
-| Brake | S or down | Left trigger |
-| Tuck | W or up | Right trigger |
-| Chase, wide or helmet view | V | X |
-| Pause | P or Esc | Start |
-| Restart | R | Y |
+## How it fits together
 
-Touch controls appear on touch devices. Drag sideways on the slope to steer proportionally with a finger or mouse. Brake to slow down or stop. The current prototype has no Wii Remote integration.
+`dist/src` holds the game as plain ES modules.
 
-## Development
+| Files | What they do |
+| --- | --- |
+| `world.js`, `park.js`, `lift-lines.js`, `sim.js` | The ski area and the physics. No graphics, so the tests use the same code as the game. |
+| `terrain.js`, `deform.js` | Snow surface: ground mesh, snow shader, tracks, drifts, spindrift. |
+| `light.js`, `weather.js` | Sky, shadows, haze, bloom, weather and time of day. |
+| `trees.js`, `solids.js`, `props.js`, `lifts.js` | Forest, village, signs, lights and lifts. |
+| `people.js` | The skier and everyone else. A skier is dressed from a plain list of colours and parts (`OUTFITS`), ready for an outfit designer. |
+| `effects.js`, `camera.js`, `audio.js`, `map.js`, `input.js` | Powder, snowfall, views, sound, piste map and controls. |
+| `main.js` | Menus, scoring and the game loop. |
 
-Run `node tests/run.mjs` with Node 22 or newer. Tests cover the course profile, linked turns, jumps, braking, edge recovery, complete descents and passing all 16 gates.
+Coordinates are in metres: x points east, z points south, and the village square is at the origin.
 
-- `dist/ski.js` contains the simulation, gate checks and mountain stamps.
-- `dist/game.js` handles input, audio effects, menus and scoring.
-- `dist/course.js` samples route and terrain data.
-- `dist/engine.js` owns the Three.js scene, mesh helpers, WebGL renderer and software fallback.
-- `dist/light.js` and `dist/winter.js` create the sky, conifers and world-space snow textures.
-- `dist/mountain.js` builds terrain, scenery, lifts and course markers.
-- `dist/world.js` animates the skier, follow camera, snow effects and other skiers.
+### Changing the mountains
 
-### Rebuilding the map
+The runs, lifts and peaks are listed in `tools/resort-plan.mjs`. `npm run world` shapes the terrain around them and writes `dist/world`, in about 20 seconds. Add a file name, as in `node tools/build-world.mjs map.png`, to get a preview picture.
 
-The ready-to-play map files are committed. The optional converter needs Python 3, NumPy, SciPy and a local copy of [reiteralm.json from rc-flight-sim](https://github.com/jonsole/rc-flight-sim/blob/dev/src/locations/reiteralm.json). From the repository root, run the following command to regenerate the data in `dist/map`.
+### Tests
 
-```sh
-python tools/course.py /path/to/reiteralm.json
-```
+`npm test` needs Node 22 or newer. It skis every run from top to village, and checks the snow types, tricks, rails, half-pipe, trees and lifts.
 
-The converter smooths the route and resamples from 60 m before the start to 60 m after the finish. Each JSON route point stores x, z, half-width, heading in radians and scaled height. Binary grids are row-major little-endian signed 16-bit integers. The local grid uses 4 m cells, the valley uses 32 m cells and distant peaks use 192 m cells. See [map credits](dist/map/credits.html) for BEV, Mapzen and OpenStreetMap attribution and data licences.
+## The first prototype
 
-The repository includes [Three.js r180](dist/THREE-LICENSE.txt) and [Barlow fonts](dist/Barlow-LICENSE.txt).
+The earlier 1.2 km Reiteralm piste, with its slalom mode, is kept in `classic`. Serve the repository root and open `/classic/`. Its tests are in `classic/test.mjs`, and its map data has [its own credits](classic/map/credits.html).
+
+## Credits
+
+See [credits](dist/credits.html). Trees, lifts, chalets, other skiers, snowfall and parts of the ski physics are adapted from [RC Flight Sim](https://github.com/jonsole/rc-flight-sim).

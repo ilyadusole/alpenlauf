@@ -7,10 +7,10 @@ import { clamp, mix, ease, smooth, PI, sin, cos, min, max, random } from './math
 
 // Colours are linear light. `sun` lights the snow, `fill` is the skylight in the shadows.
 export const TIMES = {
-  morning: { name: 'Morning', sunAt: [118, 19], sun: [2.75, 1.93, 1.24], top: [0.075, 0.2, 0.52], low: [0.62, 0.66, 0.74], glow: [1.5, 0.86, 0.42], fill: [0.21, 0.37, 0.74], bounce: [0.34, 0.33, 0.36], fog: 0.000105, stars: 0, warm: [1.02, 1, 0.985], exposure: 1.02 },
-  midday: { name: 'Midday', sunAt: [165, 38], sun: [2.45, 2.22, 1.92], top: [0.045, 0.16, 0.5], low: [0.46, 0.62, 0.84], glow: [0.7, 0.62, 0.5], fill: [0.22, 0.38, 0.7], bounce: [0.36, 0.38, 0.42], fog: 0.00007, stars: 0, warm: [1, 1, 1], exposure: 0.92 },
-  golden: { name: 'Golden hour', sunAt: [236, 11], sun: [3.1, 1.6, 0.74], top: [0.09, 0.17, 0.42], low: [0.95, 0.62, 0.5], glow: [2.1, 0.9, 0.32], fill: [0.23, 0.31, 0.66], bounce: [0.42, 0.29, 0.27], fog: 0.00013, stars: 0.06, warm: [1.04, 0.99, 0.95], exposure: 1.06 },
-  moon: { name: 'Moonlight', sunAt: [150, 34], sun: [0.4, 0.52, 0.78], top: [0.006, 0.014, 0.04], low: [0.03, 0.052, 0.105], glow: [0.1, 0.13, 0.2], fill: [0.03, 0.058, 0.14], bounce: [0.024, 0.036, 0.07], fog: 0.00008, stars: 1.1, warm: [0.97, 1, 1.05], exposure: 1.75 },
+  morning: { name: 'Morning', sunAt: [118, 19], sun: [1.95, 1.36, 0.86], top: [0.075, 0.2, 0.52], low: [0.46, 0.54, 0.66], glow: [1.0, 0.56, 0.26], fill: [0.125, 0.235, 0.5], bounce: [0.2, 0.2, 0.24], fog: 0.000105, stars: 0, warm: [1.02, 1, 0.985], night: 0, exposure: 0.96 },
+  midday: { name: 'Midday', sunAt: [165, 38], sun: [1.62, 1.44, 1.2], top: [0.045, 0.16, 0.5], low: [0.36, 0.52, 0.74], glow: [0.7, 0.62, 0.5], fill: [0.13, 0.24, 0.47], bounce: [0.2, 0.22, 0.26], fog: 0.00007, stars: 0, warm: [1, 1, 1], night: 0, exposure: 0.92 },
+  golden: { name: 'Golden hour', sunAt: [236, 11], sun: [2.35, 1.12, 0.5], top: [0.09, 0.17, 0.42], low: [0.72, 0.45, 0.38], glow: [1.6, 0.66, 0.22], fill: [0.135, 0.195, 0.44], bounce: [0.24, 0.17, 0.17], fog: 0.00013, stars: 0.06, warm: [1.04, 0.99, 0.95], night: 0.25, exposure: 1.06 },
+  moon: { name: 'Moonlight', sunAt: [150, 34], sun: [0.13, 0.18, 0.29], top: [0.006, 0.014, 0.04], low: [0.03, 0.052, 0.105], glow: [0.1, 0.13, 0.2], fill: [0.013, 0.028, 0.074], bounce: [0.015, 0.024, 0.048], fog: 0.00008, stars: 1.1, warm: [0.97, 1, 1.05], night: 1, exposure: 1.0 },
 }
 // cloud, snowfall, wind (m/s), spindrift, haze
 export const WEATHERS = {
@@ -45,7 +45,7 @@ export class Weather {
     this.left = 110 + this.rnd() * 110
   }
   hurry() {
-    Object.assign(this.now, WEATHERS[this.kind])
+    for (const k in this.now) this.now[k] = WEATHERS[this.kind][k]
     if (this.now.snow) this.fresh = max(this.fresh, 0.16)
     this.light(1e3)
   }
@@ -65,6 +65,7 @@ export class Weather {
     this.gust = 0.5 + 0.5 * sin(this.clock * 0.21) * sin(this.clock * 0.083 + 1.7)
     const wind = this.now.wind * (0.65 + 0.7 * this.gust), a = 0.6435 + 0.16 * sin(this.clock * 0.05)
     U.uWind.value.set(wind * cos(PI / 2 - a), 0, wind * sin(PI / 2 - a))
+    U.uBlown.value += wind * dt
     U.uSnowfall.value = falling
     SNOW_DATA.uSpin.value = this.now.spin * (0.35 + 0.65 * this.gust)
     const deeper = falling * 0.0011 * dt
@@ -80,7 +81,7 @@ export class Weather {
     if (first) this.look = structuredClone(goal)
     const L = this.look, to = (a, b) => (Array.isArray(b) ? b.map((v, i) => ease(a[i], v, 0.5, dt)) : typeof b === 'number' ? ease(a, b, 0.5, dt) : b)
     for (const k in goal) L[k] = to(L[k], goal[k])
-    const c = this.now.cloud, dim = L.sun[1] / 2.1, set = (u, a, b, k) => u.value.set(...a.map((v, i) => mix(v, b[i], k)))
+    const c = this.now.cloud, dim = L.sun[1] / 2, set = (u, a, b, k) => u.value.set(...a.map((v, i) => mix(v, b[i], k)))
     // Under cloud all the light comes softly from the whole sky, still a little blue.
     const grey = [0.56 * dim, 0.66 * dim, 0.82 * dim]
     set(U.uSunColor, L.sun, [1.2 * dim, 1.2 * dim, 1.2 * dim], c * 0.6)
@@ -92,6 +93,7 @@ export class Weather {
     U.uCloud.value = c
     U.uFog.value = L.fog * this.now.haze
     this.stage.stars.value = L.stars
+    U.uNight.value = L.night
     this.stage.scenePass.uExposure.value = mix(L.exposure, L.exposure * 1.12, c)
     this.stage.scenePass.uTint.value.set(...L.warm)
     const az = (L.sunAt[0] * PI) / 180, el = (L.sunAt[1] * PI) / 180

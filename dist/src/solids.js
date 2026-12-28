@@ -1,0 +1,188 @@
+// Building shapes out of simple solids in one coloured mesh, and the one material they all share.
+// Adapted from RC Flight Sim (src/world/solids.js).
+import * as T from 'three'
+import { U, COMMON, SHADOW } from './light.js'
+
+const Y = new T.Vector3(0, 1, 0), _c = new T.Color(), _m = new T.Matrix4(), _q = new T.Quaternion(), _e = new T.Euler(), _s = new T.Vector3(), _p = new T.Vector3()
+
+// `kind` marks a surface: 0 paint, 1 glass that glows at night, 2 metal, 3 lamp.
+export class Solids {
+  constructor() {
+    this.pos = []
+    this.nor = []
+    this.col = []
+    this.kind = []
+    this.at = new T.Matrix4() // everything added is placed by this
+    this.as = 0
+  }
+  add(geo, m, colour) {
+    const g = geo.index ? geo.toNonIndexed() : geo
+    g.applyMatrix4(m).applyMatrix4(this.at)
+    _c.set(colour)
+    const p = g.attributes.position.array, n = g.attributes.normal.array
+    for (let i = 0; i < p.length; i += 3) {
+      this.pos.push(p[i], p[i + 1], p[i + 2])
+      this.nor.push(n[i], n[i + 1], n[i + 2])
+      this.col.push(_c.r, _c.g, _c.b)
+      this.kind.push(this.as)
+    }
+    return this
+  }
+  box(x, y, z, w, h, d, colour, turn = [0, 0, 0]) {
+    _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(...turn)), _s.set(1, 1, 1))
+    return this.add(new T.BoxGeometry(w, h, d), _m, colour)
+  }
+  // A round bar between two points (r1 at the far end).
+  bar(a, b, r, colour, sides = 6, r1 = r) {
+    const from = new T.Vector3(...a), to = new T.Vector3(...b), len = from.distanceTo(to)
+    _q.setFromUnitVectors(Y, to.clone().sub(from).normalize())
+    _m.compose(from.lerp(to, 0.5), _q, _s.set(1, 1, 1))
+    return this.add(new T.CylinderGeometry(r1, r, len, sides), _m, colour)
+  }
+  pipe(points, r, colour, sides = 6) {
+    for (let i = 1; i < points.length; i++) this.bar(points[i - 1], points[i], r, colour, sides)
+    return this
+  }
+  ball(x, y, z, r, colour, scale = [1, 1, 1], detail = 8) {
+    _m.compose(_p.set(x, y, z), _q.identity(), _s.set(...scale))
+    return this.add(new T.SphereGeometry(r, detail, Math.max(4, detail - 2)), _m, colour)
+  }
+  // A flat face through four points, seen from both sides.
+  quad(a, b, c, d, colour) {
+    const g = new T.BufferGeometry()
+    g.setAttribute('position', new T.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d], 3))
+    g.computeVertexNormals()
+    return this.add(g, _m.identity(), colour)
+  }
+  tri(a, b, c, colour) {
+    const g = new T.BufferGeometry()
+    g.setAttribute('position', new T.Float32BufferAttribute([...a, ...b, ...c], 3))
+    g.computeVertexNormals()
+    return this.add(g, _m.identity(), colour)
+  }
+  // A smooth skin through a stack of rings: [{ points, colour(j) }].
+  skin(rings, { closed = true, cap = true } = {}) {
+    const n = rings[0].points.length, v = rings.map((r) => r.points.map((q) => new T.Vector3(...q)))
+    const N = v.map((ring, i) => ring.map((_, j) => {
+      const up = v[Math.min(v.length - 1, i + 1)][j].clone().sub(v[Math.max(0, i - 1)][j]), l = closed ? (j + n - 1) % n : Math.max(0, j - 1), r = closed ? (j + 1) % n : Math.min(n - 1, j + 1)
+      return ring[r].clone().sub(ring[l]).cross(up).normalize().negate()
+    }))
+    const put = (i, j, colour, normal = N[i][j]) => {
+      const q = v[i][j].clone().applyMatrix4(this.at), m = normal.clone().transformDirection(this.at)
+      _c.set(colour)
+      this.pos.push(q.x, q.y, q.z)
+      this.nor.push(m.x, m.y, m.z)
+      this.col.push(_c.r, _c.g, _c.b)
+      this.kind.push(this.as)
+    }
+    for (let i = 1; i < v.length; i++)
+      for (let j = 0; j < (closed ? n : n - 1); j++) {
+        const k = (j + 1) % n, c = rings[i - 1].colour(j)
+        for (const [a, b] of [[i - 1, j], [i, j], [i, k], [i - 1, j], [i, k], [i - 1, k]]) put(a, b, c)
+      }
+    if (cap)
+      for (const [i, up] of [[0, -1], [v.length - 1, 1]]) {
+        const normal = new T.Vector3(0, up, 0), c = rings[i].colour(-1)
+        for (let j = 1; j < n - 1; j++) for (const k of up > 0 ? [0, j + 1, j] : [0, j, j + 1]) put(i, k, c, normal)
+      }
+    return this
+  }
+  geometry(instanced) {
+    const g = instanced ? new T.InstancedBufferGeometry() : new T.BufferGeometry()
+    g.setAttribute('position', new T.Float32BufferAttribute(this.pos, 3))
+    g.setAttribute('normal', new T.Float32BufferAttribute(this.nor, 3))
+    g.setAttribute('color', new T.Float32BufferAttribute(this.col, 3))
+    g.setAttribute('aKind', new T.Float32BufferAttribute(this.kind, 1))
+    return g
+  }
+}
+
+// Solids sorted into squares, so that only what is in view gets drawn.
+export class SolidCells {
+  constructor(size) {
+    this.size = size
+    this.cells = new Map()
+  }
+  at(x, z) {
+    const key = `${Math.floor(x / this.size)},${Math.floor(z / this.size)}`
+    if (!this.cells.has(key)) this.cells.set(key, new Solids())
+    return this.cells.get(key)
+  }
+  meshes(material) {
+    return [...this.cells.values()].filter((s) => s.pos.length).map((s) => {
+      const m = new T.Mesh(s.geometry(), material)
+      m.geometry.computeBoundingSphere()
+      return m
+    })
+  }
+}
+
+const VERTEX = COMMON + /* glsl */ `
+attribute vec3 color; attribute float aKind;
+#ifdef TINTED
+attribute vec3 iTint;
+#endif
+varying vec3 vPos, vN, vColor, vLocal; varying float vKind;
+void main() {
+  vec4 p = vec4(position, 1.0); vec3 n = normal;
+  #ifdef USE_INSTANCING
+    p = instanceMatrix * p; n = mat3(instanceMatrix) * n;
+  #endif
+  p = modelMatrix * p; vN = normalize(mat3(modelMatrix) * n); vPos = p.xyz; vLocal = position;
+  vColor = color; vKind = aKind;
+  #ifdef TINTED
+    // Pure white parts take the tint: jackets, cabins.
+    vColor = mix(color, iTint, step(2.97, color.r + color.g + color.b));
+  #endif
+  gl_Position = projectionMatrix * viewMatrix * p;
+}`
+const FRAGMENT = COMMON + SHADOW + /* glsl */ `
+varying vec3 vPos, vN, vColor, vLocal; varying float vKind;
+uniform float uCap, uShine, uOpacity;
+void main() {
+  vec3 view = normalize(cameraPosition - vPos), n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0);
+  float sun = sunlight(vPos, n), dist = distance(cameraPosition, vPos);
+  vec3 lamps = lampLight(vPos, n), c = vColor;
+  float grain = vnoise(vPos.xz * 7.0 + vPos.y * 9.0);
+  vec3 col = solidLight(c * (0.94 + 0.12 * grain), n, sun, 0.9) + c * lamps;
+  vec3 r = reflect(-view, n);
+  float fres = pow(1.0 - sat(dot(n, view)), 5.0), glass = step(0.5, vKind) * step(vKind, 1.5), metal = step(1.5, vKind) * step(vKind, 2.5);
+  float shine = max(uShine, max(glass, metal * 0.5));
+  col += (skyColor(normalize(vec3(r.x, abs(r.y), r.z))) * (0.04 + 0.7 * fres) + uSunColor * pow(sat(dot(r, uSunDir)), 90.0) * 5.0 * sun) * shine;
+  if (glass > 0.5) {
+    float lit = step(0.32, hash21(floor(vPos.xz * 0.45) + floor(vPos.y * 0.4)));
+    col += vec3(1.0, 0.56, 0.2) * uNight * lit * (1.5 + 0.8 * grain);
+  }
+  if (vKind > 2.5) col = mix(c * 0.7, c * 7.0, uNight);
+  // New snow settles on everything that faces the sky.
+  float cap = smoothstep(0.35, 0.75, n.y + (grain - 0.5) * 0.35) * uCap * clamp(0.2 + uFresh * 4.5, 0.0, 1.0) * step(vKind, 2.5);
+  col = mix(col, snowLight(vec3(0.9, 0.925, 0.95), n, view, sun, 1.0, 0.6, 0.0) + 0.9 * lamps, cap);
+  gl_FragColor = vec4(haze(col, vPos), glass > 0.5 ? max(uOpacity, 0.0) : uOpacity);
+}`
+export function solidMaterial({ cap = 1, shine = 0.12, opacity = 1, tinted = false, double = false } = {}) {
+  return new T.ShaderMaterial({
+    uniforms: { ...U, uCap: { value: cap }, uShine: { value: shine }, uOpacity: { value: opacity } },
+    vertexShader: VERTEX, fragmentShader: FRAGMENT, defines: tinted ? { TINTED: 1 } : {},
+    side: double ? T.DoubleSide : T.FrontSide, transparent: opacity < 1, depthWrite: opacity >= 1,
+  })
+}
+export const depthMaterial = () => new T.ShaderMaterial({
+  vertexShader: 'void main() { vec4 p = vec4(position, 1.0);\n#ifdef USE_INSTANCING\n p = instanceMatrix * p;\n#endif\n gl_Position = projectionMatrix * modelViewMatrix * p; }',
+  fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }', side: T.DoubleSide,
+})
+
+// Soft white blankets that grow as the snow falls: roofs, stations, signs.
+export function snowMaterial() {
+  return new T.ShaderMaterial({
+    uniforms: U,
+    vertexShader: COMMON + 'attribute float aLift; varying vec3 vPos, vN; void main() { vec4 p = modelMatrix * vec4(position, 1.0); p.y += aLift * (0.12 + uFresh * 1.35); vPos = p.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * p; }',
+    fragmentShader: COMMON + SHADOW + /* glsl */ `varying vec3 vPos, vN;
+      void main() { vec3 view = normalize(cameraPosition - vPos); vec3 n = normalize(vN);
+        float d = distance(cameraPosition, vPos), k = 1.0 - smoothstep(20.0, 120.0, d);
+        vec2 g = vec2(vnoise(vPos.xz * 1.7 + vPos.y) - 0.5, vnoise(vPos.zx * 1.7 - vPos.y) - 0.5) * 0.5 + (vec2(vnoise(vPos.xz * 19.0), vnoise(vPos.zx * 19.0)) - 0.5) * 0.3 * k;
+        n = normalize(n + vec3(g.x, 0.0, g.y));
+        float sun = sunlight(vPos, n); vec3 a = vec3(0.9, 0.925, 0.95);
+        gl_FragColor = vec4(haze(snowLight(a, n, view, sun, 1.0, 0.75, 0.0) + a * lampLight(vPos, n), vPos), 1.0); }`,
+    side: T.DoubleSide,
+  })
+}
