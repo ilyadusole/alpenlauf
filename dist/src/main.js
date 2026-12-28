@@ -15,6 +15,7 @@ import { Eye, VIEWS } from './camera.js'
 import { Sound } from './audio.js'
 import { Input } from './input.js'
 import { readSave } from './save.js'
+import { Meter } from './meter.js'
 import { drawMap, toMap, MAP_W, MAP_H, COLOURS } from './map.js'
 import { cablePoint, carrierAt, loopPoint } from './lift-lines.js'
 import { clamp, mix, smooth, turnTo, hypot, sin, cos, atan2, abs, min, max, floor, PI } from './math.js'
@@ -94,8 +95,11 @@ async function start() {
   const tour = { run: world.runs[0], s: 300 }
   let peak = world.peaks.find((q) => q.id === 'silber')
 
+  const meter = new Meter()
+  let sharp = 1 // how much of the full picture is drawn: see pace()
   const size = () => {
     stage.size(innerWidth, innerHeight)
+    sharp = (stage.ratio(innerWidth, innerHeight, quality.pixels) / stage.ratio(innerWidth, innerHeight, TIERS[tier].pixels)) ** 2
     $('mini').width = $('mini').height = 2 * $('mini').clientWidth || 260
   }
   addEventListener('resize', size)
@@ -317,6 +321,10 @@ async function start() {
     $('sound').setAttribute('aria-pressed', sound.on)
     for (const id of ['when', 'when2']) $(id).textContent = TIMES[weather.time].name
     for (const id of ['sky', 'sky2']) $(id).textContent = weather.fixed ? WEATHERS[weather.kind].name : 'Changing weather'
+    $('meter').textContent = saved.meter ? 'Shown' : 'Hidden'
+    $('meter').setAttribute('aria-pressed', saved.meter)
+    $('frames').hidden = !saved.meter
+    if (paused) report()
     $('viewname').textContent = { chase: 'Behind', wide: 'Wide', helmet: 'Helmet' }[eye.view]
     for (const b of document.querySelectorAll('.tiers button')) b.setAttribute('aria-pressed', b.dataset.tier === tier)
     $('outfit').textContent = OUTFITS[saved.outfit].name
@@ -344,6 +352,12 @@ async function start() {
       if (mode !== 'ski' || paused) return
       saved.view = eye.view = cycle(VIEWS, eye.view)
       eye.cut()
+      save()
+      refresh()
+    },
+    meter() {
+      saved.meter = !saved.meter
+      $('now').textContent = ''
       save()
       refresh()
     },
@@ -516,6 +530,18 @@ async function start() {
     save()
     refresh()
   })
+  click('meter', act.meter)
+  click('copy', async () => {
+    const lines = meter.summary().map((r) => `${r.name}: ${words(r).join(', ')} (${Math.round(r.seconds)} s)`)
+    const text = [`Alpenlauf ${$('build').textContent}, ${tier}, ${innerWidth}x${innerHeight} at ${devicePixelRatio}`, ...lines].join('\n')
+    try {
+      await navigator.clipboard.writeText(text)
+      $('copy').textContent = 'Copied'
+    } catch {
+      $('copy').textContent = 'Copying is not allowed here'
+    }
+    setTimeout(() => ($('copy').textContent = 'Copy the numbers'), 2500)
+  })
   // The other pictures need other models and maps, so the game starts again, right where you were.
   for (const b of document.querySelectorAll('.tiers button')) b.addEventListener('click', () => {
     if (b.dataset.tier === tier) return
@@ -536,6 +562,7 @@ async function start() {
   addEventListener('keydown', () => sound.wake(), { once: true })
   document.addEventListener('visibilitychange', () => {
     sound.away(document.hidden)
+    meter.skip()
     if (document.hidden && mode === 'ski' && !paused && !mapOpen) act.pause()
   })
   addEventListener('pagehide', save)
@@ -679,6 +706,23 @@ async function start() {
     }
   }
 
+  // ---- Frame times ----
+  const words = (r) => [`${Math.round(r.fps)} fps`, `slowest ${r.slowest} ms`, `game ${r.code.toFixed(1)} ms`, `sharpness ${Math.round(r.picture * 100)}%`]
+  function report() {
+    const rows = meter.summary()
+    $('sums').innerHTML = rows.map((r) => `<tr><th>${r.name}</th>${[Math.round(r.fps), r.slowest + ' ms', r.code.toFixed(1) + ' ms', Math.round(r.picture * 100) + '%'].map((w) => `<td>${w}</td>`).join('')}</tr>`).join('')
+    $('sums').parentElement.hidden = $('copy').hidden = !rows.length
+    $('nosums').hidden = !!rows.length
+  }
+  function measure(ms, code) {
+    if (paused || mapOpen || mode === 'lobby') return meter.skip()
+    const names = [mode === 'ride' ? 'Lifts' : p.snow.type === 'powder' ? 'Powder' : 'Pistes']
+    if (p.y > 800) names.push('Near the tops')
+    if (!meter.frame(ms, code, sharp, names) || !saved.meter) return
+    const [fps, slowest, game, picture] = words(meter.now), { triangles, calls } = stage.renderer.info.render
+    $('now').textContent = `${fps}, ${slowest}\n${picture}, ${game}\n${(triangles / 1e6).toFixed(2)}M triangles, ${calls} draws`
+  }
+
   let last = 0
   const look = new T.Vector3()
   function tick(dt, draw = true) {
@@ -731,10 +775,12 @@ async function start() {
   }
   function loop(now) {
     requestAnimationFrame(loop)
-    const dt = clamp((now - last) / 1000, 0.001, 0.05)
+    const ms = now - last, dt = clamp(ms / 1000, 0.001, 0.05)
     last = now
     if (document.hidden) return
+    const from = performance.now()
     tick(dt)
+    measure(ms, performance.now() - from)
     if (!paused && !mapOpen) pace(dt)
   }
   setMode('lobby')
@@ -752,7 +798,7 @@ async function start() {
     }
   } catch {}
   // Handles for the tests and for tinkering in the console.
-  window.lauftal = { skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
+  window.lauftal = { meter, measure, skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
   if (!asked.has('still')) requestAnimationFrame((t) => {
     last = t
     loop(t)

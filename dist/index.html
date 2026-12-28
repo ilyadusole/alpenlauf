@@ -46,6 +46,7 @@
       <div id="dial"><b id="speed">0</b><span>km/h</span><small id="height"></small></div>
       <div id="score"><b id="clock"></b><span id="points"></span></div>
       <canvas id="mini" aria-hidden="true"></canvas>
+      <div id="now" aria-hidden="true"></div>
       <div id="keys">
         <button id="mapbtn" aria-label="Piste map"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14" /></svg></button>
         <button id="viewbtn" aria-label="Change view"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg></button>
@@ -80,8 +81,15 @@
           <div><dt>Camera</dt><dd><button id="viewname" class="quiet"></button></dd></div>
           <div><dt>Outfit</dt><dd><button id="outfit" class="quiet"></button></dd></div>
           <div><dt>Sound</dt><dd><button id="sound" class="quiet"></button></dd></div>
+          <div><dt>Frame times</dt><dd><button id="meter" class="quiet"></button></dd></div>
           <div class="broad"><dt>Graphics (lower runs smoother)</dt><dd><div class="tiers" role="group" aria-label="Graphics"><button data-tier="low">Low</button><button data-tier="medium">Medium</button><button data-tier="high">High</button></div></dd></div>
         </dl>
+        <div id="frames" hidden>
+          <table><caption>How smoothly it runs</caption><thead><tr><td></td><td>fps</td><td>Slowest</td><td>Game</td><td>Sharp</td></tr></thead><tbody id="sums"></tbody></table>
+          <p id="nosums">Ski for a few seconds, then pause again to see the numbers here.</p>
+          <p class="fine">60 fps is smooth. Slowest: 99 of 100 frames were quicker than this. Game: the time our own code takes in each frame. Sharp: the picture is made coarser by itself when frames take too long.</p>
+          <button id="copy" class="plain">Copy the numbers</button>
+        </div>
         <button id="full" class="plain">Full screen</button>
         <table>
           <caption>Controls</caption>
@@ -93,6 +101,7 @@
           <tr><th>Ride a lift, skip the ride</th><td><kbd>E</kbd></td></tr>
           <tr><th>Map, view, back on your feet</th><td><kbd>M</kbd> <kbd>V</kbd> <kbd>R</kbd></td></tr>
           <tr><th>Time of day, weather</th><td><kbd>T</kbd> <kbd>N</kbd></td></tr>
+          <tr><th>Frame times</th><td><kbd>F</kbd></td></tr>
         </table>
         <p class="fine">A gamepad works too. The resort of Lauftal is invented. <a href="credits.html">Credits</a>. Build <span id="build"></span></p>
       </div>

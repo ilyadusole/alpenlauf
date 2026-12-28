@@ -41,6 +41,7 @@ A gamepad works too. Touch devices get on-screen buttons, and you drag to steer.
 | Files | What they do |
 | --- | --- |
 | `world.js`, `park.js`, `lift-lines.js`, `sim.js` | The ski area and the physics. No graphics, so the tests use the same code as the game. |
+| `save.js`, `meter.js` | Saved progress, and the frame times you can switch on in the pause menu (or with F). |
 | `terrain.js`, `deform.js` | Snow surface: ground mesh, snow shader, tracks, drifts, spindrift. |
 | `light.js`, `weather.js` | Sky, shadows, haze, bloom, weather and time of day. |
 | `trees.js`, `solids.js`, `props.js`, `lifts.js` | Forest (models up close, then pictures of 1, 4 and 16 trees out to the horizon), village, signs, lights and lifts. |

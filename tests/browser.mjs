@@ -143,6 +143,29 @@ const tests = [
     await ready()
     assert.deepEqual(await page.evaluate(() => [lauftal.saved.score, lauftal.eye.view]), [700, view])
   }, { save: '{"score":700,"bells":[2],"view":"wide"}' }),
+  () => visit('frame times', async (page, ready) => {
+    await dropIn(page)
+    // Three seconds at 50 frames a second, with the picture as it is.
+    const second = (ms) => page.evaluate((ms) => {
+      for (let i = 0; i < 151; i++) {
+        lauftal.tick(1 / 60, i === 150)
+        lauftal.measure(ms, 4)
+      }
+    }, ms)
+    await second(20)
+    assert.equal(await page.textContent('#now'), '', 'hidden until you ask for it')
+    await page.keyboard.press('KeyF')
+    await second(20)
+    assert.match(await page.textContent('#now'), /^50 fps, slowest 20 ms\nsharpness 100%, game 4\.0 ms\n[\d.]+M triangles, \d+ draws$/)
+    await page.keyboard.press('KeyP')
+    assert.match(await page.textContent('#sums'), /5020 ms4\.0 ms100%/)
+    const before = await page.evaluate(() => lauftal.meter.summary())
+    await second(200)
+    assert.deepEqual(await page.evaluate(() => lauftal.meter.summary()), before, 'a pause does not count')
+    await page.reload()
+    await ready()
+    assert.equal(await page.evaluate(() => lauftal.saved.meter), true)
+  }),
   ...['{"bells":null,"best":null,"score":"abc","outfit":"constructor"}', '{oops'].map((save) => () => visit('damaged save ' + save, async (page) => {
     await page.click('#openmap')
     assert.ok(await page.isVisible('#map'))

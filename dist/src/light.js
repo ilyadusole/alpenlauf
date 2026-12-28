@@ -297,8 +297,12 @@ export class Stage {
       }`, this.scenePass)
   }
 
+  // How many pixels are drawn for each one of the page, if a picture may have so many in all.
+  ratio(w, h, pixels) {
+    return Math.min(devicePixelRatio || 1, this.quality.ratio, Math.sqrt(pixels / (w * h)))
+  }
   size(w, h) {
-    const q = this.quality, ratio = Math.min(devicePixelRatio || 1, q.ratio, Math.sqrt(q.pixels / (w * h)))
+    const q = this.quality, ratio = this.ratio(w, h, q.pixels)
     this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
