@@ -1,5 +1,5 @@
 // Small maths toolkit shared by the game, the tests and the world builder.
-export const { min, max, abs, cos, sin, PI, sqrt, floor, hypot, exp, atan2 } = Math
+export const { min, max, abs, cos, sin, PI, sqrt, floor, ceil, hypot, exp, atan2 } = Math
 export const TAU = PI * 2
 export const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x)
 export const mix = (a, b, t) => a + (b - a) * t

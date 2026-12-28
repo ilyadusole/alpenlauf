@@ -318,9 +318,9 @@ function station(s, line, end) {
 
 
 export class Lifts {
-  constructor(world, stage) {
+  constructor(world, stage, fixtures) {
     this.lines = world.lines
-    const fixed = new SolidCells(300), ropes = new SolidCells(600), p = new T.Vector3()
+    const fixed = new SolidCells(300), ropes = new SolidCells(300), p = new T.Vector3()
     for (const line of world.lines) {
       for (let i = 1; i < line.towers.length - 1; i++) tower(fixed.at(line.towers[i].x, line.towers[i].z), line, i)
       for (const end of [0, 1]) station(fixed.at(line.towers.at(-end).x, line.towers.at(-end).z), line, end)
@@ -339,8 +339,9 @@ export class Lifts {
       }
     }
     const depth = depthMaterial(), paint = solidMaterial({ shine: 0.15 })
-    for (const m of fixed.meshes(paint)) stage.scene.add(stage.cast(m, depth, depth))
-    for (const m of ropes.meshes(solidMaterial({ cap: 0 }))) stage.scene.add(m)
+    for (const { m, range } of fixed.meshes(paint)) stage.scene.add(fixtures.add(stage.cast(m, depth, depth), 6000, range))
+    // Ropes stay whole: thin as they are, you see them against the sky.
+    for (const { m } of ropes.meshes(solidMaterial({ cap: 0 }))) stage.scene.add(fixtures.add(m, 1500))
     const shiny = solidMaterial({ shine: 0.5 }), instanced = depthMaterial(), plain = solidMaterial({ shine: 0.3 }), jackets = solidMaterial({ tinted: true, cap: 0.4 }), glass = solidMaterial({ shine: 1, opacity: 0.22, double: true, cap: 0 })
     this.groups = world.lines.map((line, index) => {
       const n = line.count, livery = LIVERY[line.id] || LIVERY.chairs, chairs = line.kind === 'chair_lift'

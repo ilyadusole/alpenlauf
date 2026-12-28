@@ -1,0 +1,45 @@
+// Nothing that can be seen may be left out.
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { loadWorld } from '../dist/src/world.js'
+import { Ridges, Fixtures, crown, enough } from '../dist/src/cull.js'
+
+// How many corners of parts sorted by size.
+const parts = [[9, 36], [4, 72], [4, 90], [0.5, 120]]
+assert.deepEqual([10, 9, 4, 1, 0.1].map((least) => enough(parts, least)), [0, 36, 90, 90, 120])
+
+const world = await loadWorld(async (name) => {
+  const b = await readFile(new URL('../dist/world/' + name, import.meta.url))
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)
+})
+const ridges = new Ridges(world)
+// A finer look along the line: does the ground itself get in the way?
+const seen = (eye, [x, y, z]) => {
+  const far = Math.hypot(x - eye.x, z - eye.z)
+  for (let d = 4; d < far - 4; d += 4) {
+    const t = d / far
+    if (world.ground(eye.x + (x - eye.x) * t, eye.z + (z - eye.z) * t) > eye.y + (y - eye.y) * t) return false
+  }
+  return true
+}
+let hidden = 0, all = 0
+for (const run of world.runs) for (const f of [0.02, 0.3, 0.6, 0.95]) {
+  const q = world.onRun(run, f * run.length), eye = { x: q.x, y: world.ground(q.x, q.z) + 3, z: q.z }
+  for (const b of [...world.buildings, ...world.lines.flatMap((l) => l.towers)]) {
+    const base = world.ground(b.x, b.z), tops = crown({ x: b.x, y: base + 6, z: b.z }, 8)
+    all++
+    if (!ridges.hide(eye, tops)) continue
+    hidden++
+    for (const p of [...tops, [b.x, base + 4, b.z]]) assert.ok(!seen(eye, p), `${run.name} at ${f}: something in view is left out`)
+  }
+}
+assert.ok(hidden > all * 0.15, 'a good part is behind a mountain')
+
+// Whatever is close by and in reach is drawn, wherever you jump to.
+const mesh = (x, y, z) => ({ visible: false, geometry: { boundingSphere: { center: { x, y, z }, radius: 5 }, setDrawRange() {} } })
+const fixtures = new Fixtures(ridges), a = fixtures.add(mesh(0, world.ground(0, 0), 0), 1000), b = fixtures.add(mesh(3000, 400, -3000), 1000)
+fixtures.update({ x: 60, y: world.ground(60, 0) + 2, z: 0 }, 0.002)
+assert.deepEqual([a.visible, b.visible], [true, false])
+fixtures.update({ x: 3000, y: 430, z: -2900 }, 0.002)
+assert.deepEqual([a.visible, b.visible], [false, true])
+console.log(`Culling: all checks passed (${Math.round((hidden / all) * 100)}% of buildings and pylons are behind a mountain)`)

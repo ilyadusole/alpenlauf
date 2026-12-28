@@ -92,7 +92,9 @@ void main() {
     w += slide;
     vec2 base = floor(aLevel.yz / 64.0) * 64.0;
     vLocal = (aLevel.yz - base) + ij * cell + slide;
-    vec2 q = clamp(w, ORIGIN + 4.0, ORIGIN + ${(SIZE - 12).toFixed(1)});
+    // It stops at the rim. Done here rather than for every pixel, so that what lies behind a slope is skipped early.
+    w = clamp(w, ORIGIN + 4.0, ORIGIN + ${(SIZE - 12).toFixed(1)});
+    vec2 q = w;
     float y = smoothHeight(q), fade = 1.0 - smoothstep(70.0, 130.0, far);
     if (fade > 0.0) {
       vec4 s = texture2D(uSurface, surfaceUv(q));
@@ -111,6 +113,15 @@ varying vec2 vLocal;
 varying vec2 vLift;
 uniform sampler2D uRelief, uRock;
 uniform float uSpin;
+#ifdef LITE
+#define GRAINS 90.0
+#define TRACKS 160.0
+#define BLOWN 700.0
+#else
+#define GRAINS 250.0
+#define TRACKS 250.0
+#define BLOWN 1500.0
+#endif
 uniform vec4 uLake;
 const vec2 W = vec2(${WIND[0]}, ${WIND[1]});
 // Slopes (xy) and height (z) of real snow, scanned, ${'`h`'} metres deep on a tile ${'`size`'} metres wide.
@@ -134,10 +145,6 @@ vec4 rockAt(vec3 p, vec3 n) {
 }
 void main() {
   vec2 p = vPos.xz;
-  #ifndef PATCH
-  vec2 rim = abs(p - (ORIGIN + ${(SIZE / 2 - 4).toFixed(1)}));
-  if (max(rim.x, rim.y) > ${(SIZE / 2 - 8).toFixed(1)}) discard;
-  #endif
   vec3 toEye = cameraPosition - vPos;
   float dist = length(toEye), px = dist * uPixel;
   vec3 view = toEye / dist;
@@ -147,29 +154,48 @@ void main() {
   vec2 g = texture2D(uSlope, (p - ORIGIN) / ${SIZE.toFixed(1)} + 0.5 / ${N.toFixed(1)}).rg + vLift;
   vec3 N0 = normalize(vec3(-g.x, 1.0, -g.y));
   float steep = length(g);
-  float broad = vnoise(p / 37.0) * 0.6 + vnoise(p / 11.0) * 0.4;
+  #ifdef LITE
+    float broad = 0.2 + vnoise(p / 23.0) * 0.6;
+  #else
+    float broad = vnoise(p / 37.0) * 0.6 + vnoise(p / 11.0) * 0.4;
+  #endif
 
   float dug = 0.0, bank = 0.0, scraped = 0.0;
   vec2 digSlope = vec2(0.0);
+  #ifndef FAR
   if (dist < 70.0) {
     float e = 0.035;
     vec3 d = digAt(vLocal, p);
     dug = d.r; bank = d.g; scraped = d.b;
-    digSlope = vec2(digHeight(digAt(vLocal + vec2(e, 0.0), p)) - digHeight(digAt(vLocal - vec2(e, 0.0), p)), digHeight(digAt(vLocal + vec2(0.0, e), p)) - digHeight(digAt(vLocal - vec2(0.0, e), p))) / (2.0 * e);
+    #ifdef LITE
+      digSlope = (vec2(digHeight(digAt(vLocal + vec2(e, 0.0), p)), digHeight(digAt(vLocal + vec2(0.0, e), p))) - digHeight(d)) / e;
+    #else
+      digSlope = vec2(digHeight(digAt(vLocal + vec2(e, 0.0), p)) - digHeight(digAt(vLocal - vec2(e, 0.0), p)), digHeight(digAt(vLocal + vec2(0.0, e), p)) - digHeight(digAt(vLocal - vec2(0.0, e), p))) / (2.0 * e);
+    #endif
     digSlope = clamp(digSlope, -2.2, 2.2) * (1.0 - smoothstep(0.03, 0.09, px));
   }
   vec2 fe = abs(p - uDigAt.zw), ne = abs(p - uDigAt.xy);
-  float away = smoothstep(20.0, 29.0, max(ne.x, ne.y)) * (1.0 - smoothstep(225.0, 250.0, max(fe.x, fe.y)));
+  float away = smoothstep(20.0, 29.0, max(ne.x, ne.y)) * (1.0 - smoothstep(TRACKS * 0.88, TRACKS, max(fe.x, fe.y)));
   if (away > 0.0) {
     float e = 0.3;
     float c = max(texture2D(uFarDig, p / 512.0).r, 0.0);
-    vec2 s = vec2(texture2D(uFarDig, (p + vec2(e, 0.0)) / 512.0).r - texture2D(uFarDig, (p - vec2(e, 0.0)) / 512.0).r, texture2D(uFarDig, (p + vec2(0.0, e)) / 512.0).r - texture2D(uFarDig, (p - vec2(0.0, e)) / 512.0).r);
+    #ifdef LITE
+      vec2 s = 2.0 * (vec2(texture2D(uFarDig, (p + vec2(e, 0.0)) / 512.0).r, texture2D(uFarDig, (p + vec2(0.0, e)) / 512.0).r) - c);
+    #else
+      vec2 s = vec2(texture2D(uFarDig, (p + vec2(e, 0.0)) / 512.0).r - texture2D(uFarDig, (p - vec2(e, 0.0)) / 512.0).r, texture2D(uFarDig, (p + vec2(0.0, e)) / 512.0).r - texture2D(uFarDig, (p - vec2(0.0, e)) / 512.0).r);
+    #endif
     dug += c * away * 0.7;
     digSlope -= s * away * 1.3 * (1.0 - smoothstep(0.25, 0.7, px));
   }
 
+  #endif
+
   float fresh = smoothstep(0.02, 0.22, uFresh), cover = fresh * (1.0 - clamp(dug * 6.0, 0.0, 1.0));
-  float edge = piste.y + (vnoise(p * 1.3) - 0.5) * 0.7;
+  float edge = piste.y;
+  #ifndef FAR
+    if (abs(edge) < 1.0)
+  #endif
+    edge += (vnoise(p * 1.3) - 0.5) * 0.7;
   float on = (1.0 - smoothstep(-0.35, 0.35, edge));
   float mogul = surf.g, off = 1.0 - on;
   float ice = smoothstep(0.3, 0.62, surf.r + (broad - 0.5) * 0.35) * (1.0 - fresh * 0.92);
@@ -217,6 +243,7 @@ void main() {
   float near1 = 1.0 - smoothstep(0.02, 0.09, grazing), near2 = 1.0 - smoothstep(0.1, 0.5, grazing), near3 = 1.0 - smoothstep(0.8, 5.0, grazing);
   float soft = mix(0.35, 1.0, max(powder, fresh * 0.6)) * (1.0 - 0.75 * ice);
   if (near3 > 0.0) { vec3 r = relief(p + 3.7, 41.0, (1.15 - 0.35 * plush) * off * soft); s += r.xy * near3; lumps += r.z * 0.5 * near3; }
+  #ifndef FAR
   if (near2 > 0.0) { vec3 r = relief(p.yx * vec2(1.0, -1.0), 7.3, mix(0.012, 0.15 - 0.1 * plush, off) * soft + 0.05 * slush); s += vec2(-r.y, r.x) * near2; lumps += r.z * 1.4 * near2; }
   if (near1 > 0.0) { vec3 r = relief(p, 1.7, (0.011 + 0.022 * dense + 0.03 * slush + 0.02 * bank * 6.0) * (1.0 - 0.7 * ice)); s += r.xy * near1; lumps += r.z * 5.0 * near1; }
   if (crust > 0.0) {
@@ -228,6 +255,7 @@ void main() {
       s += W * k * crust * fade * smoothstep(0.25, 0.6, vnoise(vec2(u * 0.5 / size, v * 1.4 / size) + 7.0));
     }
   }
+  #endif
   s += digSlope;
 
   float grain; vec3 tilt = vec3(0.0); float flash = 0.0;
@@ -235,7 +263,10 @@ void main() {
   // Crystal grains.
   float grit = (1.0 - smoothstep(6.0, 34.0, dist)) * (1.0 - 0.8 * ice);
   vec2 local = mod(vLocal, 64.0);
-  if (dist < 260.0) flash = crystals(local, px, n, view, tilt, grain); else grain = 0.0;
+  grain = 0.0;
+  #ifndef FAR
+    if (dist < GRAINS) flash = crystals(local, px, n, view, tilt, grain);
+  #endif
   n = normalize(n + tilt * grit * mix(0.3, 0.52, max(powder, slush)));
 
   // Colours.
@@ -275,8 +306,19 @@ void main() {
   float bare = steep + (broad - 0.5) * 0.5 + surf.b * 0.16 - fresh * 0.3;
   float rocky = smoothstep(0.98, 1.2, bare) * smoothstep(-2.0, 6.0, piste.y);
   if (rocky > 0.0) {
-    vec4 r = rockAt(vPos, N0);
-    vec4 r2 = rockAt(vPos * 0.17 + 5.0, N0);
+    #ifdef FAR
+      vec4 r = rockAt(vPos * 0.17 + 5.0, N0), r2 = r;
+    #elif defined(LITE)
+      // Small stones close by, big ones further off.
+      float big = smoothstep(50.0, 130.0, dist);
+      vec4 r = vec4(0.0), r2 = r;
+      if (big < 1.0) r = rockAt(vPos, N0);
+      if (big > 0.0) r2 = rockAt(vPos * 0.17 + 5.0, N0);
+      r = r2 = mix(r, r2, big);
+    #else
+      vec4 r = rockAt(vPos, N0);
+      vec4 r2 = rockAt(vPos * 0.17 + 5.0, N0);
+    #endif
     float h = mix(r.a, r2.a, 0.45);
     float strata = vnoise(vec2(vPos.y * 0.16 + vnoise(p * 0.02) * 6.0, dot(p, vec2(0.004)))) ;
     // Snow holds on to the ledges.
@@ -288,11 +330,13 @@ void main() {
     col = mix(col, solidLight(stone, nr, sun, ao * (0.5 + 0.6 * h)) + stone * lamps, rocky);
   }
   // Glints: facets that happen to face you, sparse and very bright.
-  float glint = flash * (1.0 - rocky) * (1.0 - 0.6 * ice) * (1.0 - smoothstep(30.0, 260.0, dist)) * (0.4 + 0.8 * max(plush, max(cover, groomed * 0.6)));
+  #ifndef FAR
+  float glint = flash * (1.0 - rocky) * (1.0 - 0.6 * ice) * (1.0 - smoothstep(30.0, GRAINS, dist)) * (0.4 + 0.8 * max(plush, max(cover, groomed * 0.6)));
   col += (uSunColor * 1.2 + 0.3) * glint * sun * 11.0;
   // Under a clouded sky they still twinkle, faintly.
   col += uFill * glint * 0.5 * uCloud;
   col += lamps * glint * 14.0;
+  #endif
 
   // Distant forest, beyond where trees are drawn one by one.
   float woods = shade.b * smoothstep(${'WOOD_NEAR'}, ${'WOOD_FAR'}, dist);
@@ -302,11 +346,13 @@ void main() {
   }
 
   // Spindrift: the wind drags loose snow along the ground like smoke.
-  float blow = uSpin * (0.45 + 0.55 * smoothstep(0.1, 0.6, surf.b + N0.y * 0.1)) * (1.0 - 0.75 * shade.b) * smoothstep(0.5, 6.0, dist) * (1.0 - smoothstep(200.0, 1500.0, dist));
+  float blow = uSpin * (0.45 + 0.55 * smoothstep(0.1, 0.6, surf.b + N0.y * 0.1)) * (1.0 - 0.75 * shade.b) * smoothstep(0.5, 6.0, dist) * (1.0 - smoothstep(200.0, BLOWN, dist));
   if (blow > 0.004) {
     vec2 dir = WIND_DIR;
     float u = dot(p, dir) - uBlown * 1.25, v = p.x * dir.y - p.y * dir.x;
-    v += (vnoise(vec2(u * 0.05, v * 0.12)) - 0.5) * 7.0;
+    #ifndef LITE
+      v += (vnoise(vec2(u * 0.05, v * 0.12)) - 0.5) * 7.0;
+    #endif
     float a = vnoise(vec2(u * 0.09, v * 0.6)), b = vnoise(vec2(u * 0.24 + uTime * 0.4, v * 1.9)), c = vnoise(vec2(u * 0.024, v * 0.07));
     float gust = 0.55 + 0.45 * smoothstep(0.35, 0.6, c), smoke = smoothstep(0.5, 0.74, a * 0.62 + b * 0.38) * gust, gap = (1.0 - smoothstep(0.4, 0.62, a * 0.62 + b * 0.38)) * gust;
     // The streaks shade the snow between them, and glow when the sun is behind.
@@ -389,7 +435,7 @@ export async function loadPictures() {
 }
 
 export class Terrain {
-  constructor(world, stage) {
+  constructor(world, stage, fixtures) {
     this.world = world
     const q = stage.quality, n = q.grid, levels = q.levels
     this.cell = q.cell
@@ -430,20 +476,23 @@ export class Terrain {
     const uniforms = { ...U, ...DATA, uHalf: { value: n / 2 } }
     const fragmentShader = FRAGMENT.replace('WOOD_NEAR', q.woods[0].toFixed(1)).replace('WOOD_FAR', q.woods[1].toFixed(1))
     this.material = new T.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader })
+    // Further off a simpler shader will do: without grains, tracks, ridges and the shadows of small things.
+    this.plain = new T.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader, defines: { FAR: 1 } })
     this.level = Array.from({ length: levels }, (_, i) => ({ cell: q.cell * 2 ** i }))
     // The ring you stand in, and the others in quarters: those behind you aren't drawn.
-    this.parts = [[0, 1, 0], ...[0, 1, 2, 3].map((q) => [1, levels, n / 4 - 2, q])].map(([a, b, hole, quarter]) => {
+    const plain = this.level.findIndex(({ cell }) => (n / 4 - 2) * cell > (q.lite ? 165 : 255)), round = (from, to) => [0, 1, 2, 3].map((q) => [from, to, n / 4 - 2, q])
+    this.parts = [[0, 1, 0], ...round(1, plain), ...round(plain, levels)].map(([a, b, hole, quarter]) => {
       const g = gridGeometry(n, hole, quarter), at = new T.InstancedBufferAttribute(new Float32Array((b - a) * 3), 3)
       at.setUsage(T.DynamicDrawUsage)
       g.setAttribute('aLevel', at)
       g.instanceCount = b - a
-      const m = new T.Mesh(g, this.material)
+      const m = new T.Mesh(g, a >= plain ? this.plain : this.material)
       m.frustumCulled = false
       m.renderOrder = 20 + a
       stage.scene.add(m)
       return { at, from: a, to: b, quarter, g, m }
     })
-    this.#shapes(stage, uniforms, fragmentShader)
+    this.#shapes(stage, uniforms, fragmentShader, fixtures)
     this.#distance(stage)
   }
 
@@ -462,7 +511,7 @@ export class Terrain {
   }
 
   // Jumps, pipe, bowls and the bridge are patches of the same snow, laid on top.
-  #shapes(stage, uniforms, fragmentShader) {
+  #shapes(stage, uniforms, fragmentShader, fixtures) {
     const w = this.world, pos = [], slope = [], index = []
     const patch = (f, height, lift) => {
       const [u0, u1, nu, v0, v1, nv] = f.grid, base = pos.length / 3
@@ -515,11 +564,23 @@ export class Terrain {
     const g = new T.BufferGeometry()
     g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
     g.setAttribute('aSlope', new T.Float32BufferAttribute(slope, 2))
-    g.setIndex(index)
-    this.patches = new T.Mesh(g, new T.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader, defines: { PATCH: 1 }, side: T.DoubleSide }))
-    this.patches.frustumCulled = false
-    this.patches.renderOrder = 19
-    stage.scene.add(this.patches)
+    const material = new T.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader, defines: { PATCH: 1 }, side: T.DoubleSide }), squares = new Map()
+    for (let k = 0; k < index.length; k += 3) {
+      const at = index[k] * 3, key = floor(pos[at] / 160) + ',' + floor(pos[at + 2] / 160)
+      if (!squares.has(key)) squares.set(key, [])
+      squares.get(key).push(index[k], index[k + 1], index[k + 2])
+    }
+    for (const list of squares.values()) {
+      const part = new T.BufferGeometry(), box = new T.Box3(), p = new T.Vector3()
+      for (const name of ['position', 'aSlope']) part.setAttribute(name, g.attributes[name])
+      part.setIndex(list)
+      for (const k of list) box.expandByPoint(p.fromArray(pos, k * 3))
+      part.boundingSphere = box.getBoundingSphere(new T.Sphere())
+      const mesh = new T.Mesh(part, material)
+      mesh.matrixAutoUpdate = false
+      mesh.renderOrder = 19
+      stage.scene.add(fixtures.add(mesh, 1800))
+    }
   }
 
   // The ranges beyond the edge of the map.

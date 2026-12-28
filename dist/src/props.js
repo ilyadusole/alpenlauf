@@ -14,10 +14,12 @@ const PISTE = { blue: '#1c6fc4', red: '#d3222a', black: '#1d2126', trail: '#2f7d
 
 // Blankets of snow, each a grid of points with soft edges. aLift says where new snow adds up.
 class Blankets {
-  constructor() {
+  constructor(material) {
+    this.material = material
     this.pos = []
     this.lift = []
     this.index = []
+    this.coarse = []
   }
   add(point, nu, nv, thick, m) {
     const base = this.pos.length / 3, p = new T.Vector3()
@@ -34,6 +36,12 @@ class Blankets {
           this.index.push(d, d - nv - 2, d - 1, d, d - nv - 1, d - nv - 2)
         }
       }
+    // The same with a few corners, for further off.
+    const few = (n) => [0, 2, n >> 1, n - 2, n], a = few(nu), b = few(nv)
+    for (let i = 1; i < 5; i++) for (let j = 1; j < 5; j++) {
+      const at = (i, j) => base + a[i] * (nv + 1) + b[j]
+      this.coarse.push(at(i, j), at(i - 1, j - 1), at(i, j - 1), at(i, j), at(i - 1, j), at(i - 1, j - 1))
+    }
   }
   mesh() {
     const g = new T.BufferGeometry()
@@ -41,10 +49,16 @@ class Blankets {
     g.setAttribute('aLift', new T.Float32BufferAttribute(this.lift, 1))
     g.setIndex(this.index)
     g.computeVertexNormals()
+    const fine = this.index.length, coarse = this.coarse.length
+    g.setIndex([...this.index, ...this.coarse])
+    g.computeBoundingSphere()
+    g.boundingSphere.radius += 1.5 // room for new snow
     // Whichever way a patch was wound, snow faces up.
     const n = g.attributes.normal
     for (let i = 0; i < n.count; i++) if (n.getY(i) < 0) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i))
-    return new T.Mesh(g, snowMaterial())
+    const m = new T.Mesh(g, this.material)
+    m.matrixAutoUpdate = false
+    return { m, range: (least, d) => (least > 2.5 ? [0, 0] : d < 150 ? [0, fine] : [fine, coarse]) }
   }
 }
 
@@ -257,27 +271,29 @@ class Signs {
 const FONT = 'Barlow, "Arial Narrow", Arial, sans-serif'
 
 export class Props {
-  constructor(world, stage) {
+  constructor(world, stage, fixtures) {
     this.world = world
     this.stage = stage
-    this.cells = []
+    this.fixtures = fixtures
     this.chimneys = []
-    const rnd = random(12), paint = solidMaterial({ shine: 0.08, double: true }), depth = depthMaterial(), snow = new Blankets()
+    const rnd = random(12), paint = solidMaterial({ shine: 0.08, double: true }), depth = depthMaterial(), white = snowMaterial(), snow = new Map()
     const place = (cells, reach, near = true, material = paint) => {
-      for (const m of cells.meshes(material)) {
-        stage.scene.add(near ? stage.cast(m, depth, depth) : stage.cast(m, depth, null))
-        this.cells.push({ m, reach })
-      }
+      for (const { m, range } of cells.meshes(material)) stage.scene.add(fixtures.add(near ? stage.cast(m, depth, depth) : stage.cast(m, depth, null), reach, range))
     }
     const houses = new SolidCells(110)
-    for (const b of world.buildings) house(houses.at(b.x, b.z), snow, b, rnd, this.chimneys)
+    for (const b of world.buildings) {
+      const key = floor(b.x / 110) + ',' + floor(b.z / 110)
+      if (!snow.has(key)) snow.set(key, new Blankets(white))
+      house(houses.at(b.x, b.z), snow.get(key), b, rnd, this.chimneys)
+    }
     for (const b of world.bridges) bridge(houses.at(b.x, b.z), b, world)
     for (const r of world.rails) parkRail(houses.at(r.x0, r.z0), r)
     this.#square(houses.at(HOME.x, HOME.z))
     place(houses, 5000)
-    const blanket = snow.mesh()
-    blanket.frustumCulled = false
-    stage.scene.add(stage.cast(blanket, depth, depth))
+    for (const s of snow.values()) {
+      const { m, range } = s.mesh()
+      stage.scene.add(fixtures.add(stage.cast(m, depth, depth), 5000, range))
+    }
     // Markers along the pistes, poles by the drops, posts of the strings of lights.
     const poles = new SolidCells(240), signs = (this.signs = new Signs())
     this.#poles(poles, signs)
@@ -509,7 +525,7 @@ export class Props {
     })
     const cells = new Map(), o = new T.Object3D(), material = solidMaterial({ cap: 1.6, shine: 0.05 })
     for (const r of this.world.rocks) {
-      const i = floor(r.x / 700), j = floor(r.z / 700), key = i + ',' + j
+      const i = floor(r.x / 350), j = floor(r.z / 350), key = i + ',' + j
       if (!cells.has(key)) cells.set(key, { i, j, list: [] })
       cells.get(key).list.push(r)
     }
@@ -523,8 +539,8 @@ export class Props {
         m.setMatrixAt(k, o.matrix)
       })
       m.computeBoundingSphere()
-      stage.scene.add(stage.cast(m, depth, depth))
-      this.cells.push({ m, reach: 1500, at: m.boundingSphere.center })
+      m.matrixAutoUpdate = false
+      stage.scene.add(this.fixtures.add(stage.cast(m, depth, depth), 1300))
     }
   }
 
@@ -546,10 +562,6 @@ export class Props {
   }
 
   update(dt, eye, time) {
-    for (const c of this.cells) {
-      const s = c.at || c.m.geometry.boundingSphere.center, r = c.at ? c.m.boundingSphere.radius : c.m.geometry.boundingSphere.radius
-      c.m.visible = hypot(s.x - eye.x, s.z - eye.z) < c.reach + r
-    }
     for (const b of this.bells) {
       b.mesh.visible = !b.got && hypot(b.x - eye.x, b.z - eye.z) < 700
       b.mesh.rotation.y = time * 1.6 + b.id

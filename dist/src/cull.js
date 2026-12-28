@@ -1,0 +1,83 @@
+// What can't be seen isn't drawn. Three.js leaves out what lies outside the picture; this finds
+// what is hidden behind a mountain, and which details are too small to show from here.
+import { X0, Z0, SIZE } from './grid.js'
+import { N } from './world.js'
+import { min, max, ceil, floor, hypot } from './math.js'
+
+const SQUARES = 256, STEP = SIZE / SQUARES
+
+export class Ridges {
+  // The lowest ground in each 32 m square: what is certain to block the view.
+  constructor(world) {
+    const low = (this.low = new Float32Array(SQUARES * SQUARES).fill(1e9)), per = (N / SQUARES) | 0
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const k = min(SQUARES - 1, floor(j / per)) * SQUARES + min(SQUARES - 1, floor(i / per))
+      low[k] = min(low[k], world.H[j * N + i])
+    }
+  }
+  // Is there a mountain between the eye and all of these points? They are looked at `room` metres
+  // too high, as it takes a few frames to get round to everything.
+  hide(eye, points, room = 12) {
+    const { low } = this
+    for (const [x, y, z] of points) {
+      const dx = x - eye.x, dy = y + room - eye.y, dz = z - eye.z, far = hypot(dx, dz)
+      if (far < 260) return false
+      let clear = true
+      for (let d = 64; d < far - 100; d += STEP) {
+        const t = d / far, i = floor((eye.x + dx * t - X0) / STEP), j = floor((eye.z + dz * t - Z0) / STEP)
+        if (i < 0 || j < 0 || i >= SQUARES || j >= SQUARES) break
+        if (low[j * SQUARES + i] > eye.y + dy * t) {
+          clear = false
+          break
+        }
+      }
+      if (clear) return false
+    }
+    return true
+  }
+}
+
+// The top of a ball and of its sides: if none of these shows, nothing in it does.
+export const crown = ({ x, y, z }, r) => [[x, y + r, z], [x - r, y + r, z], [x + r, y + r, z], [x, y + r, z - r], [x, y + r, z + r]]
+
+// Parts sorted from big to small, as [size (m), corners so far]. How many corners to draw when
+// everything smaller than `least` metres would be lost anyway?
+export function enough(parts, least) {
+  let a = 0, b = parts.length
+  while (a < b) {
+    const m = (a + b) >> 1
+    if (parts[m][0] >= least) a = m + 1
+    else b = m
+  }
+  return a ? parts[a - 1][1] : 0
+}
+
+// Things that stay where they are. Every frame a few of them are looked at again.
+export class Fixtures {
+  constructor(ridges) {
+    this.ridges = ridges
+    this.list = []
+    this.turn = 0
+    this.from = { x: 1e9, y: 0, z: 0 }
+  }
+  // `reach`: not drawn beyond this (m). `range(least, d)`: which corners to draw, [first, how many],
+  // when nothing smaller than `least` metres shows, d metres away. Left out: all of them.
+  add(mesh, reach, range) {
+    const { center, radius } = mesh.boundingSphere || mesh.geometry.boundingSphere
+    this.list.push({ mesh, reach, range, x: center.x, y: center.y, z: center.z, r: radius, tops: crown(center, radius) })
+    return mesh
+  }
+  // `pixel`: the size of a pixel (m), one metre away.
+  update(eye, pixel) {
+    const { list, from } = this, jump = hypot(eye.x - from.x, eye.y - from.y, eye.z - from.z) > 60
+    Object.assign(from, { x: eye.x, y: eye.y, z: eye.z })
+    for (let k = jump ? list.length : ceil(list.length / 10); k > 0; k--) {
+      const f = list[(this.turn = (this.turn + 1) % list.length)], away = max(0, hypot(f.x - eye.x, f.y - eye.y, f.z - eye.z) - f.r)
+      f.mesh.visible = away < f.reach && !this.ridges.hide(eye, f.tops)
+      if (!f.mesh.visible || !f.range) continue
+      const [first, count] = f.range(away * pixel, away)
+      f.mesh.geometry.setDrawRange(first, count)
+      f.mesh.visible = count > 0
+    }
+  }
+}
