@@ -446,21 +446,12 @@ export class Forest {
         if (depth) stage.cast(mesh, depth, null)
         const m = { mesh, at, look, room, few, kind, list: [], seen: 0, all: 0 }
         // Trees behind you only cast shadows: they come last in the list.
-        mesh.onBeforeRender = (r, s, camera) => (geometry.instanceCount = camera === stage.camera ? m.seen : m.all)
+        mesh.onBeforeRender = (r, s, camera) => (geometry.instanceCount = max(stage.warming ? 1 : 0, camera === stage.camera ? m.seen : m.all))
         return m
       })
     })
     // Plain cones cast the shadows further away.
-    const cone = new T.InstancedBufferGeometry().copy(new T.ConeGeometry(0.135, 0.95, 6, 1).translate(0, 0.52, 0))
-    this.coneAt = new T.InstancedBufferAttribute(new Float32Array(16000 * 4), 4)
-    this.coneLook = new T.InstancedBufferAttribute(new Float32Array(16000 * 4), 4)
-    cone.setAttribute('iAt', this.coneAt)
-    cone.setAttribute('iLook', this.coneLook)
-    this.cones = new T.Mesh(cone, new T.ShaderMaterial({ uniforms: base, vertexShader: DEPTH_VERTEX, fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }' }))
-    this.cones.frustumCulled = false
-    this.cones.visible = false
-    stage.scene.add(this.cones)
-    stage.casters.push({ mesh: this.cones, near: null, far: this.cones.material, shadowOnly: true })
+    this.cone = new T.ConeGeometry(0.135, 0.95, 6, 1, true).translate(0, 0.52, 0)
 
     this.#tiles(stage, base, full, simple, bough)
     this.last = { x: 1e9, z: 0 }
@@ -469,7 +460,7 @@ export class Forest {
   // those in view are drawn.
   #tiles(stage, base, full, simple, bough) {
     const { world } = this, [, middle, singles, groves] = this.reach, all = world.blocks.flat().filter((t) => !t.rock)
-    const plane = new T.PlaneGeometry(1, 1)
+    const plane = new T.PlaneGeometry(1, 1), cones = new T.ShaderMaterial({ uniforms: base, vertexShader: DEPTH_VERTEX, fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }', side: T.DoubleSide })
     this.tiles = []
     const layer = (name, models, from, to, band, tile, items, defines) => {
       const material = new T.ShaderMaterial({
@@ -505,6 +496,19 @@ export class Forest {
         g.instanceCount = list.length
         g.boundingSphere = box.expandByScalar(30).getBoundingSphere(new T.Sphere())
         const mesh = new T.Mesh(g, material), { center, radius } = g.boundingSphere
+        mesh.matrixAutoUpdate = false
+        if (name === 'one') {
+          const c = new T.InstancedBufferGeometry()
+          c.index = this.cone.index
+          c.setAttribute('position', this.cone.attributes.position)
+          c.setAttribute('uv', this.cone.attributes.uv)
+          for (const n of ['iAt', 'iLook']) c.setAttribute(n, g.attributes[n])
+          c.instanceCount = list.length
+          c.boundingSphere = g.boundingSphere
+          const m = new T.Mesh(c, cones)
+          m.matrixAutoUpdate = false
+          stage.distant.add(m)
+        }
         stage.scene.add(mesh)
         this.tiles.push({ mesh, x: center.x, y: center.y, z: center.z, r: radius, from, to: to + band, spots: [...spots.values()], hidden: false })
       }
@@ -601,9 +605,7 @@ export class Forest {
     this.fresh = true
     this.last = { x: eye.x, z: eye.z }
     for (const m of this.models) m.list.length = 0
-    let cones = 0
-    const wide = 345
-    for (const t of this.world.near(eye.x, eye.z, wide)) {
+    for (const t of this.world.near(eye.x, eye.z, middle + 8)) {
       if (t.rock) continue
       const d = hypot(t.x - eye.x, t.z - eye.z)
       for (const few of [0, 1]) {
@@ -611,10 +613,6 @@ export class Forest {
         const m = this.models[few * KINDS.length + t.kind]
         if (m.list.length < m.room) m.list.push(t)
       }
-      if (d < wide && cones < 16000) this.#write(this.coneAt.array, this.coneLook.array, cones++, t)
     }
-    this.cones.geometry.instanceCount = cones
-    upload(this.coneAt, cones)
-    upload(this.coneLook, cones)
   }
 }

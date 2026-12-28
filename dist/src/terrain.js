@@ -115,7 +115,7 @@ uniform sampler2D uRelief, uRock;
 uniform float uSpin;
 #ifdef LITE
 #define GRAINS 90.0
-#define TRACKS 160.0
+#define TRACKS 135.0
 #define BLOWN 700.0
 #else
 #define GRAINS 250.0
@@ -480,7 +480,7 @@ export class Terrain {
     this.plain = new T.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader, defines: { FAR: 1 } })
     this.level = Array.from({ length: levels }, (_, i) => ({ cell: q.cell * 2 ** i }))
     // The ring you stand in, and the others in quarters: those behind you aren't drawn.
-    const plain = this.level.findIndex(({ cell }) => (n / 4 - 2) * cell > (q.lite ? 165 : 255)), round = (from, to) => [0, 1, 2, 3].map((q) => [from, to, n / 4 - 2, q])
+    const plain = this.level.findIndex(({ cell }) => (n / 4 - 2) * cell > (q.lite ? 135 : 255)), round = (from, to) => [0, 1, 2, 3].map((q) => [from, to, n / 4 - 2, q])
     this.parts = [[0, 1, 0], ...round(1, plain), ...round(plain, levels)].map(([a, b, hole, quarter]) => {
       const g = gridGeometry(n, hole, quarter), at = new T.InstancedBufferAttribute(new Float32Array((b - a) * 3), 3)
       at.setUsage(T.DynamicDrawUsage)

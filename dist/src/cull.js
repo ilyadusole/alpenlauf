@@ -62,9 +62,10 @@ export class Fixtures {
   }
   // `reach`: not drawn beyond this (m). `range(least, d)`: which corners to draw, [first, how many],
   // when nothing smaller than `least` metres shows, d metres away. Left out: all of them.
-  add(mesh, reach, range) {
+  // `change(d)`: may swap the shape for a simpler one.
+  add(mesh, reach, range, change) {
     const { center, radius } = mesh.boundingSphere || mesh.geometry.boundingSphere
-    this.list.push({ mesh, reach, range, x: center.x, y: center.y, z: center.z, r: radius, tops: crown(center, radius) })
+    this.list.push({ mesh, reach, range, change, x: center.x, y: center.y, z: center.z, r: radius, tops: crown(center, radius) })
     return mesh
   }
   // `pixel`: the size of a pixel (m), one metre away.
@@ -74,7 +75,9 @@ export class Fixtures {
     for (let k = jump ? list.length : ceil(list.length / 10); k > 0; k--) {
       const f = list[(this.turn = (this.turn + 1) % list.length)], away = max(0, hypot(f.x - eye.x, f.y - eye.y, f.z - eye.z) - f.r)
       f.mesh.visible = away < f.reach && !this.ridges.hide(eye, f.tops)
-      if (!f.mesh.visible || !f.range) continue
+      if (!f.mesh.visible) continue
+      f.change?.(away)
+      if (!f.range) continue
       const [first, count] = f.range(away * pixel, away)
       f.mesh.geometry.setDrawRange(first, count)
       f.mesh.visible = count > 0

@@ -414,7 +414,10 @@ export class Lifts {
         if (!m) continue
         m.count = c
         m.visible = c > 0
-        if (c) m.instanceMatrix.needsUpdate = true
+        if (!c) continue
+        m.instanceMatrix.clearUpdateRanges()
+        m.instanceMatrix.addUpdateRange(0, c * 16)
+        m.instanceMatrix.needsUpdate = true
       }
     }
   }

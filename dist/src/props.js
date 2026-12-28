@@ -500,8 +500,9 @@ export class Props {
   }
 
   #rocks(stage, depth) {
-    const shapes = [0, 1, 2, 3].map((k) => {
-      const g = new T.IcosahedronGeometry(1, 3), p = g.attributes.position, v = new T.Vector3()
+    // Each shape twice: with fewer faces for further off.
+    const [shapes, plain] = [3, 1].map((faces) => [0, 1, 2, 3].map((k) => {
+      const g = new T.IcosahedronGeometry(1, faces), p = g.attributes.position, v = new T.Vector3()
       for (let i = 0; i < p.count; i++) {
         v.fromBufferAttribute(p, i)
         // Broken along a few planes, then roughened.
@@ -522,15 +523,15 @@ export class Props {
       g.setAttribute('color', new T.BufferAttribute(colour, 3))
       g.setAttribute('aKind', new T.BufferAttribute(new Float32Array(n), 1))
       return g
-    })
+    }))
     const cells = new Map(), o = new T.Object3D(), material = solidMaterial({ cap: 1.6, shine: 0.05 })
     for (const r of this.world.rocks) {
-      const i = floor(r.x / 350), j = floor(r.z / 350), key = i + ',' + j
+      const i = floor(r.x / 250), j = floor(r.z / 250), key = i + ',' + j
       if (!cells.has(key)) cells.set(key, { i, j, list: [] })
       cells.get(key).list.push(r)
     }
     for (const { i, j, list } of cells.values()) {
-      const m = new T.InstancedMesh(shapes[((i * 3 + j * 5) % 4 + 4) % 4], material, list.length)
+      const k = ((i * 3 + j * 5) % 4 + 4) % 4, m = new T.InstancedMesh(shapes[k], material, list.length)
       list.forEach((r, k) => {
         o.position.set(r.x, r.y + r.r * 0.12, r.z)
         o.rotation.set(0.3 * (r.seed - 0.5), r.spin, 0.3 * (hash(k, i) - 0.5))
@@ -540,7 +541,7 @@ export class Props {
       })
       m.computeBoundingSphere()
       m.matrixAutoUpdate = false
-      stage.scene.add(this.fixtures.add(stage.cast(m, depth, depth), 1300))
+      stage.scene.add(this.fixtures.add(stage.cast(m, depth, depth), 1300, null, (d) => (m.geometry = d < 60 ? shapes[k] : plain[k])))
     }
   }
 

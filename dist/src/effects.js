@@ -150,7 +150,7 @@ export class Powder {
       if (grain && (i & 3) === 0 && p[q + 1] < ground) this.age[i] = L
     }
     this.mesh.visible = live > 0
-    this.at.needsUpdate = this.attr.needsUpdate = true
+    if (live) this.at.needsUpdate = this.attr.needsUpdate = true
   }
 }
 

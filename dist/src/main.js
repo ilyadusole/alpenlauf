@@ -24,7 +24,7 @@ import { clamp, mix, smooth, turnTo, hypot, sin, cos, atan2, abs, min, max, floo
 
 const $ = (id) => document.getElementById(id)
 const TIERS = {
-  low: { lite: true, shadow: 1024, close: [768, 31], ratio: 1.5, pixels: 0.8e6, first: 5.5e5, least: 3e5, samples: 0, grid: 96, cell: 0.22, levels: 11, woods: [700, 1300], dig: 1024, trees: [32, 90, 650, 1700], powder: 2200, drift: 34, flakes: 5000, crowd: 60 },
+  low: { lite: true, shadow: 1024, close: [768, 31], ratio: 1.5, pixels: 0.8e6, first: 5.5e5, least: 3e5, samples: 0, grid: 80, cell: 0.24, levels: 11, woods: [700, 1300], dig: 1024, trees: [26, 64, 500, 1400], powder: 2200, drift: 34, flakes: 5000, crowd: 60 },
   medium: { shadow: 2048, close: [2048, 42], ratio: 1.5, pixels: 2.1e6, first: 2.1e6, least: 4.5e5, samples: 2, grid: 160, cell: 0.14, levels: 11, woods: [1100, 2000], dig: 2048, trees: [52, 140, 1300, 3000], powder: 3800, drift: 60, flakes: 11000, crowd: 110 },
   high: { shadow: 2048, close: [2048, 42], ratio: 2, pixels: 4.2e6, first: 4.2e6, least: 9e5, samples: 4, grid: 192, cell: 0.12, levels: 11, woods: [1500, 2600], dig: 2048, trees: [66, 180, 2000, 4500], powder: 5000, drift: 90, flakes: 20000, crowd: 160 },
 }
@@ -70,7 +70,7 @@ async function start() {
     document.fonts.load('italic 800 20px Peak').catch(() => {}),
   ])
   await wait(0.4, 'Planting the forest')
-  const quality = { ...TIERS[tier] }
+  const quality = { ...TIERS[tier], most: TIERS[tier].pixels }
   quality.pixels = min(quality.pixels, innerWidth * innerHeight * min(devicePixelRatio || 1, quality.ratio) ** 2, quality.first)
   const stage = new Stage($('view'), quality), fixtures = new Fixtures(new Ridges(world)), terrain = new Terrain(world, stage, fixtures), deform = new Deform(stage.renderer, quality)
   const weather = new Weather(stage, terrain)
@@ -104,7 +104,7 @@ async function start() {
   let sharp = 1 // how much of the full picture is drawn: see pace()
   const size = () => {
     stage.size(innerWidth, innerHeight)
-    sharp = (stage.ratio(innerWidth, innerHeight, quality.pixels) / stage.ratio(innerWidth, innerHeight, TIERS[tier].pixels)) ** 2
+    sharp = stage.sharpen(innerWidth, innerHeight, quality.pixels)
     $('mini').width = $('mini').height = 2 * $('mini').clientWidth || 260
   }
   addEventListener('resize', size)
@@ -147,6 +147,7 @@ async function start() {
     eye.cut()
     skier.reset()
     input.clear()
+    pace.again()
     powder.age.fill(1e3)
     atHome = hypot(x - HOME.x, z - HOME.z) < 90
     setMode('ski')
@@ -762,10 +763,12 @@ async function start() {
     sound.update(p, still ? 'still' : mode, hypot(U.uWind.value.x, U.uWind.value.z))
     hud(move)
     const f = mode === 'lobby' ? eye.aim : at.set(who.x, who.y ?? world.ground(who.x, who.z), who.z)
-    if (draw) stage.draw(f, mode === 'ski' && !still ? smooth(19, 40, p.speed) * 0.34 : 0)
+    if (draw) stage.draw(f, mode === 'ski' && !still && !quality.lite ? smooth(19, 40, p.speed) * 0.34 : 0)
   }
   function loop(now) {
     requestAnimationFrame(loop)
+    // An even 30 frames a second looks smoother than an uneven 45.
+    if (pace.steady && now - last < 29) return
     const ms = now - last, dt = clamp(ms / 1000, 0.001, 0.05)
     last = now
     if (document.hidden) return
@@ -774,12 +777,18 @@ async function start() {
     measure(ms, performance.now() - from)
     if (!paused && !mapOpen && pace.frame(ms)) {
       quality.pixels = pace.pixels
-      size()
+      sharp = stage.sharpen(innerWidth, innerHeight, quality.pixels)
     }
   }
   setMode('lobby')
   tour.run = world.runs.find((r) => r.from === peak.id)
   refresh()
+  tick(0.016)
+  await wait(0.96, 'Waxing the skis')
+  deform.groove(p.x, p.z, p.x + 1, p.z, 0.3, 0.2)
+  powder.burst(p.x, p.y, p.z, 0, 0, 1, 2)
+  tick(0.016, false)
+  stage.warm()
   tick(0.016)
   await wait(1, 'Ready')
   document.body.classList.add('ready')
