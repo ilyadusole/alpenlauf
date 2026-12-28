@@ -113,7 +113,14 @@ kbd { font: inherit; font-size: 14px; display: inline-block; min-width: 26px; pa
 .card h2 { font-size: 46px; margin-bottom: 16px }
 .options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 20px 0 14px }
 .options dt { font-size: 14px; color: var(--soft); margin-bottom: 3px }
-.options dd button { width: 100%; text-align: left; background: #fff }
+/* One of three */
+.tiers { display: flex; background: #fff; }
+.tiers button { flex: 1; min-height: 44px; padding: 8px 14px; background: none; border: 0; }
+.tiers button[aria-pressed=true] { background: var(--ink, #12304a); color: #fff; }
+.pick { display: flex; align-items: center; gap: 10px; background: #ffffffd9; padding-left: 14px }
+.pick .tiers { background: none }
+.options .broad { grid-column: span 2 }
+.options dd > button { width: 100%; text-align: left; background: #fff }
 table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 16px }
 caption { text-align: left; font-size: 19px; padding-bottom: 6px }
 th { text-align: left; font-weight: 600; padding: 5px 0 } td { text-align: right; white-space: nowrap }

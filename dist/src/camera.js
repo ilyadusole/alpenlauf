@@ -47,7 +47,22 @@ export class Eye {
     this.fresh = false
   }
 
-  ski(p, dt) {
+  // Never inside a building: come closer to the skier instead.
+  #outside(p) {
+    for (let k = 0; k < 14; k++) {
+      const { x, y, z } = this.pos
+      if (!this.world.solids.some((b) => {
+        const dx = x - b.x, dz = z - b.z
+        if (y > b.top + 0.4 || dx * dx + dz * dz > (b.reach + 1) ** 2) return false
+        const c = cos(b.turn), s = sin(b.turn)
+        return abs(dx * c - dz * s) < b.l + 0.6 && abs(dx * s + dz * c) < b.w + 0.6
+      })) return
+      this.pos.lerp(new T.Vector3(p.x, p.y + 1.9, p.z), 0.16)
+    }
+  }
+
+  ski(state, dt) {
+    const p = { ...state, y: state.y - (state.sink || 0) * (this.view === 'helmet' ? 0.95 : 0.4) }
     const v = p.speed, flat = hypot(p.vx, p.vz), course = flat > 1.5 ? atan2(p.vx, -p.vz) : p.yaw
     const goal = p.air && abs(p.spin) > 0.6 ? this.yaw : p.crash ? this.yaw : course
     this.yaw = this.fresh ? p.yaw : this.yaw + turnTo(this.yaw, goal) * (1 - Math.exp(-dt * mix(2.2, 4.6, clamp(v / 18))))
@@ -70,6 +85,7 @@ export class Eye {
       this.pos.y = ease(this.pos.y, want.y, 6.5, dt) + p.vy * dt * 0.7
     }
     this.#clear(this.pos, 1)
+    this.#outside(p)
     const ahead = 3.5 + v * 0.16, look = new T.Vector3(p.x + fx * ahead, p.y + 1.25 + climb * ahead * 0.85, p.z + fz * ahead)
     if (this.fresh) this.aim.copy(look)
     else {

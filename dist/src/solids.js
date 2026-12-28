@@ -122,11 +122,18 @@ attribute vec3 color; attribute float aKind;
 #ifdef TINTED
 attribute vec3 iTint;
 #endif
+#ifdef BONES
+uniform mat4 uBones[BONES]; attribute vec2 aBones; attribute float aWeight;
+#endif
 varying vec3 vPos, vN, vColor, vLocal; varying float vKind;
 void main() {
   vec4 p = vec4(position, 1.0); vec3 n = normal;
   #ifdef USE_INSTANCING
     p = instanceMatrix * p; n = mat3(instanceMatrix) * n;
+  #endif
+  #ifdef BONES
+    mat4 bone = uBones[int(aBones.x + 0.5)] * (1.0 - aWeight) + uBones[int(aBones.y + 0.5)] * aWeight;
+    p = bone * p; n = mat3(bone) * n;
   #endif
   p = modelMatrix * p; vN = normalize(mat3(modelMatrix) * n); vPos = p.xyz; vLocal = position;
   vColor = color; vKind = aKind;
@@ -159,15 +166,16 @@ void main() {
   col = mix(col, snowLight(vec3(0.9, 0.925, 0.95), n, view, sun, 1.0, 0.6, 0.0) + 0.9 * lamps, cap);
   gl_FragColor = vec4(haze(col, vPos), glass > 0.5 ? max(uOpacity, 0.0) : uOpacity);
 }`
-export function solidMaterial({ cap = 1, shine = 0.12, opacity = 1, tinted = false, double = false } = {}) {
+export function solidMaterial({ cap = 1, shine = 0.12, opacity = 1, tinted = false, double = false, bones } = {}) {
   return new T.ShaderMaterial({
-    uniforms: { ...U, uCap: { value: cap }, uShine: { value: shine }, uOpacity: { value: opacity } },
-    vertexShader: VERTEX, fragmentShader: FRAGMENT, defines: tinted ? { TINTED: 1 } : {},
+    uniforms: { ...U, uCap: { value: cap }, uShine: { value: shine }, uOpacity: { value: opacity }, ...(bones && { uBones: bones }) },
+    vertexShader: VERTEX, fragmentShader: FRAGMENT, defines: { ...(tinted && { TINTED: 1 }), ...(bones && { BONES: bones.value.length }) },
     side: double ? T.DoubleSide : T.FrontSide, transparent: opacity < 1, depthWrite: opacity >= 1,
   })
 }
-export const depthMaterial = () => new T.ShaderMaterial({
-  vertexShader: 'void main() { vec4 p = vec4(position, 1.0);\n#ifdef USE_INSTANCING\n p = instanceMatrix * p;\n#endif\n gl_Position = projectionMatrix * modelViewMatrix * p; }',
+export const depthMaterial = (bones) => new T.ShaderMaterial({
+  uniforms: bones ? { uBones: bones } : {}, defines: bones ? { BONES: bones.value.length } : {},
+  vertexShader: '#ifdef BONES\nuniform mat4 uBones[BONES]; attribute vec2 aBones; attribute float aWeight;\n#endif\nvoid main() { vec4 p = vec4(position, 1.0);\n#ifdef BONES\n p = (uBones[int(aBones.x + 0.5)] * (1.0 - aWeight) + uBones[int(aBones.y + 0.5)] * aWeight) * p;\n#endif\n#ifdef USE_INSTANCING\n p = instanceMatrix * p;\n#endif\n gl_Position = projectionMatrix * modelViewMatrix * p; }',
   fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }', side: T.DoubleSide,
 })
 

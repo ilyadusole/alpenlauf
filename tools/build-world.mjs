@@ -45,7 +45,8 @@ function macro(x, z) {
   const r = hypot(wx, min(wz, 0) * 1.0),
     angle = atan2(wx, -min(wz, -1)) // 0 is north, positive is east
   const t = max(0, r - 260) / 4150
-  let y = 880 * (t < 1 ? t ** 1.3 : 1)
+  // Steep from the very bottom; the summits keep it steep at the top.
+  let y = 1020 * (t < 1 ? 1 - (1 - t) ** 1.3 : 1)
   // Beyond the rim the ground falls into the next valley.
   y -= 560 * smooth(4700, 6400, r)
   // Spurs running down between the bowls.
@@ -57,8 +58,11 @@ function macro(x, z) {
     y += p.lift * (0.62 * Math.exp(-((d / 430) ** 2)) + 0.38 * Math.exp(-((d / 950) ** 2)))
   }
   // An open valley runs east to west past the village, with another range to the south.
-  const corridor = smooth(-120, 1900, -z + 330 * noise(x / 900, 3.1, 60) + abs(x) * 0.12)
-  y = mix(18 * noise(x / 420, z / 420, 61), y, corridor * smooth(150, 700, r) + 0)
+  const back = -z + 60 + 170 * noise(x / 900, 3.1, 60), corridor = smooth(-60, 420, back)
+  // Its sides are steep, but no wall.
+  const side = 0.6 * max(0, back) + 60 * noise(x / 500, z / 500, 63), lower = clamp(0.5 + (y - side) / 260)
+  y = mix(y, side, lower) - 65 * lower * (1 - lower)
+  y = mix(18 * noise(x / 420, z / 420, 61), y, corridor * smooth(150, 460, r))
   const south = max(0, z - 620 - 180 * noise(x / 800, 9.3, 62))
   y += 1250 * (1 - Math.exp(-south / 2300))
   const wild = smooth(500, 2600, r) * corridor + smooth(100, 1800, south)
@@ -190,15 +194,18 @@ const tops = peaks.map((p) => {
 })
 const topOf = Object.fromEntries(tops.map((p) => [p.id, [p.x, p.z]]))
 
-// Village plateau, with a shallow run-out above it, and a frozen lake to the east.
+// The slope all runs share at the end: a short run-out, and then straight up.
+const APRON = 0.25
+const apronAt = (d) => (d < 60 ? 0 : d < 260 ? (APRON * (d - 60) ** 2) / 400 : APRON * (d - 160))
+// Village plateau, with that slope above it, and a frozen lake to the east.
 const lake = { x: 1180, z: 470, rx: 430, rz: 170, y: -14 }
 for (let j = 0; j < N; j++)
   for (let i = 0; i < N; i++) {
     const x = X0 + i * CELL, z = Z0 + j * CELL, k = j * N + i
     const d = hypot(x / 1.5, z - 70)
     // The pistes gather on an even apron above the square.
-    const apron = max(0, hypot(x, z + 95) - 40) * 0.078 * smooth(-40, -210, z)
-    h[k] = mix(apron, h[k], mix(smooth(520, 1050, hypot(x, z + 95)), smooth(170, 520, d), smooth(-420, 60, z)))
+    const apron = apronAt(hypot(x, z + 95)) * smooth(-40, -210, z)
+    h[k] = mix(apron, h[k], mix(smooth(300, 640, hypot(x, z + 95)), smooth(170, 520, d), smooth(-420, 60, z)))
     const l = hypot((x - lake.x) / lake.rx, (z - lake.z) / lake.rz) + 0.12 * noise(x / 130, z / 130, 120)
     h[k] = mix(lake.y, h[k], smooth(0.92, 1.5, l))
   }
@@ -266,7 +273,7 @@ function route(from, to, plan) {
       c += side * side * 3
       const home = hypot(X0 + a * step, Z0 + b * step)
       if (Z0 + b * step > -90) c += 25
-      c += used[q] * 26 * smooth(350, 900, home)
+      c += used[q] * 26 * smooth(420, 850, home)
       const next = cost[k] + l * min(c, 40)
       if (next < cost[q]) {
         cost[q] = next
@@ -328,7 +335,7 @@ for (const plan of runPlans) {
     const off = path.map(([x, z], i) => {
       const d = i * 8, home = hypot(x, z + 95), busy = smooth(-0.12, 0.3, noise(d / 1150, seed, 143))
       const sweep = 1.25 * noise(d / (long * 1.9), seed, 142), tight = 1.5 * busy * (noise(d / (long * 0.72), seed + 9, 144) + 0.35 * noise(d / (long * 0.36), seed + 5, 145))
-      return far * (sweep + tight) * smooth(12, 60, i) * smooth(330, 1000, home)
+      return far * (sweep + tight) * smooth(12, 60, i) * smooth(230, 650, home)
     })
     const moved = path.map(([x, z], i) => {
       const a = path[max(0, i - 4)], b = path[min(path.length - 1, i + 4)], l = hypot(b[0] - a[0], b[1] - a[1]) || 1
@@ -358,7 +365,7 @@ for (let a = 0; a < runs.length; a++)
     for (let i = 25; i < A.length - 1; i++)
       for (let j = 25; j < B.length - 1; j++) {
         const [ax, az] = A[i], [bx, bz] = A[i + 1], [cx, cz] = B[j], [dx, dz] = B[j + 1]
-        if (abs(ax - cx) > 20 || abs(az - cz) > 20 || hypot(ax, az + 95) < 620 || i - last < 12) continue
+        if (abs(ax - cx) > 20 || abs(az - cz) > 20 || hypot(ax, az + 95) < 480 || i - last < 12) continue
         const side = (px, pz, qx, qz, x, z) => (qx - px) * (z - pz) - (qz - pz) * (x - px)
         if (side(ax, az, bx, bz, cx, cz) * side(ax, az, bx, bz, dx, dz) > 0 || side(cx, cz, dx, dz, ax, az) * side(cx, cz, dx, dz, bx, bz) > 0) continue
         last = i
@@ -384,12 +391,12 @@ function levels() {
   const all = runs.map((run) => {
     const { path } = run, goal = path.at(-1), floorY = at(...goal), last = path.length - 1
     const away = path.map((p) => hypot(p[0] - goal[0], p[1] - goal[1]))
-    const natural = gauss(path.map((p, i) => mix(floorY + away[i] * 0.075, at(...p), smooth(380, 900, away[i]))), 6)
+    const natural = gauss(path.map((p, i) => mix(floorY + apronAt(away[i]), at(...p), smooth(260, 620, away[i]))), 6)
     // Benches and steep pitches.
     const [high, long] = run.rolls
     for (let i = 0; i <= last; i++) {
       const f = (i * 8) / long + 0.6 * noise(i / 80, run.n, 150), t = f - floor(f)
-      natural[i] += high * (t < 0.68 ? t / 0.68 - 0.5 : 0.5 - (t - 0.68) / 0.32) * smooth(20, 60, i) * smooth(500, 950, away[i])
+      natural[i] += high * (t < 0.68 ? t / 0.68 - 0.5 : 0.5 - (t - 0.68) / 0.32) * smooth(20, 60, i) * smooth(300, 600, away[i])
     }
     const y = natural.slice()
     y[0] = at(...path[0])
@@ -397,7 +404,7 @@ function levels() {
     const [lo, hi] = run.limits
     const gaps = path.map((p, i) => {
       const l = i ? hypot(p[0] - path[i - 1][0], p[1] - path[i - 1][1]) : 0
-      return [l * (away[i] < 560 ? 0.02 : lo), l * hi]
+      return [l * (away[i] < 260 ? 0 : lo), l * hi]
     })
     return { y, natural, gaps, away, last }
   })
@@ -421,7 +428,7 @@ function levels() {
           y[i - 1] -= error * up
           y[i] += error * (1 - up)
         }
-        if (i < last) y[i] += (natural[i] - y[i]) * max(pull, 0.35 * smooth(520, 380, away[i]))
+        if (i < last) y[i] += (natural[i] - y[i]) * max(pull, 0.35 * smooth(380, 260, away[i]))
       }
   }
   return all.map((a) => gauss(a.y, 3))
@@ -466,7 +473,7 @@ function gradeRun(run, level, sum, weight, hold, reach, gaps) {
     if (!run.cliff) continue
     const { path } = run, parts = []
     for (let i = 60; i < path.length - 70; i++) {
-      if (hypot(path[i][0], path[i][1] + 95) < 1100 || noise(i / 34, run.n, 160) < 0.06) continue
+      if (hypot(path[i][0], path[i][1] + 95) < 620 || noise(i / 34, run.n, 160) < 0.06) continue
       const [ax, az] = path[i - 3], [bx, bz] = path[i + 3], l = hypot(bx - ax, bz - az), nx = -(bz - az) / l, nz = (bx - ax) / l
       parts.push([i, nx, nz])
     }

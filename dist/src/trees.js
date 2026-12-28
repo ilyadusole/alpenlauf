@@ -528,8 +528,10 @@ export class Forest {
       const n = list.length, mean = (f) => list.reduce((a, t) => a + f(t), 0) / n, x = mean((t) => t.x), z = mean((t) => t.z)
       const dwarf = mean((t) => (t.kind === 4 ? 1 : 0)) > 0.5, [nx, ny, nz] = world.normal(x, z, 8), tone = list[0].tone
       const steep = min(1, 1.1 / (hypot(nx, nz) / ny || 1))
+      // Moved about a little, so that the grid they were planted on doesn't show from afar.
+      const shift = n > side * side * 0.6 ? side * 5.2 : side * 1.5, x1 = x + (tone - 0.5) * shift, z1 = z + (((tone * 57.3) % 1) - 0.5) * shift
       out.push({
-        x, z, y: world.ground(x, z) - 0.5, size: 26, tone, tall: clamp(mean((t) => t.h) / (dwarf ? 7 : 17), 0.6, 1.4), lean: [(-nx / ny) * steep, (-nz / ny) * steep],
+        x: x1, z: z1, y: world.ground(x1, z1) - 0.5, size: 26 * (0.86 + 0.34 * ((tone * 23.7) % 1)), tone, tall: clamp(mean((t) => t.h) / (dwarf ? 7 : 17), 0.6, 1.4), lean: [(-nx / ny) * steep, (-nz / ny) * steep],
         snow: clamp(0.26 + mean((t) => t.y) / 1500 + (dwarf ? 0.4 : 0)),
         kind: side === 2 ? (dwarf ? 4 : n - 1) : dwarf ? 3 : n < 7 ? 0 : n < 12 ? 1 : 2,
       })

@@ -37,6 +37,7 @@
       <div class="row small">
         <button id="when" class="quiet" aria-label="Time of day"></button>
         <button id="sky" class="quiet" aria-label="Weather"></button>
+        <span class="pick">Graphics<div class="tiers" role="group" aria-label="Graphics"><button data-tier="low">Low</button><button data-tier="medium">Medium</button><button data-tier="high">High</button></div></span>
       </div>
     </main>
 
@@ -79,7 +80,7 @@
           <div><dt>Camera</dt><dd><button id="viewname" class="quiet"></button></dd></div>
           <div><dt>Outfit</dt><dd><button id="outfit" class="quiet"></button></dd></div>
           <div><dt>Sound</dt><dd><button id="sound" class="quiet"></button></dd></div>
-          <div><dt>Graphics</dt><dd><button id="tier" class="quiet" title="Reloads the game"></button></dd></div>
+          <div class="broad"><dt>Graphics (lower runs smoother)</dt><dd><div class="tiers" role="group" aria-label="Graphics"><button data-tier="low">Low</button><button data-tier="medium">Medium</button><button data-tier="high">High</button></div></dd></div>
         </dl>
         <button id="full" class="plain">Full screen</button>
         <table>

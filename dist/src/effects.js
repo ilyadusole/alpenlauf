@@ -76,10 +76,10 @@ export class Powder {
   }
   // The bow wave in deep snow.
   wave(p, deep, dt) {
-    const n = Math.floor(deep * min(1, p.speed / 14) * 75 * dt + Math.random()), rx = cos(p.yaw), rz = sin(p.yaw)
+    const n = Math.floor((0.3 + deep) * min(1, p.speed / 12) * 95 * dt + Math.random()), rx = cos(p.yaw), rz = sin(p.yaw)
     for (let k = 0; k < n; k++) {
       const s = Math.random() < 0.5 ? -1 : 1
-      this.puff(p.x + rx * s * 0.3 + sin(p.yaw) * 0.5, p.y + 0.1, p.z + rz * s * 0.3 - cos(p.yaw) * 0.5, p.vx * 0.55 + rx * s * 1.4, p.vy * 0.55 + 1 + Math.random() * p.speed * 0.11, p.vz * 0.55 + rz * s * 1.4, 0.3 + 0.4 * Math.random(), 0.7 + 0.7 * Math.random(), 0.26 * deep)
+      this.puff(p.x + rx * s * 0.3 + sin(p.yaw) * 0.5, p.y + 0.05, p.z + rz * s * 0.3 - cos(p.yaw) * 0.5, p.vx * 0.55 + rx * s * 1.4, p.vy * 0.55 + 1 + Math.random() * p.speed * 0.11, p.vz * 0.55 + rz * s * 1.4, 0.35 + (0.4 + 0.4 * deep) * Math.random(), 0.7 + 0.8 * Math.random(), 0.12 + 0.26 * deep)
     }
   }
   burst(x, y, z, vx, vz, power, count = 60) {

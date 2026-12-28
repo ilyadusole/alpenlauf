@@ -17,6 +17,7 @@ export function spawn(world, x, z, yaw) {
     crouch: 0, tuck: 0, brake: 0, skate: 0,
     landing: 0, load: 1, // compression after a landing, and the g-force through the legs
     crash: 0, tumble: 0,
+    sink: 0, // how deep in the powder (m)
     snow: world.surface(x, z),
     normal: world.normal(x, z),
     rail: null, grind: 0,
@@ -56,6 +57,9 @@ function glide(p, input, world, dt, emit) {
     n = (p.normal = world.normal(p.x, p.z, 0.6, p.y))
   const flat = hypot(p.vx, p.vz),
     speed = hypot(p.vx, p.vy, p.vz)
+  // In powder you stand up to your waist. With speed the skis float up, and every turn dives back in.
+  const deep = snow.type === 'powder' ? (0.45 + 0.65 * snow.deep) * (1 - 0.7 * (snow.packed || 0)) : 0
+  p.sink = ease(p.sink, deep * (1 - 0.42 * smooth(3, 18, speed) + 0.18 * abs(p.edge) + 0.3 * p.landing), 5, dt)
   if (p.crash > 0) {
     // Sliding and rolling after a fall.
     p.crash -= dt
@@ -99,8 +103,8 @@ function glide(p, input, world, dt, emit) {
       const sideways = abs(sin(off))
       const deep = snow.deep
       let slow = snow.friction * (1 - 0.3 * (snow.packed || 0)) * GRAVITY * n[1]
-      slow += (snow.drag + deep * 0.0035) * (1 - 0.5 * p.tuck) * speed * speed
-      slow += sideways * (snow.type === 'ice' ? 2.4 : 5.2) * smooth(0, 6, speed) + abs(p.edge) * 0.5 * smooth(2, 12, speed)
+      slow += (snow.drag + deep * 0.0028) * (1 - 0.5 * p.tuck) * speed * speed
+      slow += sideways * (snow.type === 'ice' ? 1.9 : 4.1) * smooth(0, 6, speed) + abs(p.edge) * 0.28 * smooth(2, 12, speed)
       slow += p.brake * mix(9.5, 4.2, snow.type === 'ice' ? 1 : 0)
       const keep = max(0, 1 - (slow * dt) / speed)
       p.vx *= keep
@@ -114,7 +118,7 @@ function glide(p, input, world, dt, emit) {
       p.vz += fz * 3.4 * p.skate * dt
     }
     // Skis across a slope don't slide when standing still.
-    if (speed < 0.7 && (p.brake > 0.5 || slope < 0.045)) p.vx = p.vz = 0
+    if (speed < 0.7 && !input.tuck && (p.brake > 0.5 || slope < 0.045)) p.vx = p.vz = 0
 
     // Hold to crouch, let go to pop.
     if (input.jump) p.crouch = min(1, p.crouch + dt * 2.4)
@@ -171,6 +175,7 @@ function glide(p, input, world, dt, emit) {
 }
 
 function takeOff(p, input, emit, jumped, world) {
+  p.sink = 0
   // Straight up out of the pipe, to come down on the same wall.
   const out = world.wall?.(p.x, p.z)
   p.pipe = !!out
@@ -254,7 +259,7 @@ function land(p, world, emit, ground) {
   p.landing = clamp(hit / 9)
   p.load = 1
   emit('land', { hit, soft })
-  if (hit > mix(12.5, 19, soft) || upside > 1.25 || (sideways && p.airTime > 0.5)) return fall(p, emit, hit)
+  if (hit > mix(12.5, 23, soft) || upside > 1.25 || (sideways && p.airTime > 0.5)) return fall(p, emit, hit)
   // Landing backwards: whip round to face the way we're going.
   if (abs(off) > PI / 2) {
     p.yaw += PI

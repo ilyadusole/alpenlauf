@@ -13,12 +13,12 @@ export const MOGUL_K = (PI * 2) / 8.6,
 export const HOME = { x: 0, z: -95 }
 
 export const SNOW = {
-  corduroy: { name: 'Corduroy', note: 'Fast and grippy', friction: 0.036, drag: 0.0058, grip: 15, sink: 0.02, hard: 0.7 },
-  powder: { name: 'Powder', note: 'Deep and floaty', friction: 0.062, drag: 0.0082, grip: 10.5, sink: 0.34, hard: 0 },
-  ice: { name: 'Ice', note: 'Quick, little grip', friction: 0.016, drag: 0.005, grip: 5.6, sink: 0.004, hard: 1 },
-  mogul: { name: 'Moguls', note: 'Bumps. Stay loose', friction: 0.045, drag: 0.0066, grip: 13.5, sink: 0.05, hard: 0.55 },
-  crust: { name: 'Wind crust', note: 'Hard and rippled', friction: 0.05, drag: 0.0064, grip: 8.6, sink: 0.05, hard: 0.85 },
-  slush: { name: 'Spring slush', note: 'Heavy and slow', friction: 0.085, drag: 0.0074, grip: 12, sink: 0.09, hard: 0.35 },
+  corduroy: { name: 'Corduroy', note: 'Fast and grippy', friction: 0.021, drag: 0.0041, grip: 15, sink: 0.02, hard: 0.7 },
+  powder: { name: 'Powder', note: 'Deep and floaty', friction: 0.034, drag: 0.0056, grip: 10.5, sink: 1.05, hard: 0 },
+  ice: { name: 'Ice', note: 'Quick, little grip', friction: 0.01, drag: 0.0037, grip: 5.6, sink: 0.004, hard: 1 },
+  mogul: { name: 'Moguls', note: 'Bumps. Stay loose', friction: 0.027, drag: 0.0048, grip: 13.5, sink: 0.05, hard: 0.55 },
+  crust: { name: 'Wind crust', note: 'Hard and rippled', friction: 0.03, drag: 0.0047, grip: 8.6, sink: 0.05, hard: 0.85 },
+  slush: { name: 'Spring slush', note: 'Heavy and slow', friction: 0.042, drag: 0.005, grip: 12, sink: 0.09, hard: 0.35 },
 }
 
 // Follow a direction across the grid and record how far each cell lies below the highest
@@ -257,7 +257,7 @@ export class World {
         const shore = hypot((x - this.lake.x) / this.lake.rx, (z - this.lake.z) / this.lake.rz)
         if (shore < 1) this.ice[k] = max(this.ice[k], (1 - smooth(0.88, 0.97, shore)) * smooth(-0.35, 0.1, noise(x / 60, z / 60, 209)))
         if (run?.snow === 'mogul') this.mogul[k] = (1 - smooth(-7, -1, this.edge[k])) * smooth(0.12, 0.16, s) * (1 - smooth(0.62, 0.68, s)) * smooth(0.16, 0.3, slope)
-        this.slush[k] = (1 - smooth(70, 190, y + 45 * noise(x / 160, z / 160, 208))) * smooth(-1900, -900, z)
+        this.slush[k] = (1 - smooth(14, 52, y + 22 * noise(x / 160, z / 160, 208))) * smooth(-1900, -900, z)
       }
     // Drifts pile up round the village houses.
     for (const b of this.buildings) {

@@ -16,7 +16,7 @@ Serve `dist` over HTTP. No bundler, install step or API key is needed.
 npm start        # or: python3 -m http.server 8000 --directory dist
 ```
 
-Open [localhost:8000](http://localhost:8000/). The game needs WebGL 2 and is meant for a computer or phone with a real graphics chip. Graphics can be set to low, medium or high in the pause menu, or with `?graphics=low` in the address.
+Open [localhost:8000](http://localhost:8000/). The game needs WebGL 2 and is meant for a computer or phone with a real graphics chip. Graphics can be set to low, medium or high on the start screen and in the pause menu, or with `?graphics=low` in the address.
 
 | Move | Keyboard |
 | --- | --- |
@@ -43,8 +43,10 @@ A gamepad works too. Touch devices get on-screen buttons, and you drag to steer.
 | `world.js`, `park.js`, `lift-lines.js`, `sim.js` | The ski area and the physics. No graphics, so the tests use the same code as the game. |
 | `terrain.js`, `deform.js` | Snow surface: ground mesh, snow shader, tracks, drifts, spindrift. |
 | `light.js`, `weather.js` | Sky, shadows, haze, bloom, weather and time of day. |
-| `trees.js`, `solids.js`, `props.js`, `lifts.js` | Forest, village, signs, lights and lifts. |
-| `people.js` | The skier and everyone else. A skier is dressed from a plain list of colours and parts (`OUTFITS`), ready for an outfit designer. |
+| `trees.js`, `solids.js`, `props.js`, `lifts.js` | Forest (models up close, then pictures of 1, 4 and 16 trees out to the horizon), village, signs, lights and lifts. |
+| `skeleton.js` | The skier's 19 named bones and how they move: knees that absorb bumps, arms that keep the balance. |
+| `wardrobe.js` | Body, clothes and gear fitted to those bones. An outfit is plain data (`OUTFITS`), and a new garment is one function in `PIECES`, ready for an outfit designer. |
+| `people.js` | The skier you play, and everyone else on the mountain. |
 | `effects.js`, `camera.js`, `audio.js`, `map.js`, `input.js` | Powder, snowfall, views, sound, piste map and controls. |
 | `main.js` | Menus, scoring and the game loop. |
 

@@ -73,7 +73,7 @@ async function start() {
   const props = new Props(world, stage), lifts = new Lifts(world, stage), crowd = new Crowd(world, stage, quality.crowd)
   const powder = new Powder(stage, quality.powder), drift = new Spindrift(world, stage, quality.drift), flakes = new Snowfall(stage, quality.flakes)
   new Smoke(stage, props.chimneys)
-  const skier = new Skier(stage, OUTFITS[saved.outfit] || OUTFITS.classic), eye = new Eye(stage.camera, world), sound = new Sound()
+  const skier = new Skier(stage, world, OUTFITS[saved.outfit] || OUTFITS.classic), eye = new Eye(stage.camera, world), sound = new Sound()
   await wait(0.9, 'Printing the piste map')
   const chart = drawMap(world)
   sound.on = saved.sound
@@ -134,7 +134,7 @@ async function start() {
     attempt = null
     left = 0
     eye.cut()
-    skier.up = null
+    skier.reset()
     input.clear()
     powder.age.fill(1e3)
     atHome = hypot(x - HOME.x, z - HOME.z) < 90
@@ -176,7 +176,6 @@ async function start() {
   function getOff() {
     const { line } = ride, end = line.towers.at(-1)
     ride = null
-    skier.p.sit = 0
     if (line.top) {
       const run = world.runs.find((r) => r.from === line.top.id), q = world.onRun(run, 12)
       place(q.x, q.z, atan2(q.dx, -q.dz))
@@ -317,7 +316,7 @@ async function start() {
     for (const id of ['when', 'when2']) $(id).textContent = TIMES[weather.time].name
     for (const id of ['sky', 'sky2']) $(id).textContent = weather.fixed ? WEATHERS[weather.kind].name : 'Changing weather'
     $('viewname').textContent = { chase: 'Behind', wide: 'Wide', helmet: 'Helmet' }[eye.view]
-    $('tier').textContent = { low: 'Low', medium: 'Medium', high: 'High' }[tier]
+    for (const b of document.querySelectorAll('.tiers button')) b.setAttribute('aria-pressed', b.dataset.tier === tier)
     $('outfit').textContent = (OUTFITS[saved.outfit] || OUTFITS.classic).name
     for (const b of document.querySelectorAll('#peaks button')) b.setAttribute('aria-pressed', b.dataset.id === peak.id)
   }
@@ -515,10 +514,15 @@ async function start() {
     save()
     refresh()
   })
-  click('tier', () => {
-    saved.tier = cycle(Object.keys(TIERS), tier)
+  // The other pictures need other models and maps, so the game starts again, right where you were.
+  for (const b of document.querySelectorAll('.tiers button')) b.addEventListener('click', () => {
+    if (b.dataset.tier === tier) return
+    saved.tier = b.dataset.tier
     save()
-    location.reload()
+    if (mode === 'ski') sessionStorage.setItem(KEY, JSON.stringify([p.safe.x, p.safe.z, p.safe.yaw]))
+    const url = new URL(location.href)
+    url.searchParams.delete('graphics')
+    location.replace(url)
   })
   click('pausebtn', act.pause)
   click('mapbtn', act.map)
@@ -574,10 +578,13 @@ async function start() {
     const sx = cos(v.yaw), sz = sin(v.yaw), fx = sin(v.yaw), fz = -cos(v.yaw), now = [-1, 1].map((s) => [v.x + sx * s * 0.17 + fx * 0.3, v.z + sz * s * 0.17 + fz * 0.3])
     const deck = world.deck(v.x, v.z, v.y)
     if (!v.air && !v.rail && was && v.speed > 0.15 && !deck && hypot(now[0][0] - was[0][0], now[0][1] - was[0][1]) < 4) {
-      const s = v.snow, soft = 1 - s.hard, skid = abs(sin(v.slip)), depth = 0.022 + 0.05 * soft + 0.2 * (s.deep || 0) * (1 - 0.6 * s.packed) + U.uFresh.value * 0.25 + abs(v.edge) * 0.03 * (0.4 + soft), width = v.crash ? 0.34 : 0.055 + 0.05 * soft + skid * 0.42 * clamp(v.speed / 6)
+      const s = v.snow, soft = 1 - s.hard, skid = abs(sin(v.slip)), depth = 0.022 + 0.05 * soft + U.uFresh.value * 0.25 + abs(v.edge) * 0.03 * (0.4 + soft), width = v.crash ? 0.34 : 0.055 + 0.05 * soft + skid * 0.42 * clamp(v.speed / 6)
+      // In powder the legs plough a trench, and the skis cut two ruts in its floor.
+      const sink = v.sink || 0, mid = (q) => [(q[0][0] + q[1][0]) / 2, (q[0][1] + q[1][1]) / 2], from = mid(was), to = mid(now)
+      if (sink > 0.08) deform.groove(...from, ...to, 0.24 + 0.12 * sink + skid * 0.3, sink * 0.94, 0.05 + sink * 0.24, v.edge > 0.15 ? -1 : v.edge < -0.15 ? 1 : 0)
       for (const k of [0, 1]) {
         const outer = (k ? 1 : -1) * v.edge < 0 ? 1 : 0.62
-        deform.groove(was[k][0], was[k][1], now[k][0], now[k][1], width, depth * outer * (1 - 0.55 * skid), depth * (0.35 + 0.8 * abs(v.edge) + skid), v.edge > 0.1 ? -1 : v.edge < -0.1 ? 1 : 0)
+        deform.groove(was[k][0], was[k][1], now[k][0], now[k][1], width, sink + depth * outer * (1 - 0.55 * skid), (sink > 0.08 ? 0 : 1) * depth * (0.35 + 0.8 * abs(v.edge) + skid), v.edge > 0.1 ? -1 : v.edge < -0.1 ? 1 : 0)
       }
     }
     was = v.air || v.rail ? null : now
@@ -601,7 +608,6 @@ async function start() {
       const amount = clamp(bite * 0.75 + skid * 0.9 + p.brake * smooth(2, 9, v) * 0.8) * (s.type === 'ice' ? 0.35 : 0.65 + 0.35 * soft)
       if (amount > 0.05) powder.spray(p, amount, abs(p.slip) > 0.12 ? -Math.sign(p.slip) : p.edge > 0 ? -1 : 1, soft, dt)
       if (s.type === 'powder' && v > 5) powder.wave(p, s.deep, dt)
-      view.y -= 0.16 * (s.deep || 0) * (1 - 0.7 * s.packed)
     } else if (p.crash && p.speed > 2) powder.spray(p, 0.7, Math.random() < 0.5 ? 1 : -1, 0.8, dt)
     mark(view)
     eye.turn = input.look
@@ -627,7 +633,7 @@ async function start() {
     } else if (ride.t > 17 && d < L * 0.7) skipRide()
     // Where you are on it.
     const yaw = PI - heading
-    Object.assign(p, { x: at.x, z: at.z, yaw, speed: 0, edge: 0, vx: 0, vy: 0, vz: 0, air: false, crash: 0, slip: 0, rail: null, normal: [0, 1, 0] })
+    Object.assign(p, { x: at.x, z: at.z, yaw, speed: 0, edge: 0, vx: 0, vy: 0, vz: 0, air: false, crash: 0, slip: 0, sink: 0, rail: null, normal: [0, 1, 0] })
     p.y = line.drag ? world.height(at.x, at.z) : at.y - 3.72
     if (line.drag) {
       p.normal = world.normal(at.x, at.z)
@@ -729,6 +735,14 @@ async function start() {
   tick(0.016)
   await wait(1, 'Ready')
   document.body.classList.add('ready')
+  try {
+    const back = JSON.parse(sessionStorage.getItem(KEY))
+    sessionStorage.removeItem(KEY)
+    if (back) {
+      place(...back)
+      toast('Graphics: ' + tier, 'Back where you were')
+    }
+  } catch {}
   // Handles for the tests and for tinkering in the console.
   window.lauftal = { world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
   if (!asked.has('still')) requestAnimationFrame((t) => {
