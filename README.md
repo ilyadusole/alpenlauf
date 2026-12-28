@@ -58,6 +58,10 @@ The runs, lifts and peaks are listed in `tools/resort-plan.mjs`. `npm run world`
 
 `npm test` needs Node 22 or newer. It skis every run from top to village, and checks the snow types, tricks, rails, half-pipe, trees and lifts.
 
+### Publishing
+
+Each push to `main` runs the tests and publishes `dist` to GitHub Pages (`.github/workflows/pages.yml`). This needs **Settings > Pages > Source** set to **GitHub Actions** once. The short commit hash is shown as the build number at the bottom of the pause menu.
+
 ## The first prototype
 
 The earlier 1.2 km Reiteralm piste, with its slalom mode, is kept in `classic`. Serve the repository root and open `/classic/`. Its tests are in `classic/test.mjs`, and its map data has [its own credits](classic/map/credits.html).

@@ -1,0 +1,56 @@
+name: Deploy to GitHub Pages
+
+# Every push to main is tested, stamped with its commit hash and published.
+# The hash is shown as the build number at the bottom of the pause menu.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test
+        run: npm test
+
+      # The code goes in a folder named after the build, so a browser never
+      # runs cached code from an older build under the new build number.
+      - name: Assemble site
+        run: |
+          build=$(git rev-parse --short=7 HEAD)
+          cp -r dist site
+          mv site/src "site/src-$build"
+          sed -i "s|name=\"build\" content=\"dev\"|name=\"build\" content=\"$build\"|; s|src=\"src/main.js\"|src=\"src-$build/main.js\"|; s|href=\"style.css\"|href=\"style.css?$build\"|" site/index.html
+          grep -q "name=\"build\" content=\"$build\"" site/index.html
+          grep -q "src=\"src-$build/main.js\"" site/index.html
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
