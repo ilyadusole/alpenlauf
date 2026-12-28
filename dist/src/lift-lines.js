@@ -95,8 +95,13 @@ export function liftLines(lifts, heightAt, clear = () => 9) {
 /** A point on the rope, `s` m from the bottom station, on the way up (side 1) or down (-1). */
 export function cablePoint(out, line, s, side) {
   const { towers, dx, dz } = line;
-  let i = 1;
-  while (i < towers.length - 1 && towers[i].s < s) i++;
+  // The first tower at or above s.
+  let i = 1, j = towers.length - 1;
+  while (i < j) {
+    const m = (i + j) >> 1;
+    if (towers[m].s < s) i = m + 1;
+    else j = m;
+  }
   const a = towers[i - 1];
   const b = towers[i];
   const span = b.s - a.s;

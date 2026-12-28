@@ -273,6 +273,13 @@ export class Stage {
     this.scene.add(this.sky)
     this.distant = new T.Scene() // casts shadows in the wide map and nothing else
     this.distant.matrixWorldAutoUpdate = false
+    // What is to be drawn now, by layer. Most chunks of the scene are hidden, and going through all
+    // of them for every pass takes longer than drawing the rest.
+    this.lists = [[], [], []]
+    this.view = new T.Scene()
+    this.view.matrixWorldAutoUpdate = false
+    this.moving = [] // things with a position that changes
+    this.known = 0
     this.casters = [] // { mesh, near: material, far: material }
     this.farAt = new T.Vector3(1e9, 0, 0)
     this.#post()
@@ -309,6 +316,27 @@ export class Stage {
     this.camera.layers.set(0)
     this.staleSun = true
     this.warming = false
+  }
+
+  // Go through the scene once, for all the passes of this frame.
+  #sift() {
+    const { scene, lists, warming } = this, all = scene.children
+    if (all.length !== this.known) scene.updateMatrixWorld(true)
+    else for (const o of this.moving) o.updateMatrixWorld()
+    this.known = all.length
+    for (const l of lists) l.length = 0
+    for (const o of all) {
+      if (!o.visible) continue
+      const { mask } = o.layers
+      if (mask & 1 || warming) lists[0].push(o)
+      if (mask & 2) lists[1].push(o)
+      if (mask & 4) lists[2].push(o)
+    }
+  }
+  // Draw only these.
+  render(list, camera) {
+    this.view.children = list
+    this.renderer.render(this.view, camera)
   }
 
   // Register something that casts shadows, with the materials to use in each map.
@@ -390,29 +418,24 @@ export class Stage {
       this.staleSun = false
       maps.push([this.far, 'far'])
     }
-    const hidden = [], shown = new Set()
-    this.scene.traverse((o) => {
-      if ((o.isMesh || o.isPoints || o.isLine) && o.visible) {
-        hidden.push([o, o.material])
-        shown.add(o)
-        o.visible = false
-      }
-    })
-    const casters = this.casters.filter((c) => c.shadowOnly || shown.has(c.mesh))
     for (const [map, key] of maps) {
-      for (const c of casters) {
-        c.mesh.visible = !!c[key]
-        if (c[key]) c.mesh.material = c[key]
+      const list = [], back = [], wide = map.camera.right * 1.5
+      for (const c of this.casters) {
+        const { mesh } = c
+        if (!mesh.visible || !c[key]) continue
+        list.push(mesh)
+        back.push(mesh.material)
+        mesh.material = c[key]
       }
+      if (key === 'far')
+        for (const m of this.distant.children) {
+          const { center, radius } = m.geometry.boundingSphere
+          if (this.warming || Math.hypot(center.x - focus.x, center.z - focus.z) < radius + wide) list.push(m)
+        }
       r.setRenderTarget(map.target)
       r.clear()
-      r.render(this.scene, map.camera)
-      if (key === 'far') r.render(this.distant, map.camera)
-    }
-    for (const c of casters) c.mesh.visible = false
-    for (const [o, m] of hidden) {
-      o.visible = true
-      o.material = m
+      this.render(list, map.camera)
+      back.forEach((m, k) => (list[k].material = m))
     }
   }
 
@@ -420,13 +443,13 @@ export class Stage {
     const r = this.renderer, cam = this.camera
     r.info.reset()
     cam.updateMatrixWorld()
-    this.scene.updateMatrixWorld()
+    this.#sift()
     U.uPixel.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / this.pixels
     this.#shadows(focus)
     this.panorama?.() // needs the shadows
     r.setRenderTarget(this.main)
     r.clear()
-    r.render(this.scene, cam)
+    this.render(this.lists[0], cam)
     const sun = U.uSunDir.value.clone().multiplyScalar(1000).add(cam.position).project(cam), facing = cam.getWorldDirection(new T.Vector3()).dot(U.uSunDir.value)
     const s = this.scenePass
     s.uSun.value.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5, Math.max(0, Math.min(1, facing * 2 - 0.5)) * (1 - U.uCloud.value))

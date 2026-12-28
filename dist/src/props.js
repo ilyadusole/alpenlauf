@@ -558,6 +558,7 @@ export class Props {
       mesh.position.set(b.x, b.y + 1.35, b.z)
       mesh.scale.setScalar(1.35)
       stage.scene.add(stage.cast(mesh, depth, null))
+      stage.moving.push(mesh)
       return { ...b, mesh, got: false }
     })
   }

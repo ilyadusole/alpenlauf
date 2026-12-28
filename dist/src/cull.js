@@ -74,7 +74,7 @@ export class Fixtures {
   update(eye, pixel) {
     const { list, from } = this, jump = hypot(eye.x - from.x, eye.y - from.y, eye.z - from.z) > 60
     Object.assign(from, { x: eye.x, y: eye.y, z: eye.z })
-    for (let k = jump ? list.length : ceil(list.length / 10); k > 0; k--) {
+    for (let k = jump ? list.length : ceil(list.length / 16); k > 0; k--) {
       const f = list[(this.turn = (this.turn + 1) % list.length)], away = max(0, hypot(f.x - eye.x, f.y - eye.y, f.z - eye.z) - f.r)
       f.mesh.visible = away < f.reach && !this.ridges.hide(eye, f.tops)
       if (!f.mesh.visible) continue

@@ -3,6 +3,7 @@
 // Where everything runs is in lift-lines.js, shared with the physics.
 import * as T from 'three'
 import { cablePoint, carrierAt, loopPoint } from './lift-lines.js'
+import { min, max, abs, hypot, clamp } from './math.js'
 import { SolidCells, Solids, solidMaterial, depthMaterial } from './solids.js'
 import { seatedSkier } from './people.js'
 
@@ -388,16 +389,21 @@ export class Lifts {
   // `keep`: { line, i } a carrier whose seats belong to the player.
   update(dt, camera, keep) {
     this.time += dt
-    const { at, seat } = this
+    const { at, seat } = this, look = camera.getWorldDirection((this.look ||= new T.Vector3()))
     this.frustum.setFromProjectionMatrix(this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     for (const { line, n, parts, chairs } of this.groups) {
       let near = 0, far = 0, sat = 0
-      for (let i = 0; i < n; i++) {
-        const d = carrierAt(line, this.time, i / n), heading = loopPoint(at.position, line, d)
+      // Seen from above a line is straight, so this tells quickly what is too far away or behind you.
+      const L = line.length, reach = line.drag ? 260 : this.reach, ex = line.towers[0].x - camera.position.x, ez = line.towers[0].z - camera.position.z, s0 = -clamp(-(ex * line.dx + ez * line.dz), 0, L)
+      const none = hypot(ex - s0 * line.dx, ez - s0 * line.dz) > reach + 10
+      for (let i = 0; i < n && !none; i++) {
+        const d = carrierAt(line, this.time, i / n), s = min(d, max(0, line.loop - d), L), x = ex + s * line.dx, z = ez + s * line.dz
+        if (x * x + z * z > (reach + 20) ** 2 || x * look.x + z * look.z < -25 - 500 * abs(look.y)) continue
+        const heading = loopPoint(at.position, line, d)
         this.ball.center.copy(at.position)
         if (!this.frustum.intersectsSphere(this.ball)) continue
         const away = at.position.distanceTo(camera.position)
-        if (away > (line.drag ? 260 : this.reach)) continue
+        if (away > reach) continue
         at.rotation.set(0, heading, 0.018 * Math.sin(this.time * 0.9 + i * 2.1))
         at.updateMatrix()
         if (away < NEAR || !parts.far) {

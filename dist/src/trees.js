@@ -180,7 +180,7 @@ vec3 standing(vec3 p, out mat2 turn) {
 `
 const TREE_VERTEX = COMMON + PLACE + /* glsl */ `
 attribute vec3 aOver; attribute float aTone;
-uniform vec2 uFade;
+uniform vec2 uFade; uniform float uSoft;
 varying vec2 vUv; varying vec3 vPos, vN, vOver, vThrough, vAir; varying float vTone, vSnow, vUp; flat varying vec2 vShow; flat varying float vKind;
 void main() {
   mat2 turn; vec3 p = standing(position, turn);
@@ -188,7 +188,7 @@ void main() {
   vUv = uv; vTone = aTone * (0.8 + 0.4 * iLook.y); vSnow = iLook.z; vUp = position.y; vKind = iLook.w;
   float d = distance(iAt.xz, uTreeEye.xz);
   // x: how much shows here (dithered), y: which way round the dither runs.
-  vShow = vec2(uFade.x > 0.0 ? smoothstep(uFade.x, uFade.x + 14.0, d) : 1.0, (1.0 - smoothstep(uFade.y - 14.0, uFade.y, d)));
+  vShow = vec2(uFade.x > 0.0 ? smoothstep(uFade.x, uFade.x + uSoft, d) : 1.0, (1.0 - smoothstep(uFade.y - uSoft, uFade.y, d)));
   #ifdef LITE
     hazeAt(p, vThrough, vAir);
   #endif
@@ -385,7 +385,9 @@ varying vec2 vUv; varying vec3 vRight, vUp3, vFront, vLamps, vThrough, vAir, vMe
 void main() {
   float h = dither();
   if (h > vShow.x || 1.0 - h > vShow.y) discard;
-  float row = h < vTilt ? 0.5 : 0.0;
+  // From the side or from above? A mixture is only a cloud of dots, so each tree is all one or all
+  // the other, and they don't all change at once.
+  float row = vTilt > 0.35 + 0.3 * fract(vTone * 37.0) ? 0.5 : 0.0;
   vec2 uv = vec2((vKind + clamp(vUv.x, 0.02, 0.98)) / uCells, clamp(vUv.y, 0.02, 0.98) * 0.5 + row);
   vec4 c = texture2D(uColour, uv);
   if (c.a < 0.36) discard;
@@ -429,11 +431,15 @@ export class Forest {
     bough.minFilter = T.LinearMipmapLinearFilter
     bough.anisotropy = 4
     this.eye = { value: new T.Vector3() }
-    const base = { ...U, uBough: { value: bough }, uTreeEye: this.eye }
+    // One kind of tree dissolves into the next over so many metres. With few pixels the dots of that
+    // show, so there it has to be quick.
+    const soft = (this.soft = stage.quality.lite ? 3 : 14)
+    this.spread = stage.quality.lite ? 0.05 : 0.2
+    const base = { ...U, uSoft: { value: soft }, uBough: { value: bough }, uTreeEye: this.eye }
     const full = KINDS.map((_, k) => buildTree(k, false)), simple = KINDS.map((_, k) => buildTree(k, true))
     const [near, middle, far] = this.reach
     this.models = [full, simple].flatMap((set, few) => {
-      const uniforms = { ...base, uFade: { value: few ? new T.Vector2(near - 14, middle) : new T.Vector2(0, near) } }
+      const uniforms = { ...base, uFade: { value: few ? new T.Vector2(near - soft, middle) : new T.Vector2(0, near) } }
       const material = new T.ShaderMaterial({ uniforms, vertexShader: TREE_VERTEX, fragmentShader: TREE_FRAGMENT, side: T.DoubleSide })
       const depth = few ? null : new T.ShaderMaterial({ uniforms, vertexShader: DEPTH_VERTEX, fragmentShader: COMMON + 'uniform sampler2D uBough; varying vec2 vUv; flat varying float vKind; void main() { bool l = vKind > 2.5 && vKind < 3.5; if (vUv.x < 2.0 && texture2D(uBough, vec2((vUv.x + (l ? 1.0 : 0.0)) * 0.5, vUv.y)).a < 0.4) discard; gl_FragColor = vec4(1.0); }', side: T.DoubleSide })
       return set.map((geometry, kind) => {
@@ -457,6 +463,8 @@ export class Forest {
 
     this.#tiles(stage, base, full, simple, bough)
     this.last = { x: 1e9, z: 0 }
+    this.sorted = new T.Vector3(1e9, 0, 0)
+    this.around = []
   }
   // Everything beyond the models: single trees, then groups of 4, then of 16, in tiles, so that only
   // those in view are drawn.
@@ -519,9 +527,10 @@ export class Forest {
       }
     }
     const inside = { SHADE_WOOD: 'shade.b', SHADE_SUN: 'shade.r', IN_MAP: '1.0' }
-    layer('one', full, middle - 14, singles, singles * 0.2, 256, all, { ...inside, FADE_IN: '14.0', CAST: 1 })
-    layer('few', simple, singles, groves, groves * 0.2, 512, this.#groves(all, 2), { ...inside, FADE_IN: (singles * 0.2).toFixed(1), GROVE: 1 })
-    layer('many', simple, groves, 1e6, 1, 512, this.#groves(all, 4), { ...inside, FADE_IN: (groves * 0.2).toFixed(1), GROVE: 1 })
+    const { soft, spread } = this
+    layer('one', full, middle - soft, singles, singles * spread, 256, all, { ...inside, FADE_IN: soft.toFixed(1), CAST: 1 })
+    layer('few', simple, singles, groves, groves * spread, 512, this.#groves(all, 2), { ...inside, FADE_IN: (singles * spread).toFixed(1), GROVE: 1 })
+    layer('many', simple, groves, 1e6, 1, 512, this.#groves(all, 4), { ...inside, FADE_IN: (groves * spread).toFixed(1), GROVE: 1 })
     // Forests on the ranges beyond the map.
     layer('many', simple, 1, 1e6, 1, 2048, world.beyond || [], { SHADE_WOOD: '1.0', SHADE_SUN: FAR_SUN('iAt.xz'), IN_MAP: '0.0', FADE_IN: '1.0', GROVE: 1, OUTSIDE: 1 })
     this.turn = 0
@@ -563,20 +572,30 @@ export class Forest {
   update(camera) {
     const eye = camera.position, { lite } = this.quality
     this.eye.value.copy(eye)
-    // After a jump look at every tile, otherwise at a few each frame.
-    const jump = this.from.distanceTo(eye) > 60, count = jump ? this.tiles.length : 12
-    for (let k = 0; k < count; k++) {
-      const t = this.tiles[(this.turn = (this.turn + 1) % this.tiles.length)]
-      t.hidden = !t.beyond && this.ridges.hide(eye, t.spots)
+    const jump = this.from.distanceTo(eye) > 60
+    // Which tiles are at the right distance? That changes slowly.
+    if (jump || this.sorted.distanceTo(eye) > 5) {
+      this.sorted.copy(eye)
+      this.around.length = 0
+      for (const t of this.tiles) {
+        const d = hypot(t.x - eye.x, t.z - eye.z)
+        if (d - t.r < t.to && d + t.r > t.from) {
+          // Nearest first, so that what they hide costs nothing.
+          t.mesh.renderOrder = byDistance(d)
+          t.mesh.visible = !t.hidden
+          if (lite && t.both) d - t.r < EDGE ? t.mesh.layers.enable(LIVE) : t.mesh.layers.disable(LIVE)
+          if (!t.beyond) this.around.push(t)
+        } else t.mesh.visible = false
+      }
+    }
+    // Is it behind a ridge? A few each frame, or all of them after a jump.
+    const { around } = this
+    for (let k = jump ? around.length : min(8, around.length); k > 0; k--) {
+      const t = around[(this.turn = (this.turn + 1) % around.length)]
+      t.hidden = this.ridges.hide(eye, t.spots)
+      t.mesh.visible = !t.hidden
     }
     this.from.copy(eye)
-    for (const t of this.tiles) {
-      const d = hypot(t.x - eye.x, t.z - eye.z)
-      t.mesh.visible = !t.hidden && d - t.r < t.to && d + t.r > t.from
-      if (lite && t.both) d - t.r < EDGE ? t.mesh.layers.enable(LIVE) : t.mesh.layers.disable(LIVE)
-      // Nearest first, so that what they hide costs nothing.
-      t.mesh.renderOrder = byDistance(d)
-    }
     if (hypot(eye.x - this.last.x, eye.z - this.last.z) > 6) this.#gather(eye)
     this.#sort(camera)
   }
@@ -586,7 +605,7 @@ export class Forest {
     else this.eye.value.copy(this.stay)
     const { uFade, uBand } = this.few, end = this.reach[3]
     uFade.value.y = from ? end : EDGE
-    uBand.value = from ? end * 0.2 : 1
+    uBand.value = from ? end * this.spread : 1
   }
   // Which of the trees close by are in view? Looked at again when you have turned a little.
   #sort(camera) {
@@ -619,11 +638,11 @@ export class Forest {
     this.fresh = true
     this.last = { x: eye.x, z: eye.z }
     for (const m of this.models) m.list.length = 0
-    for (const t of this.world.near(eye.x, eye.z, middle + 8)) {
-      if (t.rock) continue
-      const d = hypot(t.x - eye.x, t.z - eye.z)
+    // Nearest first: what they hide costs nothing.
+    const all = [...this.world.near(eye.x, eye.z, middle + 8)].filter((t) => !t.rock).map((t) => [hypot(t.x - eye.x, t.z - eye.z), t]).sort((a, b) => a[0] - b[0])
+    for (const [d, t] of all) {
       for (const few of [0, 1]) {
-        if (few ? d < near - 21 || d > middle + 7 : d > near + 7) continue
+        if (few ? d < near - this.soft - 7 || d > middle + 7 : d > near + 7) continue
         const m = this.models[few * KINDS.length + t.kind]
         if (m.list.length < m.room) m.list.push(t)
       }

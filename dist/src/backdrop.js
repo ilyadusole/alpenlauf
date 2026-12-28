@@ -5,10 +5,11 @@
 // them is, so they can be shifted to fit as you move on.
 import * as T from 'three'
 import { U, COMMON, SKY } from './light.js'
-import { max, floor, abs } from './math.js'
+import { min, max, floor, abs } from './math.js'
 
 export const EDGE = 1000 // m, where the panorama takes over
 export const LIVE = 0, FAR_OFF = 1, BEYOND = 2 // layers: drawn every frame, and what goes into which panorama
+const FADE = 0.5 // s, for a new picture to take over
 const SIZE = 768, PARTS = 2, WIDE = 1.06 // a little more than a quarter turn, to have some to spare
 // Which way each picture faces, and which way is up in it.
 const SIDES = [[[1, 0, 0], [0, 1, 0]], [[-1, 0, 0], [0, 1, 0]], [[0, 0, 1], [0, 1, 0]], [[0, 0, -1], [0, 1, 0]], [[0, 1, 0], [0, 0, 1]]]
@@ -18,38 +19,48 @@ const light = () => [...U.uSunColor.value, ...U.uSkyTop.value, ...U.uSkyLow.valu
 const drift = (a, b) => a.reduce((m, v, i) => max(m, abs(v - b[i])), 0)
 
 class Dome {
-  // `layer`: what it shows. `sky`: draw the sky afresh wherever nothing else is.
-  constructor(stage, layer, near, prepare, sky) {
-    Object.assign(this, { stage, prepare })
-    // Six places: one for each side, and one for the side that is being renewed.
-    this.target = new T.WebGLRenderTarget(SIZE * 3, SIZE * 2, { type: T.HalfFloatType, generateMipmaps: false })
+  // `layer`: what it shows. `sky`: draw the sky afresh wherever nothing else is. `rows` of three
+  // places: one for each side, one for the side that is being renewed, and the rest for pictures
+  // that are fading out.
+  constructor(stage, layer, near, prepare, rows, sky) {
+    Object.assign(this, { stage, layer, prepare, rows })
+    this.target = new T.WebGLRenderTarget(SIZE * 3, SIZE * rows, { type: T.HalfFloatType, generateMipmaps: false })
     this.target.scissorTest = true
     this.camera = new T.PerspectiveCamera((Math.atan(WIDE) * 360) / Math.PI, 1, near, 42000)
     this.camera.layers.set(layer)
     this.frustum = new T.Frustum()
     this.m = new T.Matrix4()
-    this.spare = 5
-    this.sides = SIDES.map(([to, up], slot) => ({ to: new T.Vector3(...to), up: new T.Vector3(...up), slot, from: new T.Vector3(1e9, 0, 0), at: -1e9, light: null }))
+    this.free = Array.from({ length: rows * 3 - 5 }, (_, i) => i + 5)
+    this.sides = SIDES.map(([to, up], slot) => ({ to: new T.Vector3(...to), up: new T.Vector3(...up), slot, from: new T.Vector3(1e9, 0, 0), at: -1e9, light: null, old: -1, was: new T.Vector3() }))
+    this.uFade = { value: this.sides.map(() => 1) }
+    this.uOld = { value: this.sides.map(() => new T.Vector2()) }
     this.uSlot = { value: this.sides.map((s) => this.#place(s.slot)) }
     this.mesh = new T.Mesh(stage.sky.geometry, new T.ShaderMaterial({
       side: T.BackSide, depthWrite: false,
-      uniforms: { ...U, uStars: stage.stars, uPano: { value: this.target.texture }, uFrom: { value: this.sides.map((s) => s.from) }, uSlot: this.uSlot },
+      uniforms: { ...U, uStars: stage.stars, uPano: { value: this.target.texture }, uFrom: { value: this.sides.map((s) => s.from) }, uSlot: this.uSlot, uWas: { value: this.sides.map((s) => s.was) }, uOld: this.uOld, uFade: this.uFade },
       vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0); gl_Position.z = gl_Position.w; }',
       fragmentShader: (sky ? SKY : COMMON) + /* glsl */ `
-        ${sky ? '' : 'varying vec3 vDir;'} uniform sampler2D uPano; uniform vec3 uFrom[5]; uniform vec2 uSlot[5];
+        ${sky ? '' : 'varying vec3 vDir;'} uniform sampler2D uPano; uniform vec3 uFrom[5], uWas[5]; uniform vec2 uSlot[5], uOld[5]; uniform float uFade[5];
+        const float RIM = ${(0.5 / SIZE).toFixed(6)};
+        // Where was this seen from there? That depends on how far off it is, so look three times.
+        vec4 seen(vec3 d, vec3 f, vec3 r, vec3 u, vec3 from, vec2 slot) {
+          vec3 moved = cameraPosition - from, p = d; vec4 c;
+          for (int i = 0; i < 3; i++) {
+            vec2 uv = 0.5 + vec2(dot(p, r), dot(p, u)) * ${(0.5 / WIDE).toFixed(6)} / max(dot(p, f), 0.001);
+            c = textureLod(uPano, slot + clamp(uv, RIM, 1.0 - RIM) * vec2(1.0 / 3.0, ${(1 / rows).toFixed(6)}), 0.0);
+            p = moved + d * max(c.a, 0.3) * 1000.0;
+          }
+          return c;
+        }
         void main() {
           vec3 d = normalize(vDir), a = abs(d), f, r, u = vec3(0.0, 1.0, 0.0); int k;
           if (d.y > max(a.x, a.z)) { k = 4; f = u; u = vec3(0.0, 0.0, 1.0); }
           else if (a.x > a.z) { k = d.x > 0.0 ? 0 : 1; f = vec3(sign(d.x), 0.0, 0.0); }
           else { k = d.z > 0.0 ? 2 : 3; f = vec3(0.0, 0.0, sign(d.z)); }
           r = cross(f, u);
-          vec3 moved = cameraPosition - uFrom[k], p = d; vec4 c; const float RIM = ${(0.5 / SIZE).toFixed(6)};
-          // Where was this seen from there? That depends on how far off it is, so look three times.
-          for (int i = 0; i < 3; i++) {
-            vec2 uv = 0.5 + vec2(dot(p, r), dot(p, u)) * ${(0.5 / WIDE).toFixed(6)} / max(dot(p, f), 0.001);
-            c = textureLod(uPano, uSlot[k] + clamp(uv, RIM, 1.0 - RIM) * vec2(1.0 / 3.0, 0.5), 0.0);
-            p = moved + d * max(c.a, 0.3) * 1000.0;
-          }
+          vec4 c = seen(d, f, r, u, uFrom[k], uSlot[k]);
+          // A new picture fades in over the old one.
+          if (uFade[k] < 1.0) c = mix(seen(d, f, r, u, uWas[k], uOld[k]), c, uFade[k]);
           ${sky ? 'if (c.a > 50.0) c.rgb = sky(d);' : ''}
           gl_FragColor = c;
         }`,
@@ -59,7 +70,7 @@ class Dome {
     stage.scene.add(this.mesh)
   }
   #place(slot) {
-    return new T.Vector2((slot % 3) / 3, floor(slot / 3) / 2)
+    return new T.Vector2((slot % 3) / 3, floor(slot / 3) / this.rows)
   }
   // One quarter of a side, seen from `from`.
   part(side, slot, from, part) {
@@ -77,26 +88,44 @@ class Dome {
     this.prepare(from, frustum)
     r.setRenderTarget(target)
     r.clear()
-    r.render(stage.scene, camera)
+    stage.render(stage.lists[this.layer], camera)
     this.prepare(null)
     U.uPixel.value = pixel
   }
   // All of it at once, after a jump.
   fill(eye, clock, now) {
-    for (const s of this.sides) {
+    for (const [k, s] of this.sides.entries()) {
+      this.#faded(s, k)
       s.from.copy(eye)
       s.at = clock
       s.light = now
       for (let k = 0; k < PARTS * PARTS; k++) this.part(s, s.slot, s.from, k)
     }
   }
-  // Show the new picture of this side.
-  swap(side, from, clock, now) {
-    ;[side.slot, this.spare] = [this.spare, side.slot]
-    this.uSlot.value[this.sides.indexOf(side)].copy(this.#place(side.slot))
+  // Show the new picture of this side, slowly.
+  swap(side, slot, from, clock, now) {
+    const k = this.sides.indexOf(side)
+    this.#faded(side, k)
+    if (this.rows > 2) {
+      side.old = side.slot
+      side.was.copy(side.from)
+      this.uOld.value[k].copy(this.#place(side.old))
+      this.uFade.value[k] = 0
+    } else this.free.push(side.slot)
+    side.slot = slot
+    this.uSlot.value[k].copy(this.#place(slot))
     side.from.copy(from)
     side.at = clock
     side.light = now
+  }
+  // The old picture is gone.
+  #faded(side, k) {
+    if (side.old >= 0) this.free.push(side.old)
+    side.old = -1
+    this.uFade.value[k] = 1
+  }
+  fade(dt) {
+    for (const [k, s] of this.sides.entries()) if (s.old >= 0 && (this.uFade.value[k] = min(1, this.uFade.value[k] + dt / FADE)) === 1) this.#faded(s, k)
   }
   // Has it all changed too much to renew it bit by bit?
   jumped(eye, far, now) {
@@ -108,44 +137,46 @@ export class Backdrop {
   constructor(stage, terrain, forest) {
     Object.assign(this, { stage, job: null, wait: 0, clock: 0 })
     const trees = (from) => forest.panorama(from)
-    this.beyond = new Dome(stage, BEYOND, 100, trees, true)
+    this.beyond = new Dome(stage, BEYOND, 100, trees, 2, true)
     this.beyond.mesh.layers.set(FAR_OFF) // the background of the other
     this.near = new Dome(stage, FAR_OFF, 450, (from, frustum) => {
       trees(from)
       if (from) terrain.distant(from.x, from.z, frustum)
-    })
+    }, 3)
     stage.sky.layers.set(BEYOND)
   }
   // All of it at once, after a jump. What lies beyond the map only if it must be.
   fill(eye, now = light()) {
+    if (this.job) this.job.dome.free.push(this.job.slot)
     this.job = null
-    if (this.beyond.jumped(eye, 900, now)) this.beyond.fill(eye, this.clock, now)
+    if (this.beyond.jumped(eye, 160, now)) this.beyond.fill(eye, this.clock, now)
     this.near.fill(eye, this.clock, now)
   }
   update(dt, view) {
     const eye = view.position, now = light(), { near, beyond } = this
     this.clock += dt
+    near.fade(dt)
     if (near.jumped(eye, 220, now) || beyond.jumped(eye, 900, now)) return this.fill(eye, now)
     if (!this.job) {
       // The side that is most out of date, above all those in view.
       const look = view.getWorldDirection(this.look ||= new T.Vector3())
       let best = null, dome = null, most = 1
-      for (const [d, far] of [[beyond, 7], [near, 1]])
+      for (const [d, far, aside] of [[beyond, 5, 220], [near, 1, 90]])
         for (const s of d.sides) {
-          const seen = s.to.dot(look) > -0.2, need = max(s.from.distanceTo(eye) / (far * (seen ? 22 : 90)), d === near ? (this.clock - s.at) / (seen ? 2.5 : 12) : 0, drift(s.light, now) / (seen ? 0.012 : 0.06))
+          const seen = s.to.dot(look) > -0.2, need = max(s.from.distanceTo(eye) / (seen ? far * 22 : aside), d === near ? (this.clock - s.at) / (seen ? 2.5 : 12) : 0, drift(s.light, now) / (seen ? 0.012 : 0.06))
           if (need > most) [best, dome, most] = [s, d, need]
         }
-      if (!best) return
-      this.job = { dome, side: best, from: eye.clone(), light: now, part: 0 }
+      if (!best || !dome.free.length) return
+      this.job = { slot: dome.free.pop(), dome, side: best, from: eye.clone(), light: now, part: 0 }
       this.wait = 0
     }
     // A piece every other frame, or every frame while the light changes.
     if (this.wait-- > 0) return
     const { job } = this
     this.wait = drift(job.side.light, now) > 0.012 ? 0 : 1
-    job.dome.part(job.side, job.dome.spare, job.from, job.part++)
+    job.dome.part(job.side, job.slot, job.from, job.part++)
     if (job.part < PARTS * PARTS) return
-    job.dome.swap(job.side, job.from, this.clock, job.light)
+    job.dome.swap(job.side, job.slot, job.from, this.clock, job.light)
     this.job = null
   }
 }
