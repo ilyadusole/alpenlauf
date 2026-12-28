@@ -43,8 +43,7 @@ const COLOURS = [0xd8342b, 0x2467c9, 0xf2b61f, 0x2a9d62, 0xe2571f]
 export function buildPark(run, world) {
   const shapes = [], rails = []
   const at = (f, off) => {
-    // (Dorfwiese crosses higher up. The park begins below that.)
-    const s = (0.385 + (f - 0.3) * 0.86) * run.length, p = world.onRun(run, s), q = world.onRun(run, s + 8), l = hypot(q.x - p.x, q.z - p.z) || 1, dx = (q.x - p.x) / l, dz = (q.z - p.z) / l
+    const s = (0.1 + (f - 0.3) * 1.38) * run.length, p = world.onRun(run, s), q = world.onRun(run, s + 8), l = hypot(q.x - p.x, q.z - p.z) || 1, dx = (q.x - p.x) / l, dz = (q.z - p.z) / l
     return [p.x + dz * off, p.z - dx * off, dx, dz]
   }
   const rail = (f, off, kind, len, h, n) => {
@@ -80,8 +79,8 @@ export function buildPark(run, world) {
 export function sideJumps(run, world) {
   return [0, 1, 2].map((k) => {
     const s = run.length * (0.2 + k * 0.23 + 0.1 * hash(run.n, k)), p = world.onRun(run, s), q = world.onRun(run, s + 6), l = hypot(q.x - p.x, q.z - p.z), dx = (q.x - p.x) / l, dz = (q.z - p.z) / l
-    const off = (hash(run.n, k, 1) > 0.5 ? 1 : -1) * min(12, p.w - 4.5)
-    return kicker(p.x + dz * off, p.z - dx * off, dx, dz, 0.45 + hash(run.n, k, 2) * 0.5)
+    const off = (hash(run.n, k, 1) > 0.5 ? 1 : -1) * (p.w - 1.6)
+    return kicker(p.x + dz * off, p.z - dx * off, dx, dz, 0.35 + hash(run.n, k, 2) * 0.45)
   })
 }
 

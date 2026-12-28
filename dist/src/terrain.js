@@ -582,7 +582,7 @@ export class Terrain {
         const u = (x - FAR0) / FAR_CELL, v = (z - FAR0) / FAR_CELL, i = floor(u), j = floor(v), a = u - i, b = v - j
         const y = (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b
         const gx = (at(i + 1, j) - at(i, j)) / FAR_CELL, gz = (at(i, j + 1) - at(i, j)) / FAR_CELL, steep = hypot(gx, gz)
-        const wood = (1 - smooth(560, 860, y + (broad(x, z, 2900) - 0.43) * 700)) * smooth(30, 110, y) * smooth(0.33, 0.5, broad(z, x, 700) + (broad(x, z, 190) - 0.43) * 0.8 + steep * 0.12) * (1 - smooth(0.85, 1.2, steep))
+        const wood = (1 - smooth(780, 1080, y + (broad(x, z, 2900) - 0.43) * 700)) * smooth(30, 110, y) * smooth(0.33, 0.5, broad(z, x, 700) + (broad(x, z, 190) - 0.43) * 0.8 + steep * 0.12) * (1 - smooth(0.85, 1.2, steep))
         if (pick > wood) continue
         const k = min(1, 1.1 / (steep || 1))
         out.push({ x, y: y - 3, z, size: 32, tall: 0.85 + 0.3 * rnd(), tone: rnd(), snow: clamp(0.26 + y / 1500), kind: wood > 0.75 ? 2 : 1, lean: [gx * k, gz * k] })

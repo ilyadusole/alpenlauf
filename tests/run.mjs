@@ -62,6 +62,16 @@ for (const run of world.runs) {
   }
   assert.ok(climb < (run.n === world.bridges[0].over ? 99 : 6.5), `${run.name} runs downhill (climbs ${climb.toFixed(1)} m)`)
 }
+// Short, narrow and steep all the way: no flat stretch between the start and the last 300 m.
+for (const run of world.runs) {
+  assert.ok(run.length < 3400, run.name + ' is not too long')
+  if (run.snow !== 'park') assert.ok(run.pts.every((p) => p.w < 15), run.name + ' is narrow')
+  const y = (s) => { const p = world.onRun(run, s); return world.ground(p.x, p.z) }
+  for (let s = 60; s + 100 < run.length - 300; s += 20) {
+    const grade = (y(s) - y(s + 100)) / 100
+    assert.ok(grade > 0.15, `${run.name} is flat at ${s} m (${Math.round(grade * 100)}%)`)
+  }
+}
 const seen = new Set()
 for (let i = 0; i < 9000; i++) {
   const a = (i / 9000 - 0.5) * 2, r = 4300 * ((i * 0.618) % 1) ** 0.5
@@ -131,6 +141,8 @@ assert.ok(feel.ice.slip > feel.corduroy.slip * 1.5)
   const f = world.shapes.find((s) => s.kind === 'pipe'), p = spawn(world, f.x + f.dx * 30, f.z + f.dz * 30, atan2(f.dz, f.dx))
   p.vx = f.dz * 12 + f.dx * 5
   p.vz = -f.dx * 12 + f.dz * 5
+  const n = world.normal(p.x, p.z) // set off along the snow, not level
+  p.vy = -(p.vx * n[0] + p.vz * n[2]) / n[1]
   p.yaw = atan2(p.vx, -p.vz)
   let high = 0, landed = 0, fell = 0
   for (let t = 0; t < 4 && !landed; t += FIXED) {

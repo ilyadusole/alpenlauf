@@ -161,7 +161,7 @@ export class World {
     for (let j = floor((-70 - Z0) / CELL); j <= (290 - Z0) / CELL; j++)
       for (let k = floor((-330 - X0) / CELL); k <= (420 - X0) / CELL; k++) {
         const x = X0 + k * CELL, z = Z0 + j * CELL, q = j * GRID + k
-        const street = abs(z - (72 + 10 * sin(x / 60))) - 5 + max(0, abs(x) - 250), lane = abs(x) - 5 + max(0, z - 210), square = hypot(x / 1.7, z - 24) - 38, chair = hypot(x - 330, z + 60) - 24
+        const street = abs(z - (72 + 10 * sin(x / 60))) - 5 + max(0, abs(x) - 250), lane = abs(x) - 5 + max(0, z - 210), square = hypot(x / 1.7, z - 24) - 38, chair = hypot(x - 210, z + 60) - 24
         this.trailEdge[q] = min(this.trailEdge[q], street, lane, square, chair)
       }
     const reach = 64
@@ -256,7 +256,7 @@ export class World {
         // The lake is frozen, and the wind keeps some of it bare.
         const shore = hypot((x - this.lake.x) / this.lake.rx, (z - this.lake.z) / this.lake.rz)
         if (shore < 1) this.ice[k] = max(this.ice[k], (1 - smooth(0.88, 0.97, shore)) * smooth(-0.35, 0.1, noise(x / 60, z / 60, 209)))
-        if (run?.snow === 'mogul') this.mogul[k] = (1 - smooth(-7, -1, this.edge[k])) * smooth(0.12, 0.16, s) * (1 - smooth(0.62, 0.68, s)) * smooth(0.16, 0.3, slope)
+        if (run?.snow === 'mogul') this.mogul[k] = (1 - smooth(-3.5, -0.3, this.edge[k])) * smooth(0.12, 0.16, s) * (1 - smooth(0.62, 0.68, s)) * smooth(0.16, 0.3, slope)
         this.slush[k] = (1 - smooth(14, 52, y + 22 * noise(x / 160, z / 160, 208))) * smooth(-1900, -900, z)
       }
     // Drifts pile up round the village houses.
@@ -283,13 +283,16 @@ export class World {
       for (let i = 2; i < n - 2; i++) {
         const k = j * n + i, x = X0 + i * CELL, z = Z0 + j * CELL, q = j * 2 * N + i * 2, y = this.H[q]
         const slope = hypot(this.H[q + 2] - this.H[q - 2], this.H[q + N * 2] - this.H[q - N * 2]) / (4 * STEP)
-        const line = 760 + 130 * noise(x / 420, z / 420, 210)
-        let d = (1 - smooth(line - 210, line + 40, y)) * (1 - smooth(0.78, 1.05, slope))
+        // High round the runs, lower on the slopes behind them.
+        const line = 1010 + 90 * noise(x / 420, z / 420, 210) - 330 * smooth(1900, 2800, hypot(x, z + 900))
+        let d = (1 - smooth(line - 170, line + 40, y)) * (1 - smooth(0.78, 1.05, slope))
         // Glades and open meadows.
         d *= smooth(-0.3, 0.16, 0.16 + noise(x / 230, z / 230, 211) + 0.5 * noise(x / 80, z / 80, 212) + 0.1 * smooth(0, 0.6, slope))
         // Thick forest stands on both sides of the trails.
-        d = max(d, 0.95 * smooth(34, 12, this.trailEdge[k]) * (1 - smooth(620, 760, y)))
-        d *= smooth(4, 10, this.edge[k])
+        d = max(d, 0.95 * smooth(34, 12, this.trailEdge[k]) * (1 - smooth(880, 1010, y)))
+        // So it does beside the pistes, apart from a few gaps with a view.
+        d = max(d, 0.9 * smooth(46, 16, this.edge[k]) * smooth(-0.34, -0.1, noise(x / 150, z / 150, 213)) * (1 - smooth(line - 90, line + 40, y)) * (1 - smooth(1, 1.3, slope)))
+        d *= smooth(1, 6, this.edge[k])
         const home = 1 - smooth(215, 330, hypot(x / 1.5, z - 70))
         d = mix(d, 0.17 * smooth(20, 60, z) * smooth(2, 7, this.trailEdge[k]), home) * smooth(1.12, 1.3, hypot((x - this.lake.x) / this.lake.rx, (z - this.lake.z) / this.lake.rz))
         // The valley floor is farmland.
@@ -298,7 +301,8 @@ export class World {
           const s = (x - ax) * ux + (z - az) * uz
           if (s > -20 && s < len + 20) d *= smooth(drag ? 4 : 8, drag ? 9 : 14, abs((x - ax) * uz - (z - az) * ux))
         }
-        this.forest[k] = d
+        // Nobody skis the far slopes: fewer trees there keep the memory down on phones.
+        this.forest[k] = d * (1 - 0.6 * smooth(2100, 3000, hypot(x, z + 900)))
       }
     // Trees on a jittered grid, grouped into square blocks.
     const gap = 9.1, count = floor(SIZE / gap)
@@ -309,9 +313,9 @@ export class World {
       for (let i = 1; i < count - 1; i++) {
         const x = X0 + (i + 0.08 + 0.84 * hash(i, j, 1)) * gap, z = Z0 + (j + 0.08 + 0.84 * hash(i, j, 2)) * gap
         const d = this.sample(this.forest, x, z)
-        if (d < 0.05 || hash(i, j, 3) > d * 1.05 || this.sample(this.edge, x, z) < 4 || this.sample(this.trailEdge, x, z) < 1.2 || this.#onBridge(x, z, 12)) continue
+        if (d < 0.05 || hash(i, j, 3) > d * 1.05 || this.sample(this.edge, x, z) < 2.4 || this.sample(this.trailEdge, x, z) < 1.2 || this.#onBridge(x, z, 12)) continue
         if (z > 0 && this.buildings.some((b) => hypot(b.x - x, b.z - z) < max(b.l, b.w) + 3.5)) continue
-        const y = this.height(x, z), upper = smooth(420, 800, y), r = hash(i, j, 4), old = hash(i, j, 5)
+        const y = this.height(x, z), upper = smooth(640, 1010, y), r = hash(i, j, 4), old = hash(i, j, 5)
         // Kinds: 0 and 1 spruce, 2 slender spruce, 3 larch, 4 snow-covered dwarf at the tree line.
         const kind = upper * r > 0.52 ? 4 : r < 0.09 ? 3 : r < 0.42 ? 0 : r < 0.72 ? 1 : 2
         const h = kind === 4 ? 4 + 5 * old : mix(12 + 15 * old, 7 + 7 * old, upper) * mix(0.7, 1, d)
@@ -483,9 +487,9 @@ export class World {
     const rnd = random(411)
     this.bells = []
     for (let k = 0; k < 20000 && this.bells.length < 24; k++) {
-      const a = (rnd() - 0.5) * 1.9, r = 500 + 3700 * sqrt(rnd()), x = sin(a) * r, z = -cos(a) * r
+      const a = (rnd() - 0.5) * 1.9, r = 400 + 2500 * sqrt(rnd()), x = sin(a) * r, z = -cos(a) * r
       const y = this.height(x, z), n = this.normal(x, z, 5)[1], e = this.sample(this.edge, x, z)
-      if (e < 16 || n < 0.86 || n > 0.985 || this.bells.some((b) => hypot(b.x - x, b.z - z) < 480)) continue
+      if (e < 16 || n < 0.86 || n > 0.985 || this.bells.some((b) => hypot(b.x - x, b.z - z) < 300)) continue
       let hit = false
       for (const t of this.near(x, z, 4)) hit ||= hypot(t.x - x, t.z - z) < 3 + t.r
       if (!hit) this.bells.push({ id: this.bells.length, x, y, z })

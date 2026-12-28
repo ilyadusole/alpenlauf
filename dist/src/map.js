@@ -3,8 +3,8 @@ import { GRID, CELL, X0, Z0 } from './grid.js'
 import { clamp, mix, smooth, hypot, floor, min, max } from './math.js'
 
 export const COLOURS = { blue: '#1c6fc4', red: '#d3222a', black: '#1d2126', trail: '#2f7d4a' }
-const VIEW = { x0: -3750, z0: -5350, x1: 3750, z1: 620 }
-const SCALE = 0.24 // pixels per metre
+const VIEW = { x0: -2500, z0: -3500, x1: 2500, z1: 480 }
+const SCALE = 0.36 // pixels per metre
 export const MAP_W = Math.round((VIEW.x1 - VIEW.x0) * SCALE), MAP_H = Math.round((VIEW.z1 - VIEW.z0) * SCALE)
 export const toMap = (x, z) => [(x - VIEW.x0) * SCALE, (z - VIEW.z0) * SCALE]
 const FONT = 'Barlow, "Arial Narrow", Arial, sans-serif'
