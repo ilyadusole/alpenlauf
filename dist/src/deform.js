@@ -15,7 +15,9 @@ class Map2 {
     this.target = new T.WebGLRenderTarget(pixels, pixels, { type: T.HalfFloatType, depthBuffer: false, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, minFilter: T.LinearFilter, magFilter: T.LinearFilter })
     this.ends = new T.InstancedBufferAttribute(new Float32Array(LIMIT * 4), 4)
     this.shape = new T.InstancedBufferAttribute(new Float32Array(LIMIT * 4), 4)
+    this.light = new T.InstancedBufferAttribute(new Float32Array(LIMIT), 1)
     const g = new T.InstancedBufferGeometry()
+    g.setAttribute('aLight', this.light)
     g.setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3))
     g.setIndex([0, 1, 2, 0, 2, 3])
     g.setAttribute('aEnds', this.ends)
@@ -26,19 +28,19 @@ class Map2 {
       blendEquation: T.MaxEquation,
       uniforms: { uSize: { value: size } },
       vertexShader: /* glsl */ `
-        attribute vec4 aEnds, aShape; uniform float uSize; varying vec2 vP; varying vec4 vShape; varying float vLen;
+        attribute vec4 aEnds, aShape; attribute float aLight; uniform float uSize; varying vec2 vP; varying vec4 vShape; varying float vLen, vLight;
         void main() {
           vec2 a = aEnds.xy, d = aEnds.zw - a; float l = length(d); vec2 u = l > 1e-4 ? d / l : vec2(1.0, 0.0), n = vec2(-u.y, u.x);
           float r = aShape.x * 2.6 + 0.12;
-          vP = vec2(position.x < 0.0 ? -r : l + r, position.y * r); vShape = aShape; vLen = l;
+          vP = vec2(position.x < 0.0 ? -r : l + r, position.y * r); vShape = aShape; vLen = l; vLight = aLight;
           gl_Position = vec4((a + u * vP.x + n * vP.y) / uSize * 2.0 - 1.0, 0.0, 1.0);
         }`,
       fragmentShader: /* glsl */ `
-        precision highp float; varying vec2 vP; varying vec4 vShape; varying float vLen;
+        precision highp float; varying vec2 vP; varying vec4 vShape; varying float vLen, vLight;
         void main() {
           float w = vShape.x, along = clamp(vP.x, 0.0, vLen), d = length(vec2(vP.x - along, vP.y)), side = sign(vP.y) * sign(vShape.w + 1e-6);
           // Hard snow keeps a clean edge. In powder the hole is a soft funnel from the start.
-          float soft = smoothstep(0.1, 0.25, vShape.y);
+          float soft = smoothstep(0.1, 0.25, vShape.y) * (0.08 + 0.92 * smoothstep(0.1, 0.65, vLight));
           float dug = vShape.y * (1.0 - smoothstep(w * mix(0.62, 0.15, soft), w * mix(1.15, 1.75, soft), d));
           float on = step(0.0, vP.x) * step(vP.x, vLen);
           float heap = abs(vShape.z) * on * smoothstep(w * 0.9, w * 1.35, d) * (1.0 - smoothstep(w * 1.4, w * 2.5 + 0.1, d)) * (abs(vShape.w) > 0.01 ? 0.3 + 0.7 * step(0.0, side) : 1.0);
@@ -90,7 +92,7 @@ class Map2 {
     this.z = cz
   }
 
-  add(ax, az, bx, bz, width, depth, heap, side) {
+  add(ax, az, bx, bz, width, depth, heap, side, light) {
     const S = this.size, r = width * 2.6 + 0.12, h = S / 2 - r
     if (Math.abs(ax - this.x) > h || Math.abs(az - this.z) > h) return
     const ox = floor(min(ax, bx) / S) * S, oz = floor(min(az, bz) / S) * S
@@ -104,6 +106,7 @@ class Map2 {
       for (const z of zs) {
         if (this.count >= LIMIT) return
         this.ends.setXYZW(this.count, ax - ox + x, az - oz + z, bx - ox + x, bz - oz + z)
+        this.light.setX(this.count, light)
         this.shape.setXYZW(this.count++, width, depth, heap, side)
       }
   }
@@ -116,7 +119,7 @@ class Map2 {
       r.render(this.wash, this.camera)
     }
     if (!this.count) return
-    this.ends.needsUpdate = this.shape.needsUpdate = true
+    this.light.needsUpdate = this.ends.needsUpdate = this.shape.needsUpdate = true
     this.stamps.geometry.instanceCount = this.count
     r.setRenderTarget(this.target)
     r.render(this.stamps, this.camera)
@@ -124,8 +127,8 @@ class Map2 {
   }
 }
 
-// Loose powder can't stand up in walls. Behind the skier the sides slide in and the trench closes to a
-// soft furrow. Only a patch round and behind them is worked on: copied out, settled, and put back.
+// Loose powder can't stand up in walls. Behind the skier the sides slide in and the trench closes until
+// little more than a dimpled line is left. Only a patch round and behind them is worked on: copied out, settled, and put back.
 const PATCH = 26, REACH = 0.0625
 class Slump {
   constructor(map) {
@@ -137,10 +140,12 @@ class Slump {
     const flat = { depthTest: false, depthWrite: false, blending: T.NoBlending, side: T.DoubleSide }, plane = new T.PlaneGeometry(2, 2)
     this.settle = new T.Mesh(plane, new T.ShaderMaterial({
       ...flat,
-      uniforms: { uMap: { value: map.target.texture }, uAt: this.at, uPart: { value: n / map.pixels }, uStep: { value: REACH / map.size }, uTime: { value: 0.016 } },
+      uniforms: { uMap: { value: map.target.texture }, uAt: this.at, uPart: { value: n / map.pixels }, uStep: { value: REACH / map.size }, uTime: { value: 0.016 }, uMapSize: { value: map.size } },
       vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: /* glsl */ `
-        precision highp float; uniform sampler2D uMap; uniform vec2 uAt; uniform float uPart, uStep, uTime; varying vec2 vUv;
+        precision highp float; uniform sampler2D uMap; uniform vec2 uAt; uniform float uPart, uStep, uTime, uMapSize; varying vec2 vUv;
+        float hash(vec2 p) { p = fract(p * vec2(0.1031, 0.1137)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+        float soft(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + 1.0), f.x), f.y); }
         void main() {
           vec2 q = uAt + vUv * uPart; vec4 c = texture2D(uMap, q);
           vec4 a = texture2D(uMap, q + vec2(uStep, 0.0)), b = texture2D(uMap, q - vec2(uStep, 0.0)), d = texture2D(uMap, q + vec2(0.0, uStep)), e = texture2D(uMap, q - vec2(0.0, uStep));
@@ -150,8 +155,11 @@ class Slump {
           vec4 over = vec4(a.r, b.r, d.r, e.r) - c.r; const float HOLD = ${(0.55 * REACH).toFixed(5)};
           float move = dot(sign(over) * max(abs(over) - HOLD, 0.0), vec4(1.0));
           float r = c.r + move * 0.21 * loose;
-          // And the whole furrow fills from the bottom with what falls back out of the air.
-          r -= max(0.0, r - 0.11) * (1.0 - exp(-uTime * 1.5)) * loose;
+          // And the whole of it fills up again. Snow falls in by the armful, so some places close before others.
+          vec2 w = (q - floor(q)) * uMapSize;
+          float lump = 0.5 * soft(w * 3.0) + 0.5 * soft(w * 8.0);
+          float rest = 0.015 + 0.1 * lump * lump + 0.3 * (1.0 - min(1.0, loose * 1.25));
+          r -= max(0.0, r - rest) * (1.0 - exp(-uTime * (2.2 + 8.0 * lump))) * loose;
           float g = mix(c.g, (a.g + b.g + d.g + e.g) * 0.25, 0.14 * loose) * (1.0 - 0.35 * uTime * loose);
           gl_FragColor = vec4(max(r, 0.0), g, mix(c.b, (a.b + b.b + d.b + e.b) * 0.25, 0.1 * loose), max(c.a, loose * 0.96 * step(0.02, move + r)));
         }`,
@@ -205,10 +213,11 @@ export class Deform {
     SNOW_DATA.uDigAt.value.set(this.near.x, this.near.z, this.far.x, this.far.z)
   }
   // A groove from a to b: half its width, its depth, the height of the snow thrown up, and to which side.
-  groove(ax, az, bx, bz, width, depth, heap = 0, side = 0) {
-    this.near.add(ax, az, bx, bz, width, depth, heap, side)
+  // In light snow (1) the hole falls in at once, in dense snow (0) it stays.
+  groove(ax, az, bx, bz, width, depth, heap = 0, side = 0, light = 1) {
+    this.near.add(ax, az, bx, bz, width, depth, heap, side, light)
     if (depth > 0.12) this.loose = 4
-    this.far.add(ax, az, bx, bz, max(width, 0.16), min(1, 0.25 + depth * 2.2), 0, 0)
+    this.far.add(ax, az, bx, bz, max(width, 0.16), depth > 0.12 ? 0.3 : min(1, 0.25 + depth * 2.2), 0, 0, 1)
   }
   // `snow` metres of new snow have fallen: hollows fill, banks soften.
   // Then loose snow settles round (x, z), going (vx, vz).

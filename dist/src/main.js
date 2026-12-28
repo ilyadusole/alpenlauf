@@ -20,9 +20,9 @@ import { clamp, mix, smooth, turnTo, hypot, sin, cos, atan2, abs, min, max, floo
 
 const $ = (id) => document.getElementById(id)
 const TIERS = {
-  low: { shadow: 1024, ratio: 1.5, pixels: 1.0e6, samples: 0, grid: 112, cell: 0.2, levels: 11, woods: [700, 1300], dig: 1024, trees: [38, 105, 800, 2000], powder: 900, drift: 34, flakes: 5000, crowd: 60 },
-  medium: { shadow: 2048, ratio: 1.5, pixels: 2.1e6, samples: 2, grid: 160, cell: 0.14, levels: 11, woods: [1100, 2000], dig: 2048, trees: [52, 140, 1300, 3000], powder: 1800, drift: 60, flakes: 11000, crowd: 110 },
-  high: { shadow: 2048, ratio: 2, pixels: 4.2e6, samples: 4, grid: 192, cell: 0.12, levels: 11, woods: [1500, 2600], dig: 2048, trees: [66, 180, 2000, 4500], powder: 3000, drift: 90, flakes: 20000, crowd: 160 },
+  low: { shadow: 1024, ratio: 1.5, pixels: 1.0e6, samples: 0, grid: 112, cell: 0.2, levels: 11, woods: [700, 1300], dig: 1024, trees: [38, 105, 800, 2000], powder: 2200, drift: 34, flakes: 5000, crowd: 60 },
+  medium: { shadow: 2048, ratio: 1.5, pixels: 2.1e6, samples: 2, grid: 160, cell: 0.14, levels: 11, woods: [1100, 2000], dig: 2048, trees: [52, 140, 1300, 3000], powder: 3800, drift: 60, flakes: 11000, crowd: 110 },
+  high: { shadow: 2048, ratio: 2, pixels: 4.2e6, samples: 4, grid: 192, cell: 0.12, levels: 11, woods: [1500, 2600], dig: 2048, trees: [66, 180, 2000, 4500], powder: 5000, drift: 90, flakes: 20000, crowd: 160 },
 }
 
 // ---- What is kept between visits ----
@@ -554,7 +554,7 @@ async function start() {
       text('where', name)
       text('disc', mode === 'ski' && run?.n ? run.n + '' : '')
       $('disc').className = 'disc ' + (mode === 'ski' && run ? run.colour : 'none')
-      text('snow', mode === 'ride' ? metres(ride.line.length) : s.name + (s.type === 'powder' && s.deep > 0.55 ? ', deep' : ''))
+      text('snow', mode === 'ride' ? metres(ride.line.length) : s.type !== 'powder' ? s.name : s.light > 0.72 ? 'Light, deep powder' : s.light < 0.3 ? 'Firm powder' : s.name)
       text('clock', mode === 'ski' && attempt?.going ? time(attempt.t) : '')
       const sum = session.points + (p.chain || 0)
       text('points', sum ? sum.toLocaleString('en') + ' points' : '')
@@ -573,18 +573,19 @@ async function start() {
     }
   }
 
-  // Tracks: one groove for each ski, deeper on the outside ski and in soft snow.
+  // Tracks: one groove for each ski, deeper on the outside ski and in soft snow. On a groomed run
+  // they are only scratches, 1 to 3 cm deep.
   function mark(v) {
     const sx = cos(v.yaw), sz = sin(v.yaw), fx = sin(v.yaw), fz = -cos(v.yaw), now = [-1, 1].map((s) => [v.x + sx * s * 0.17 + fx * 0.3, v.z + sz * s * 0.17 + fz * 0.3])
     const deck = world.deck(v.x, v.z, v.y)
     if (!v.air && !v.rail && was && v.speed > 0.15 && !deck && hypot(now[0][0] - was[0][0], now[0][1] - was[0][1]) < 4) {
-      const s = v.snow, soft = 1 - s.hard, skid = abs(sin(v.slip)), depth = 0.022 + 0.05 * soft + U.uFresh.value * 0.25 + abs(v.edge) * 0.03 * (0.4 + soft), width = v.crash ? 0.34 : 0.055 + 0.05 * soft + skid * 0.42 * clamp(v.speed / 6)
+      const s = v.snow, soft = (1 - s.hard) * (s.type === 'powder' ? 0.6 + 0.4 * s.light : 1), skid = abs(sin(v.slip)), depth = 0.006 + 0.075 * soft * soft + U.uFresh.value * 0.25 + abs(v.edge) * 0.025 * (0.3 + soft), width = v.crash ? 0.34 : 0.055 + 0.05 * soft + skid * 0.42 * clamp(v.speed / 6)
       // In powder the legs plough a trench, and the skis cut two ruts in its floor.
-      const sink = v.sink || 0, mid = (q) => [(q[0][0] + q[1][0]) / 2, (q[0][1] + q[1][1]) / 2], from = mid(was), to = mid(now)
-      if (sink > 0.08) deform.groove(...from, ...to, 0.27 + 0.14 * sink + skid * 0.3, sink * 0.94, 0.05 + sink * 0.2, v.edge > 0.15 ? -1 : v.edge < -0.15 ? 1 : 0)
+      const light = s.type === 'powder' ? s.light : 1, sink = v.sink || 0, mid = (q) => [(q[0][0] + q[1][0]) / 2, (q[0][1] + q[1][1]) / 2], from = mid(was), to = mid(now)
+      if (sink > 0.08) deform.groove(...from, ...to, 0.27 + 0.14 * sink + skid * 0.3, sink * 0.94, 0.05 + sink * 0.2, v.edge > 0.15 ? -1 : v.edge < -0.15 ? 1 : 0, light)
       for (const k of [0, 1]) {
         const outer = (k ? 1 : -1) * v.edge < 0 ? 1 : 0.62
-        deform.groove(was[k][0], was[k][1], now[k][0], now[k][1], width, sink + depth * outer * (1 - 0.55 * skid), (sink > 0.08 ? 0 : 1) * depth * (0.35 + 0.8 * abs(v.edge) + skid), v.edge > 0.1 ? -1 : v.edge < -0.1 ? 1 : 0)
+        deform.groove(was[k][0], was[k][1], now[k][0], now[k][1], width, sink + depth * outer * (1 - 0.55 * skid), (sink > 0.08 ? 0 : 1) * depth * (0.35 + 0.8 * abs(v.edge) + skid), v.edge > 0.1 ? -1 : v.edge < -0.1 ? 1 : 0, light)
       }
     }
     was = v.air || v.rail ? null : now
@@ -604,11 +605,12 @@ async function start() {
     Object.assign(view, p, { x: mix(a.x, p.x, k), y: mix(a.y, p.y, k), z: mix(a.z, p.z, k), yaw: a.yaw + turnTo(a.yaw, p.yaw) * k })
     const s = p.snow
     if (!p.air && !p.crash && !p.rail) {
-      const v = p.speed, skid = abs(sin(p.slip)) * smooth(3, 10, v), bite = abs(p.edge) * smooth(6, 20, v), soft = s.type === 'powder' ? 1 : s.type === 'ice' ? 0 : 0.35 + min(0.4, U.uFresh.value * 2)
+      const v = p.speed, skid = abs(sin(p.slip)) * smooth(3, 10, v), bite = abs(p.edge) * smooth(6, 20, v), soft = s.type === 'powder' ? 0.55 + 0.45 * s.light : s.type === 'ice' ? 0 : 0.35 + min(0.4, U.uFresh.value * 2)
       const amount = clamp(bite * 0.75 + skid * 0.9 + p.brake * smooth(2, 9, v) * 0.8) * (s.type === 'ice' ? 0.35 : 0.65 + 0.35 * soft)
       if (amount > 0.05) powder.spray(p, amount, abs(p.slip) > 0.12 ? -Math.sign(p.slip) : p.edge > 0 ? -1 : 1, soft, dt)
-      if (s.type === 'powder' && v > 5) powder.wave(p, s.deep, dt)
+      if (s.type === 'powder') powder.deep(p, dt)
     } else if (p.crash && p.speed > 2) powder.spray(p, 0.7, Math.random() < 0.5 ? 1 : -1, 0.8, dt)
+    powder.who.value.set(view.x, view.y + 0.75 - (view.sink || 0) * 0.5, view.z)
     mark(view)
     eye.turn = input.look
     eye.ski(view, dt)
@@ -698,6 +700,7 @@ async function start() {
       deform.centre(who.x, who.z)
       deform.update(fallen, move, who.x, who.z, who.vx || 0, who.vz || 0)
       filled += fallen
+      world.fresh = U.uFresh.value
       if (filled > 0.004) {
         world.fill(filled * 5)
         filled = 0
@@ -744,7 +747,7 @@ async function start() {
     }
   } catch {}
   // Handles for the tests and for tinkering in the console.
-  window.lauftal = { skier, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
+  window.lauftal = { skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
   if (!asked.has('still')) requestAnimationFrame((t) => {
     last = t
     loop(t)

@@ -118,6 +118,24 @@ const feel = Object.fromEntries(Object.keys(SNOW).map((k) => [k, glide(k)]))
 for (const [k, f] of Object.entries(feel)) console.log(k.padEnd(9), Math.round(f.v * 3.6) + ' km/h', 'slip ' + f.slip.toFixed(2))
 assert.ok(feel.ice.v > feel.corduroy.v && feel.corduroy.v > feel.powder.v)
 assert.ok(feel.ice.slip > feel.corduroy.slip * 1.5)
+{
+  // Powder is not the same everywhere: some of it is dense, some of it bottomless.
+  const all = []
+  for (let i = 0; i < 9000; i++) {
+    const a = (i / 9000 - 0.5) * 2, r = 4300 * ((i * 0.618) % 1) ** 0.5, s = world.surface(Math.sin(a) * r, -Math.cos(a) * r)
+    if (s.type === 'powder') all.push(s.light)
+  }
+  const part = (test) => all.filter(test).length / all.length, firm = part((v) => v < 0.3), light = part((v) => v > 0.72)
+  console.log('powder', Math.round(firm * 100) + '% firm', Math.round(light * 100) + '% light')
+  assert.ok(firm > 0.1 && firm < 0.4 && light > 0.2 && light < 0.6)
+  const deep = [0.1, 1].map((light) => {
+    const w = { height: (x, z) => 0.3 * -z, normal: () => [0, 0.9578, 0.2873], surface: () => ({ type: 'powder', ...SNOW.powder, deep: 0.6, light }), near: () => [], solids: [], press() {} }
+    const p = spawn(w, 0, 0, PI)
+    for (let t = 0; t < 8; t += FIXED) step(p, idle, w, FIXED, () => {})
+    return p
+  })
+  assert.ok(deep[1].sink > deep[0].sink * 2 && deep[0].speed > deep[1].speed)
+}
 
 // Jumps, spins and hard landings.
 {

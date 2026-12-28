@@ -26,23 +26,30 @@ export class Powder {
     this.life = new Float32Array(count).fill(1)
     this.size = new Float32Array(count)
     this.thick = new Float32Array(count)
+    this.rate = min(1, 0.45 + count / 6000) // fewer but bigger clouds where there is less room for them
+    this.who = { value: new T.Vector3(0, -999, 0) }
     const g = new T.BufferGeometry()
     this.at = new T.BufferAttribute(this.p, 3).setUsage(T.DynamicDrawUsage)
     this.attr = new T.BufferAttribute(this.look, 4).setUsage(T.DynamicDrawUsage)
     g.setAttribute('position', this.at)
     g.setAttribute('aLook', this.attr)
     this.mesh = new T.Points(g, new T.ShaderMaterial({
-      uniforms: U, transparent: true, depthWrite: false,
-      vertexShader: COMMON + `attribute vec4 aLook; varying vec4 vLook; varying vec3 vPos; varying vec3 vRight, vUpper; void main() {
+      uniforms: { ...U, uWho: this.who }, transparent: true, depthWrite: false,
+      vertexShader: COMMON + `uniform vec3 uWho; attribute vec4 aLook; varying vec4 vLook; varying vec3 vPos; varying vec3 vRight, vUpper; void main() {
         vec4 q = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * q; float d = max(-q.z, 0.05), s = aLook.x / (uPixel * d); vPos = position; vLook = aLook;
         vRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); vUpper = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-        vLook.y *= (aLook.z > 0.5 ? smoothstep(0.25, 1.6, d) : smoothstep(2.0, 8.5, d)) * min(1.0, s * s); gl_PointSize = clamp(s, 1.2, 420.0); if (aLook.y <= 0.001) gl_Position = vec4(2.0); }`,
+        vLook.y *= (aLook.z > 0.5 ? smoothstep(0.25, 1.6, d) : smoothstep(2.6, 8.0, d)) * min(1.0, s * s); gl_PointSize = clamp(s, 1.2, 420.0);
+        // The air may be full of snow, but you can always make out the skier through it.
+        vec3 see = uWho - cameraPosition, off = position - cameraPosition; float far = length(see); see /= far; float t = dot(off, see);
+        if (aLook.z < 0.5) vLook.y *= mix(0.3, 1.0, max(smoothstep(0.35, 1.7, length(off - see * t)), smoothstep(far - 0.5, far + 0.4, t)));
+        if (vLook.y <= (aLook.z > 0.5 ? 0.004 : 0.022)) gl_Position = vec4(2.0); }`,
       fragmentShader: COMMON + SHADOW + CLOUD_LIGHT + `varying vec4 vLook; varying vec3 vPos, vRight, vUpper; void main() {
-        vec2 c = gl_PointCoord * 2.0 - 1.0; c.y = -c.y; float r = dot(c, c); if (r > 1.0) discard; float a; vec3 n;
-        if (vLook.z > 0.5) { a = 1.0 - smoothstep(0.3, 1.0, r); n = vec3(0.0, 1.0, 0.0); }
-        else { vec2 q = c * 1.7 + vLook.w * 60.0; float t = vnoise(q * 1.3 + uTime * 0.2) * 0.55 + vnoise(q * 3.1) * 0.3 + vnoise(q * 7.0) * 0.15; float f = 1.0 - r; a = f * f * smoothstep(0.18, 0.78, t + f * 0.34); n = normalize(vRight * c.x + vUpper * c.y + vec3(0.0, 0.4, 0.0)); }
+        vec2 c = gl_PointCoord * 2.0 - 1.0; c.y = -c.y; float r = dot(c, c); if (r > 1.0) discard; float a, lump = 0.8; vec3 n;
+        if (vLook.z > 0.5) { a = 1.0 - smoothstep(0.3, 1.0, r); n = normalize(vRight * c.x + vUpper * c.y + vec3(0.0, 0.3, 0.0)); lump = 0.45 + 0.45 * dot(n, uSunDir); }
+        else { vec2 q = c * 1.7 + vLook.w * 60.0; float t = vnoise(q * 1.3 + uTime * 0.2) * 0.55 + vnoise(q * 3.1) * 0.3 + vnoise(q * 7.0) * 0.15; float f = 1.0 - r; a = f * smoothstep(0.3, 0.72, t + f * 0.3); lump = t * 0.9 + 0.32 * dot(vRight * c.x + vUpper * c.y, uSunDir); n = normalize(vRight * c.x + vUpper * c.y + vec3(0.0, 0.4, 0.0)); }
         a *= vLook.y; if (a < 0.004) discard;
-        vec3 col = cloudLight(vPos, n, a) * (vLook.z > 0.5 ? 1.1 + 1.4 * step(0.8, fract(vLook.w * 37.0 + uTime * 3.0)) : 0.94);
+        // Billows: bright on the side of the sun and blue in the folds, or white snow would not show against white snow.
+        vec3 col = cloudLight(vPos, n, a) * mix(vec3(0.4, 0.55, 0.78), vec3(1.2, 1.17, 1.13), smoothstep(0.24, 0.66, lump)) * (vLook.z > 0.5 ? 1.1 + 1.4 * step(0.8, fract(vLook.w * 37.0 + uTime * 3.0)) : 0.94);
         gl_FragColor = vec4(haze(col, vPos), a); }`,
     }))
     this.mesh.frustumCulled = false
@@ -74,12 +81,31 @@ export class Powder {
       for (let g = 0; g < 2; g++) this.puff(x, y, z, p.vx * keep + rx * out * 1.35 + R(1.1), p.vy * keep + up * 1.3 + R(0.7), p.vz * keep + rz * out * 1.35 + R(1.1), 0.014 + 0.026 * Math.random(), 0.7 + 0.5 * Math.random(), 0.95, 1)
     }
   }
-  // The bow wave in deep snow.
-  wave(p, deep, dt) {
-    const n = Math.floor((0.3 + deep) * min(1, p.speed / 12) * 95 * dt + Math.random()), rx = cos(p.yaw), rz = sin(p.yaw)
-    for (let k = 0; k < n; k++) {
-      const s = Math.random() < 0.5 ? -1 : 1
-      this.puff(p.x + rx * s * 0.3 + sin(p.yaw) * 0.5, p.y + 0.05, p.z + rz * s * 0.3 - cos(p.yaw) * 0.5, p.vx * 0.55 + rx * s * 1.4, p.vy * 0.55 + 1 + Math.random() * p.speed * 0.11, p.vz * 0.55 + rz * s * 1.4, 0.35 + (0.4 + 0.4 * deep) * Math.random(), 0.7 + 0.8 * Math.random(), 0.12 + 0.26 * deep)
+  // Deep snow flies: a splash off the shins to both sides, handfuls of it over the shoulders,
+  // and a plume that hangs in the air behind.
+  deep(p, dt) {
+    const v = p.speed, fast = min(1, v / 10), sink = min(1, (p.sink || 0) / 0.5), turn = abs(p.edge) * min(1, v / 9), light = p.snow.light ?? 1, much = fast * (0.35 + 0.65 * sink) * mix(0.3, 1.12, light)
+    if (much < 0.05) return
+    const fx = sin(p.yaw), fz = -cos(p.yaw), rx = -fz, rz = fx, some = (n) => Math.floor(n * this.rate * dt + Math.random()), big = 1.35 - 0.35 * this.rate, out = p.edge > 0 ? -1 : 1
+    for (let k = some(320 * much); k > 0; k--) {
+      const s = Math.random() < 0.5 + 0.35 * turn * out ? 1 : -1, a = Math.random(), f = 0.55 - a * 0.7, w = 1.2 + v * (0.12 + 0.3 * Math.random())
+      this.puff(p.x + rx * s * 0.28 + fx * f, p.y - 0.05, p.z + rz * s * 0.28 + fz * f, p.vx * 0.74 + rx * s * w, p.vy * 0.74 + 1.6 + v * (0.14 + 0.32 * Math.random()), p.vz * 0.74 + rz * s * w, (0.26 + 0.4 * Math.random()) * big, 0.6 + 0.9 * Math.random(), 0.5 + 0.28 * sink)
+    }
+    for (let k = some(640 * much); k > 0; k--) {
+      const s = R(), f = 0.4 * Math.random()
+      this.puff(p.x + rx * s * 0.4 + fx * f, p.y, p.z + rz * s * 0.4 + fz * f, p.vx * 0.75 + rx * s * v * 0.3 + R(0.8), p.vy * 0.75 + 1.6 + v * 0.34 * Math.random(), p.vz * 0.75 + rz * s * v * 0.3 + R(0.8), 0.015 + 0.05 * Math.random() ** 4, 0.7 + 0.7 * Math.random(), 0.95, 1)
+    }
+    // The wall of snow off a turn.
+    for (let k = some(460 * much * turn); k > 0; k--) {
+      const a = Math.random(), f = R(0.8), w = 0.3 + 0.7 * Math.random()
+      this.puff(p.x + rx * out * 0.3 + fx * f, p.y - 0.05, p.z + rz * out * 0.3 + fz * f, p.vx * 0.66 + rx * out * v * 0.36 * w, p.vy * 0.66 + 1 + v * 0.4 * a, p.vz * 0.66 + rz * out * v * 0.36 * w, (0.3 + 0.45 * Math.random()) * big, 0.8 + 1.1 * Math.random(), 0.55)
+      const g = 0.6 + 0.6 * Math.random()
+      this.puff(p.x + rx * out * 0.3 + fx * f, p.y, p.z + rz * out * 0.3 + fz * f, p.vx * 0.7 + rx * out * v * 0.42 * g, p.vy * 0.7 + 1 + v * 0.42 * a, p.vz * 0.7 + rz * out * v * 0.42 * g, 0.016 + 0.055 * Math.random() ** 4, 0.8 + 0.7 * Math.random(), 0.95, 1)
+    }
+    // What stays behind, sinking slowly.
+    for (let k = some(85 * much); k > 0; k--) {
+      const b = 0.4 + 1.2 * Math.random()
+      this.puff(p.x - fx * b + R(0.5), p.y + 0.1 + 0.5 * Math.random(), p.z - fz * b + R(0.5), p.vx * 0.3 + R(0.9), p.vy * 0.3 + 1.1 + 2.4 * Math.random(), p.vz * 0.3 + R(0.9), (0.55 + 0.6 * Math.random()) * big, 1.7 + 1.9 * Math.random(), 0.32 + 0.16 * sink)
     }
   }
   burst(x, y, z, vx, vz, power, count = 60) {

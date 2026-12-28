@@ -58,7 +58,7 @@ function glide(p, input, world, dt, emit) {
   const flat = hypot(p.vx, p.vz),
     speed = hypot(p.vx, p.vy, p.vz)
   // In powder you stand up to your waist. With speed the skis float up, and every turn dives back in.
-  const deep = snow.type === 'powder' ? (0.45 + 0.65 * snow.deep) * (1 - 0.7 * (snow.packed || 0)) : 0
+  const deep = snow.type === 'powder' ? (0.45 + 0.65 * snow.deep) * mix(0.32, 1.16, snow.light ?? 0.75) * (1 - 0.7 * (snow.packed || 0)) : 0
   p.sink = ease(p.sink, deep * (1 - 0.42 * smooth(3, 18, speed) + 0.18 * abs(p.edge) + 0.3 * p.landing), 5, dt)
   if (p.crash > 0) {
     // Sliding and rolling after a fall.
@@ -103,7 +103,7 @@ function glide(p, input, world, dt, emit) {
       const sideways = abs(sin(off))
       const deep = snow.deep
       let slow = snow.friction * (1 - 0.3 * (snow.packed || 0)) * GRAVITY * n[1]
-      slow += (snow.drag + deep * 0.0028) * (1 - 0.5 * p.tuck) * speed * speed
+      slow += (snow.drag + deep * 0.0028) * (snow.type === 'powder' ? mix(0.62, 1.12, snow.light ?? 0.75) : 1) * (1 - 0.5 * p.tuck) * speed * speed
       slow += sideways * (snow.type === 'ice' ? 1.9 : 4.1) * smooth(0, 6, speed) + abs(p.edge) * 0.28 * smooth(2, 12, speed)
       slow += p.brake * mix(9.5, 4.2, snow.type === 'ice' ? 1 : 0)
       const keep = max(0, 1 - (slow * dt) / speed)

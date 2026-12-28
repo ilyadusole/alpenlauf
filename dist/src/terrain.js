@@ -179,6 +179,11 @@ void main() {
   crust *= 1.0 - trod;
   float powder = off * (1.0 - crust) * (1.0 - 0.8 * trod);
   off *= 1.0 - 0.72 * trod;
+  // Patches of light and of dense powder: see World.softness. Light snow lies in smooth pillows and
+  // sparkles, dense snow is duller and shows its lumps.
+  float light = 0.5 + 0.5 * sin(p.x / 43.0 + 1.7 * sin(p.y / 67.0)) * sin(p.y / 49.0 + 1.9 * sin(p.x / 73.0)) + 0.16 * sin(p.x / 15.0 + 1.3 * sin(p.y / 21.0)) * sin(p.y / 17.0 + 1.5 * sin(p.x / 23.0));
+  light = clamp(light + 0.22 * shade.b - 0.5 * surf.b - 0.6 * shade.a + 1.5 * uFresh, 0.0, 1.0);
+  float plush = powder * light, dense = powder * (1.0 - light);
 
   vec2 s = g;
   float lumps = 0.0, groove = 0.0, pass = 0.0;
@@ -211,9 +216,9 @@ void main() {
   // Lumps, hollows and wind ripples, from big to small as you come closer.
   float near1 = 1.0 - smoothstep(0.02, 0.09, grazing), near2 = 1.0 - smoothstep(0.1, 0.5, grazing), near3 = 1.0 - smoothstep(0.8, 5.0, grazing);
   float soft = mix(0.35, 1.0, max(powder, fresh * 0.6)) * (1.0 - 0.75 * ice);
-  if (near3 > 0.0) { vec3 r = relief(p + 3.7, 41.0, (1.15 - 0.2 * powder) * off * soft); s += r.xy * near3; lumps += r.z * 0.5 * near3; }
-  if (near2 > 0.0) { vec3 r = relief(p.yx * vec2(1.0, -1.0), 7.3, mix(0.012, 0.15 - 0.06 * powder, off) * soft + 0.05 * slush); s += vec2(-r.y, r.x) * near2; lumps += r.z * 1.4 * near2; }
-  if (near1 > 0.0) { vec3 r = relief(p, 1.7, (0.011 + 0.006 * powder + 0.03 * slush + 0.02 * bank * 6.0) * (1.0 - 0.7 * ice)); s += r.xy * near1; lumps += r.z * 5.0 * near1; }
+  if (near3 > 0.0) { vec3 r = relief(p + 3.7, 41.0, (1.15 - 0.35 * plush) * off * soft); s += r.xy * near3; lumps += r.z * 0.5 * near3; }
+  if (near2 > 0.0) { vec3 r = relief(p.yx * vec2(1.0, -1.0), 7.3, mix(0.012, 0.15 - 0.1 * plush, off) * soft + 0.05 * slush); s += vec2(-r.y, r.x) * near2; lumps += r.z * 1.4 * near2; }
+  if (near1 > 0.0) { vec3 r = relief(p, 1.7, (0.011 + 0.022 * dense + 0.03 * slush + 0.02 * bank * 6.0) * (1.0 - 0.7 * ice)); s += r.xy * near1; lumps += r.z * 5.0 * near1; }
   if (crust > 0.0) {
     // Sastrugi: the wind carves hard ripples, steep on the side it comes from.
     float u = dot(p, W), v = p.x * W.y - p.y * W.x, warp = vnoise(vec2(u * 0.35, v * 0.9)) * 2.6 + vnoise(p * 0.11) * 5.0;
@@ -239,6 +244,7 @@ void main() {
   albedo *= 1.0 + pass * 0.035;
   albedo = mix(albedo, vec3(0.93, 0.945, 0.96), cover * 0.6);
   albedo = mix(albedo, vec3(0.83, 0.88, 0.92), crust * 0.5);
+  albedo = mix(albedo, vec3(0.83, 0.875, 0.925), dense * 0.7);
   albedo = mix(albedo, vec3(0.74, 0.79, 0.82), slush * 0.55);
   albedo *= 1.0 - 0.07 * scraped - 0.045 * trod;
   float ao = 1.0 - shade.g * 0.5;
@@ -246,7 +252,7 @@ void main() {
   ao *= 1.0 - 0.45 * clamp(dug * mix(3.2, 1.3, powder), 0.0, 1.0);
 
   float sun = sunlight(vPos, N0);
-  float thin = clamp(0.25 + powder * 0.3 + bank * 7.0 + crust * 0.3 + lumps * 1.2 + mogul * 0.25, 0.0, 1.0) * (1.0 - ice);
+  float thin = clamp(0.25 + plush * 0.45 + bank * 7.0 + crust * 0.3 + lumps * 1.2 + mogul * 0.25, 0.0, 1.0) * (1.0 - ice);
   float inside = clamp((dug - 0.09 * powder) * mix(4.5, 1.8, powder), 0.0, 1.0) * (1.0 - 0.6 * smoothstep(0.0, 0.7, abs(s.x) + abs(s.y)));
   vec3 lamps = lampLight(vPos, n);
   vec3 col = snowLight(albedo, n, view, sun, ao, thin, inside) + albedo * lamps;
@@ -282,7 +288,7 @@ void main() {
     col = mix(col, solidLight(stone, nr, sun, ao * (0.5 + 0.6 * h)) + stone * lamps, rocky);
   }
   // Glints: facets that happen to face you, sparse and very bright.
-  float glint = flash * (1.0 - rocky) * (1.0 - 0.6 * ice) * (1.0 - smoothstep(30.0, 260.0, dist)) * (0.4 + 0.6 * max(powder, max(cover, groomed * 0.6)));
+  float glint = flash * (1.0 - rocky) * (1.0 - 0.6 * ice) * (1.0 - smoothstep(30.0, 260.0, dist)) * (0.4 + 0.8 * max(plush, max(cover, groomed * 0.6)));
   col += (uSunColor * 1.2 + 0.3) * glint * sun * 11.0;
   // Under a clouded sky they still twinkle, faintly.
   col += uFill * glint * 0.5 * uCloud;

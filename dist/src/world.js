@@ -84,6 +84,7 @@ function subdivide(src, n) {
 
 export class World {
   constructor(resort, heights, far) {
+    this.fresh = 0 // new snow (m), kept up to date by the weather
     this.lake = resort.lake
     this.peaks = resort.peaks
     this.far = Float32Array.from(far, (v) => v * FAR_UNIT)
@@ -544,6 +545,13 @@ export class World {
     return [-gx * l, l, -gz * l]
   }
 
+  // How soft the powder is, from 0 (dense, packed by the wind) to 1 (so light you can hardly feel it).
+  // It changes in patches from one slope to the next, is lightest in the shelter of trees and after
+  // a snowfall. The terrain shader does the same sum, so you can see it coming.
+  softness(x, z) {
+    const a = sin(x / 43 + 1.7 * sin(z / 67)) * sin(z / 49 + 1.9 * sin(x / 73)), b = sin(x / 15 + 1.3 * sin(z / 21)) * sin(z / 17 + 1.5 * sin(x / 23))
+    return clamp(0.5 + 0.5 * a + 0.16 * b + 0.22 * this.sample(this.forest, x, z) - 0.5 * this.sample(this.scour, x, z) - 0.6 * this.sample(this.slush, x, z) + 1.5 * this.fresh)
+  }
   // The snow underfoot: its main type, and how deep a ski sinks (0..1).
   surface(x, z, y) {
     const s = (layer) => this.sample(layer, x, z)
@@ -557,7 +565,7 @@ export class World {
     else if (off > 0.5) type = scour > 0.5 ? 'crust' : slush > 0.75 ? 'slush' : 'powder'
     else if (slush > 0.62) type = 'slush'
     const run = edge < 6 ? this.pistes[this.runAt[clamp(Math.round((z - Z0) / CELL), 0, GRID - 1) * GRID + clamp(Math.round((x - X0) / CELL), 0, GRID - 1)] - 1] : undefined
-    return { type, ...SNOW[type], deep: type === 'powder' ? max(0.12, deep) : 0, packed, edge, run, trail: trail > 0.5 ? this.trails.find((t) => t.pts.some((p) => abs(p.x - x) < 9 && abs(p.z - z) < 9)) : undefined }
+    return { type, ...SNOW[type], deep: type === 'powder' ? max(0.12, deep) : 0, light: type === 'powder' ? this.softness(x, z) : 0, packed, edge, run, trail: trail > 0.5 ? this.trails.find((t) => t.pts.some((p) => abs(p.x - x) < 9 && abs(p.z - z) < 9)) : undefined }
   }
   #cell(x, z) {
     return floor((x - X0) / 1.5) * 8192 + floor((z - Z0) / 1.5)
