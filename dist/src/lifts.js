@@ -319,6 +319,7 @@ function station(s, line, end) {
 
 export class Lifts {
   constructor(world, stage, fixtures) {
+    this.reach = stage.quality.lite ? 1000 : 2600
     this.lines = world.lines
     const fixed = new SolidCells(300), ropes = new SolidCells(300), p = new T.Vector3()
     for (const line of world.lines) {
@@ -396,7 +397,7 @@ export class Lifts {
         this.ball.center.copy(at.position)
         if (!this.frustum.intersectsSphere(this.ball)) continue
         const away = at.position.distanceTo(camera.position)
-        if (away > (line.drag ? 260 : 2600)) continue
+        if (away > (line.drag ? 260 : this.reach)) continue
         at.rotation.set(0, heading, 0.018 * Math.sin(this.time * 0.9 + i * 2.1))
         at.updateMatrix()
         if (away < NEAR || !parts.far) {

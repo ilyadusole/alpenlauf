@@ -7,6 +7,7 @@ import * as T from 'three'
 import { U, COMMON, SHADOW } from './light.js'
 import { SIZE, X0, Z0 } from './grid.js'
 import { SNOW_DATA, FAR_SUN } from './terrain.js'
+import { EDGE, LIVE, FAR_OFF, BEYOND } from './backdrop.js'
 import { random, clamp, mix, min, max, floor, hypot, sin, cos, abs, PI } from './math.js'
 
 const LEAF_K = 0.72
@@ -328,7 +329,7 @@ uniform vec2 uFade; uniform float uBand; uniform sampler2D uFarSun;
 attribute vec2 iLean; // which way the ground slopes
 uniform float uWide;
 #endif
-varying vec2 vUv; varying vec3 vRight, vUp3, vFront, vLamps, vThrough, vAir, vMean; varying float vSun, vAo; flat varying vec2 vShow; flat varying float vKind, vSnow, vTone, vTilt, vBehind, vSmall;
+varying vec2 vUv; varying vec3 vRight, vUp3, vFront, vLamps, vThrough, vAir, vMean; varying float vSun, vAo, vAway; flat varying vec2 vShow; flat varying float vKind, vSnow, vTone, vTilt, vBehind, vSmall;
 void main() {
   float d = distance(iAt.xz, uTreeEye.xz);
   if (d < uFade.x || d > uFade.y + uBand) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -358,7 +359,7 @@ void main() {
   }
   #endif
   vLamps = IN_MAP * lampLight(pos, vec3(0.0, 1.0, 0.0));
-  hazeAt(pos, vThrough, vAir);
+  hazeAt(pos, vThrough, vAir); vAway = AWAY(pos);
   // Once a tree is only a few pixels tall its own light and dark would just flicker.
   #ifdef GROVE
     vec3 ground = normalize(vec3(-iLean.x, 1.0, -iLean.y));
@@ -380,7 +381,7 @@ void main() {
 `)
 const CARD_FRAGMENT = COMMON + SHADOW + DITHER + /* glsl */ `
 uniform sampler2D uColour, uShape; uniform float uCells;
-varying vec2 vUv; varying vec3 vRight, vUp3, vFront, vLamps, vThrough, vAir, vMean; varying float vSun, vAo; flat varying vec2 vShow; flat varying float vKind, vSnow, vTone, vTilt, vBehind, vSmall;
+varying vec2 vUv; varying vec3 vRight, vUp3, vFront, vLamps, vThrough, vAir, vMean; varying float vSun, vAo, vAway; flat varying vec2 vShow; flat varying float vKind, vSnow, vTone, vTilt, vBehind, vSmall;
 void main() {
   float h = dither();
   if (h > vShow.x || 1.0 - h > vShow.y) discard;
@@ -397,7 +398,7 @@ void main() {
   // snowLight() without the parts too small to see from here.
   vec3 wrap = vec3(0.07, 0.15, 0.31), lit = clamp((dot(up, uSunDir) + wrap) / (1.0 + wrap), 0.0, 1.0);
   vec3 bright = white * (uSunColor * (lit + vec3(0.42, 0.78, 1.0) * vBehind) * vSun + mix(uBounce, uFill, 0.5 + 0.5 * up.y) * vAo + vLamps);
-  gl_FragColor = vec4(mix(mix(col, bright, snow), vMean + vLamps * 0.3, vSmall) * vThrough + vAir, 1.0);
+  gl_FragColor = vec4(mix(mix(col, bright, snow), vMean + vLamps * 0.3, vSmall) * vThrough + vAir, vAway);
 }`
 
 const DEPTH_VERTEX = COMMON + PLACE + 'varying vec2 vUv; flat varying float vKind; void main() { mat2 t; vUv = uv; vKind = iLook.w; gl_Position = projectionMatrix * viewMatrix * vec4(standing(position, t), 1.0); }'
@@ -406,6 +407,7 @@ export class Forest {
   constructor(world, stage, ridges) {
     this.world = world
     this.ridges = ridges
+    this.quality = stage.quality
     const q = stage.quality
     this.reach = q.trees // [full models, simple models, single pictures, pictures of 4]; pictures of 16 beyond
     const S = 512, canvas = document.createElement('canvas')
@@ -467,6 +469,7 @@ export class Forest {
         uniforms: { ...base, ...photograph(stage.renderer, models, bough, GROUPS[name]), uFade: { value: new T.Vector2(from, to) }, uBand: { value: band }, uWide: { value: GROUPS[name].across }, uFarSun: SNOW_DATA.uFarSun },
         vertexShader: CARD_VERTEX, fragmentShader: CARD_FRAGMENT, defines,
       })
+      if (name === 'few') this.few = material.uniforms
       const cells = new Map()
       for (const t of items) {
         const key = floor((t.x - X0) / tile) + ',' + floor((t.z - Z0) / tile)
@@ -510,7 +513,9 @@ export class Forest {
           stage.distant.add(m)
         }
         stage.scene.add(mesh)
-        this.tiles.push({ mesh, x: center.x, y: center.y, z: center.z, r: radius, from, to: to + band, spots: [...spots.values()], hidden: false })
+        // On phones the furthest are only in the panorama.
+        if (stage.quality.lite && name !== 'one') mesh.layers.set(defines.OUTSIDE ? BEYOND : FAR_OFF)
+        this.tiles.push({ mesh, both: name === 'few', beyond: stage.quality.lite && !!defines.OUTSIDE, x: center.x, y: center.y, z: center.z, r: radius, from, to: to + band, spots: [...spots.values()], hidden: false })
       }
     }
     const inside = { SHADE_WOOD: 'shade.b', SHADE_SUN: 'shade.r', IN_MAP: '1.0' }
@@ -556,23 +561,32 @@ export class Forest {
     look[k * 4 + 3] = t.kind
   }
   update(camera) {
-    const eye = camera.position
+    const eye = camera.position, { lite } = this.quality
     this.eye.value.copy(eye)
     // After a jump look at every tile, otherwise at a few each frame.
     const jump = this.from.distanceTo(eye) > 60, count = jump ? this.tiles.length : 12
     for (let k = 0; k < count; k++) {
       const t = this.tiles[(this.turn = (this.turn + 1) % this.tiles.length)]
-      t.hidden = this.ridges.hide(eye, t.spots)
+      t.hidden = !t.beyond && this.ridges.hide(eye, t.spots)
     }
     this.from.copy(eye)
     for (const t of this.tiles) {
       const d = hypot(t.x - eye.x, t.z - eye.z)
       t.mesh.visible = !t.hidden && d - t.r < t.to && d + t.r > t.from
+      if (lite && t.both) d - t.r < EDGE ? t.mesh.layers.enable(LIVE) : t.mesh.layers.disable(LIVE)
       // Nearest first, so that what they hide costs nothing.
       t.mesh.renderOrder = byDistance(d)
     }
     if (hypot(eye.x - this.last.x, eye.z - this.last.z) > 6) this.#gather(eye)
     this.#sort(camera)
+  }
+  // About to be drawn into the panorama from there, or (null) as you see them.
+  panorama(from) {
+    if (from) (this.stay ||= new T.Vector3()).copy(this.eye.value), this.eye.value.copy(from)
+    else this.eye.value.copy(this.stay)
+    const { uFade, uBand } = this.few, end = this.reach[3]
+    uFade.value.y = from ? end : EDGE
+    uBand.value = from ? end * 0.2 : 1
   }
   // Which of the trees close by are in view? Looked at again when you have turned a little.
   #sort(camera) {

@@ -188,7 +188,7 @@ void main() {
   // New snow settles on everything that faces the sky.
   float cap = smoothstep(0.35, 0.75, n.y + (grain - 0.5) * 0.35) * uCap * clamp(0.2 + uFresh * 4.5, 0.0, 1.0) * step(vKind, 2.5);
   col = mix(col, snowLight(vec3(0.9, 0.925, 0.95), n, view, sun, 1.0, 0.6, 0.0) + 0.9 * lamps, cap);
-  gl_FragColor = vec4(haze(col, vPos), glass > 0.5 ? max(uOpacity, 0.0) : uOpacity);
+  gl_FragColor = vec4(haze(col, vPos), uOpacity < 1.0 ? uOpacity : AWAY(vPos));
 }`
 export function solidMaterial({ cap = 1, shine = 0.12, opacity = 1, tinted = false, double = false, bones } = {}) {
   return new T.ShaderMaterial({
@@ -214,7 +214,7 @@ export function snowMaterial() {
         vec2 g = vec2(vnoise(vPos.xz * 1.7 + vPos.y) - 0.5, vnoise(vPos.zx * 1.7 - vPos.y) - 0.5) * 0.5 + (vec2(vnoise(vPos.xz * 19.0), vnoise(vPos.zx * 19.0)) - 0.5) * 0.3 * k;
         n = normalize(n + vec3(g.x, 0.0, g.y));
         float sun = sunlight(vPos, n); vec3 a = vec3(0.9, 0.925, 0.95);
-        gl_FragColor = vec4(haze(snowLight(a, n, view, sun, 1.0, 0.75, 0.0) + a * lampLight(vPos, n), vPos), 1.0); }`,
+        gl_FragColor = vec4(haze(snowLight(a, n, view, sun, 1.0, 0.75, 0.0) + a * lampLight(vPos, n), vPos), AWAY(vPos)); }`,
     side: T.DoubleSide,
   })
 }

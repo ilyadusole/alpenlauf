@@ -263,7 +263,7 @@ class Signs {
     return new T.Mesh(g, new T.ShaderMaterial({
       uniforms: { ...U, uSigns: { value: t } }, side: T.DoubleSide,
       vertexShader: COMMON + 'varying vec2 vUv; varying vec3 vPos, vN; void main() { vUv = uv; vPos = position; vN = normal; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
-      fragmentShader: COMMON + SHADOW + 'uniform sampler2D uSigns; varying vec2 vUv; varying vec3 vPos, vN; void main() { vec4 t = texture2D(uSigns, vUv); if (t.a < 0.5) discard; vec3 n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0); vec3 c = pow(t.rgb, vec3(2.2)); if (!gl_FrontFacing) c = vec3(0.32, 0.34, 0.36); gl_FragColor = vec4(haze(solidLight(c, n, sunlight(vPos, n), 1.0) + c * (lampLight(vPos, n) + uNight * 0.12), vPos), 1.0); }',
+      fragmentShader: COMMON + SHADOW + 'uniform sampler2D uSigns; varying vec2 vUv; varying vec3 vPos, vN; void main() { vec4 t = texture2D(uSigns, vUv); if (t.a < 0.5) discard; vec3 n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0); vec3 c = pow(t.rgb, vec3(2.2)); if (!gl_FrontFacing) c = vec3(0.32, 0.34, 0.36); gl_FragColor = vec4(haze(solidLight(c, n, sunlight(vPos, n), 1.0) + c * (lampLight(vPos, n) + uNight * 0.12), vPos), AWAY(vPos)); }',
     }))
   }
 }

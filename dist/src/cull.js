@@ -54,7 +54,9 @@ export function enough(parts, least) {
 
 // Things that stay where they are. Every frame a few of them are looked at again.
 export class Fixtures {
-  constructor(ridges) {
+  // `edge`: from here on (m) a panorama shows it all: see backdrop.js.
+  constructor(ridges, edge = 0) {
+    this.edge = edge
     this.ridges = ridges
     this.list = []
     this.turn = 0
@@ -76,6 +78,10 @@ export class Fixtures {
       const f = list[(this.turn = (this.turn + 1) % list.length)], away = max(0, hypot(f.x - eye.x, f.y - eye.y, f.z - eye.z) - f.r)
       f.mesh.visible = away < f.reach && !this.ridges.hide(eye, f.tops)
       if (!f.mesh.visible) continue
+      if (this.edge) {
+        f.mesh.layers[away < this.edge ? 'enable' : 'disable'](0)
+        f.mesh.layers[away + 2 * f.r > 400 ? 'enable' : 'disable'](1)
+      }
       f.change?.(away)
       if (!f.range) continue
       const [first, count] = f.range(away * pixel, away)

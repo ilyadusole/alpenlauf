@@ -28,7 +28,7 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=sw
 async function visit(name, test, { save, ...options } = {}) {
   const context = await browser.newContext({ viewport: { width: 480, height: 270 }, ...options }), page = await context.newPage(), wrong = []
   page.on('pageerror', (e) => wrong.push(e.message))
-  page.on('console', (m) => m.type() === 'error' && !/favicon/.test(m.location().url) && wrong.push(m.text()))
+  page.on('console', (m) => (m.type() === 'error' || /GL_INVALID/.test(m.text())) && !/favicon/.test(m.location().url) && wrong.push(m.text()))
   if (save !== undefined) await page.addInitScript((s) => sessionStorage.seen || ((sessionStorage.seen = 1), localStorage.setItem('lauftal', s)), save)
   const ready = async () => {
     await page.waitForFunction(() => window.lauftal || document.body.classList.contains('failed'), null, { timeout: 60000 })

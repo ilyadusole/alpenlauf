@@ -5,6 +5,7 @@ import * as T from 'three'
 import { U, COMMON, SHADOW, CRYSTALS, pass, screenMaterial } from './light.js'
 import { GRID, CELL, X0, Z0, SIZE, FAR_GRID, FAR_CELL, FAR0 } from './grid.js'
 import { N, STEP, MOGUL_K, MOGUL_H, WIND, sweep } from './world.js'
+import { EDGE, LIVE, FAR_OFF, BEYOND } from './backdrop.js'
 import { clamp, mix, smooth, min, max, hypot, abs, floor, random } from './math.js'
 
 const DATA = {
@@ -90,6 +91,11 @@ void main() {
     float far = max(off.x, off.y), m = clamp((far / (uHalf * cell) - 0.7) / 0.2, 0.0, 1.0);
     vec2 slide = -fract(ij * 0.5) * 2.0 * cell * m;
     w += slide;
+    #if defined(LITE) && !defined(PANO)
+      // The panorama takes over from here.
+      vec2 out2 = w - uCentre; float away = length(out2);
+      if (away > ${EDGE.toFixed(1)}) w = uCentre + out2 * ${EDGE.toFixed(1)} / away;
+    #endif
     vec2 base = floor(aLevel.yz / 64.0) * 64.0;
     vLocal = (aLevel.yz - base) + ij * cell + slide;
     // It stops at the rim. Done here rather than for every pixel, so that what lies behind a slope is skipped early.
@@ -360,7 +366,7 @@ void main() {
     col *= 1.0 - vec3(0.72, 0.52, 0.28) * gap * sat(blow);
     col = mix(col, uSunColor * (0.34 + 1.0 * back) * sun + uFill * 1.25, sat(smoke * blow * 0.9));
   }
-  gl_FragColor = vec4(haze(col, vPos), 1.0);
+  gl_FragColor = vec4(haze(col, vPos), AWAY(vPos));
 }`
 
 // `quarter`: only the part towards east, south, west or north (0..3).
@@ -481,17 +487,26 @@ export class Terrain {
     this.level = Array.from({ length: levels }, (_, i) => ({ cell: q.cell * 2 ** i }))
     // The ring you stand in, and the others in quarters: those behind you aren't drawn.
     const plain = this.level.findIndex(({ cell }) => (n / 4 - 2) * cell > (q.lite ? 135 : 255)), round = (from, to) => [0, 1, 2, 3].map((q) => [from, to, n / 4 - 2, q])
-    this.parts = [[0, 1, 0], ...round(1, plain), ...round(plain, levels)].map(([a, b, hole, quarter]) => {
+    const hole = (l) => (n / 4 - 2) * this.level[l].cell, near = q.lite ? this.level.findIndex((_, l) => hole(l) > EDGE) : levels
+    const part = (material, layer) => ([a, b, hole, quarter]) => {
       const g = gridGeometry(n, hole, quarter), at = new T.InstancedBufferAttribute(new Float32Array((b - a) * 3), 3)
       at.setUsage(T.DynamicDrawUsage)
       g.setAttribute('aLevel', at)
       g.instanceCount = b - a
-      const m = new T.Mesh(g, a >= plain ? this.plain : this.material)
+      const m = new T.Mesh(g, material || (a >= plain ? this.plain : this.material))
+      m.layers.set(layer)
       m.frustumCulled = false
       m.renderOrder = 20 + a
       stage.scene.add(m)
       return { at, from: a, to: b, quarter, g, m }
-    })
+    }
+    this.parts = [[0, 1, 0], ...round(1, plain), ...round(plain, near)].map(part(null, LIVE))
+    if (q.lite) {
+      // The same ground again, seen from where the panorama is drawn.
+      this.farCentre = { value: new T.Vector2() }
+      const far = this.level.findIndex((_, l) => hole(l) * 2.2 > 500)
+      this.farParts = round(far, levels).map(part(new T.ShaderMaterial({ uniforms: { ...uniforms, uCentre: this.farCentre }, vertexShader: VERTEX, fragmentShader, defines: { FAR: 1, PANO: 1 } }), FAR_OFF))
+    }
     this.#shapes(stage, uniforms, fragmentShader, fixtures)
     this.#distance(stage)
   }
@@ -608,7 +623,7 @@ export class Terrain {
           col = mix(col, solidLight(mix(vec3(0.15, 0.16, 0.19), vec3(0.27, 0.25, 0.25), b.z), n, sun, ao), rock * 0.86);
           float wood = (1.0 - smoothstep(560.0, 860.0, vPos.y + (al - 0.43) * 700.0)) * smoothstep(30.0, 110.0, vPos.y) * smoothstep(0.33, 0.5, bl + (cl - 0.43) * 0.8 + length(vSlope) * 0.12) * (1.0 - rock);
           col = mix(col, forestLight(vPos.y, n, sun, ao), wood * 0.94);
-          gl_FragColor = vec4(haze(col, vPos), 1.0);
+          gl_FragColor = vec4(haze(col, vPos), AWAY(vPos));
         }`,
     })
     // In squares, so that those out of view are skipped. Coarser far away, with a skirt to hide the seams.
@@ -633,6 +648,8 @@ export class Terrain {
         g.setIndex(index)
         const mesh = new T.Mesh(g, material)
         mesh.renderOrder = 25 + away / 1e5
+        mesh.matrixAutoUpdate = false
+        if (stage.quality.lite) mesh.layers.set(BEYOND)
         stage.scene.add(mesh)
       }
     // Forest stands on them out to some distance; beyond that it is only a colour on the ground.
@@ -675,8 +692,16 @@ export class Terrain {
 
   update(x, z, frustum) {
     DATA.uCentre.value.set(x, z)
+    this.#around(this.parts, x, z, frustum)
+  }
+  // For the panorama.
+  distant(x, z, frustum) {
+    this.farCentre.value.set(x, z)
+    this.#around(this.farParts, x, z, frustum)
+  }
+  #around(parts, x, z, frustum) {
     const box = (this.box ||= new T.Box3()), { low } = this
-    for (const { at, from, to, quarter, g, m } of this.parts) {
+    for (const { at, from, to, quarter, g, m } of parts) {
       let n = 0
       for (let l = from; l < to; l++) {
         const c = this.level[l].cell, reach = (this.n / 2) * c

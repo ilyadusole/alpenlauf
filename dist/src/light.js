@@ -66,6 +66,12 @@ void hazeAt(vec3 pos, out vec3 through, out vec3 air) {
   through = exp(-depth * vec3(0.72, 1.0, 1.42));
   air = skyColor(normalize(vec3(d.x, max(d.y, 0.0) * 0.5 + 0.015, d.z))) * (1.0 - through);
 }
+// The panorama (backdrop.js) wants to know how far off everything is (km).
+#ifdef LITE
+#define AWAY(p) distance(cameraPosition, p) * 0.001
+#else
+#define AWAY(p) 1.0
+#endif
 vec3 haze(vec3 col, vec3 pos) { vec3 through, air; hazeAt(pos, through, air); return col * through + air; }
 `
 export const SHADOW = /* glsl */ `
@@ -196,7 +202,7 @@ class ShadowMap {
   }
 }
 
-const SKY_FRAGMENT = COMMON + /* glsl */ `
+export const SKY = COMMON + /* glsl */ `
 varying vec3 vDir;
 #ifdef LITE
 #define OCTAVES 3
@@ -205,8 +211,7 @@ varying vec3 vDir;
 #endif
 float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < OCTAVES; i++) { s += a * vnoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; } return s; }
 uniform float uStars;
-void main() {
-  vec3 d = normalize(vDir);
+vec3 sky(vec3 d) {
   vec3 c = skyColor(d);
   float s = max(dot(d, uSunDir), 0.0);
   // High, combed-out cirrus, brightest towards the sun.
@@ -223,8 +228,9 @@ void main() {
     c += uStars * step(0.9972, hash21(cell)) * (0.5 + 0.5 * sin(uTime * 2.0 + cell.x)) * smoothstep(0.05, 0.35, d.y) * (1.0 - uCloud);
   }
   c += uSunColor * smoothstep(0.99955, 0.99975, dot(d, uSunDir)) * 9.0 * (1.0 - uCloud);
-  gl_FragColor = vec4(c, 1.0);
+  return c;
 }`
+const SKY_FRAGMENT = SKY + 'void main() { gl_FragColor = vec4(sky(normalize(vDir)), 60.0); }'
 
 const quad = new T.Mesh(new T.PlaneGeometry(2, 2))
 quad.frustumCulled = false
@@ -285,6 +291,7 @@ export class Stage {
   warm() {
     const { scene, distant, renderer } = this, back = []
     this.warming = true
+    this.camera.layers.enableAll()
     for (const s of [scene, distant]) s.traverse((o) => {
       if (!o.isMesh && !o.isPoints) return
       const g = o.geometry, was = [o.visible, o.frustumCulled, o.count, g.instanceCount, g.drawRange.count]
@@ -299,6 +306,7 @@ export class Stage {
     this.draw(this.camera.position.clone(), 0.2)
     renderer.getContext().readPixels(0, 0, 1, 1, 6408, 5121, new Uint8Array(4)) // wait until it is done
     for (const f of back) f()
+    this.camera.layers.set(0)
     this.staleSun = true
     this.warming = false
   }
@@ -358,7 +366,7 @@ export class Stage {
     this.main = new T.WebGLRenderTarget(W, H, { type: T.HalfFloatType, samples: q.samples })
     // The glow starts from a picture half the size, or a quarter where every pixel counts.
     const from = q.lite ? 2 : 1
-    this.chain = Array.from({ length: 7 - from }, (_, i) => new T.WebGLRenderTarget(Math.max(2, W >> (i + from)), Math.max(2, H >> (i + from)), half))
+    this.chain = Array.from({ length: q.lite ? 3 : 6 }, (_, i) => new T.WebGLRenderTarget(Math.max(2, W >> (i + from)), Math.max(2, H >> (i + from)), half))
     this.shaft = new T.WebGLRenderTarget(Math.max(2, W >> 2), Math.max(2, H >> 2), half)
     this.sharpen(w, h, q.pixels)
   }
@@ -415,6 +423,7 @@ export class Stage {
     this.scene.updateMatrixWorld()
     U.uPixel.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / this.pixels
     this.#shadows(focus)
+    this.panorama?.() // needs the shadows
     r.setRenderTarget(this.main)
     r.clear()
     r.render(this.scene, cam)
@@ -429,8 +438,10 @@ export class Stage {
       this.down.uniforms.tIn.value = this.chain[i - 1].texture
       pass(r, this.down, this.chain[i])
     }
-    this.rays.uniforms.tIn.value = chain[last - 3].texture
-    pass(r, this.rays, this.shaft)
+    if (!this.quality.lite) {
+      this.rays.uniforms.tIn.value = chain[2].texture
+      pass(r, this.rays, this.shaft)
+    }
     for (let i = last; i > 0; i--) {
       this.up.uniforms.tIn.value = this.chain[i].texture
       pass(r, this.up, this.chain[i - 1])

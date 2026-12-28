@@ -18,6 +18,7 @@ import { readSave } from './save.js'
 import { Meter } from './meter.js'
 import { drawMap, toMap, MAP_W, MAP_H, COLOURS } from './map.js'
 import { Pace } from './pace.js'
+import { Backdrop, EDGE } from './backdrop.js'
 import { Ridges, Fixtures } from './cull.js'
 import { cablePoint, carrierAt, loopPoint } from './lift-lines.js'
 import { clamp, mix, smooth, turnTo, hypot, sin, cos, atan2, abs, min, max, floor, PI } from './math.js'
@@ -72,7 +73,7 @@ async function start() {
   await wait(0.4, 'Planting the forest')
   const quality = { ...TIERS[tier], most: TIERS[tier].pixels }
   quality.pixels = min(quality.pixels, innerWidth * innerHeight * min(devicePixelRatio || 1, quality.ratio) ** 2, quality.first)
-  const stage = new Stage($('view'), quality), fixtures = new Fixtures(new Ridges(world)), terrain = new Terrain(world, stage, fixtures), deform = new Deform(stage.renderer, quality)
+  const stage = new Stage($('view'), quality), fixtures = new Fixtures(new Ridges(world), quality.lite ? EDGE : 0), terrain = new Terrain(world, stage, fixtures), deform = new Deform(stage.renderer, quality)
   const weather = new Weather(stage, terrain)
   await wait(0.55, 'Starting the lifts')
   const forest = new Forest(world, stage, fixtures.ridges)
@@ -81,6 +82,7 @@ async function start() {
   const powder = new Powder(stage, quality.powder), drift = new Spindrift(world, stage, quality.drift), flakes = new Snowfall(stage, quality.flakes)
   new Smoke(stage, props.chimneys)
   const skier = new Skier(stage, world, OUTFITS[saved.outfit]), eye = new Eye(stage.camera, world), sound = new Sound()
+  const backdrop = quality.lite ? new Backdrop(stage, terrain, forest) : null
   stage.lighten()
   await wait(0.9, 'Printing the piste map')
   const chart = drawMap(world)
@@ -369,7 +371,7 @@ async function start() {
     },
     time() {
       saved.time = weather.time = cycle(Object.keys(TIMES), weather.time)
-      if (mode === 'lobby') weather.light(1e3)
+      if (mode === 'lobby' || backdrop) weather.light(1e3) // the panorama can't keep up with a quick change
       save()
       refresh()
     },
@@ -755,6 +757,7 @@ async function start() {
       fixtures.update(e, U.uPixel.value)
       forest.update(stage.camera)
       terrain.update(e.x, e.z, lifts.frustum)
+      if (backdrop) stage.panorama = () => backdrop.update(dt, stage.camera)
       // The torch on the helmet.
       const night = mode === 'ski' ? 1 : 0
       U.uHead.value.set(who.x, (who.y ?? 0) + 1.75, who.z, night)
@@ -801,7 +804,7 @@ async function start() {
     }
   } catch {}
   // Handles for the tests and for tinkering in the console.
-  window.lauftal = { meter, measure, skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
+  window.lauftal = { backdrop, meter, measure, skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
   if (!asked.has('still')) requestAnimationFrame((t) => {
     last = t
     loop(t)
