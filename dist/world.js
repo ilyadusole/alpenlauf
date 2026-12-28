@@ -1,5 +1,6 @@
+import { light } from './light.js'
 import { scene, camera, T, Batch, size, draw } from './engine.js'
-import { cull, build } from './mountain.js'
+import { cull, build, cable } from './mountain.js'
 import { point, pitch, yaw, ground } from './course.js'
 import { sin, cos, clamp, mix, min, max, abs, rnd } from './art.js'
 import { gates } from './ski.js'
@@ -18,8 +19,8 @@ const root = group(scene),
   head = group(chest, 0, 0.756, -0.032)
 const navy = 0x172b49,
   dark = 0x0a1729,
-  red = 0xf03619,
-  orange = 0xff5621,
+  red = 0xb33918,
+  orange = 0xea5a23,
   white = 0xfffaf2
 let b = new Batch()
 b.ball(navy, 0, 0.035, 0, 0.229, 0.159, 0.178)
@@ -47,6 +48,15 @@ for (let s of [-1, 1]) {
 b.ball(0xc92c18, 0, 0.52, 0.12, 0.26, 0.127, 0.235)
 b.ball(0xff632b, 0, 0.572, 0.12, 0.245, 0.095, 0.23)
 b.rod(0xc42712, [0, 0.027, 0], [0, 0.085, 0], 0.241, 0.244, 12)
+// Padded alpine daypack, compression straps and leather tabs.
+b.ball(0x243840, 0, 0.294, 0.254, 0.184, 0.239, 0.101, 16)
+b.ball(0x395353, 0, 0.323, 0.311, 0.169, 0.181, 0.074, 16)
+b.ball(0x1f313b, 0, 0.18, 0.324, 0.162, 0.099, 0.057, 16)
+for (let s of [-1, 1]) {
+  b.rod(0x152d36, [s * 0.123, 0.146, 0.369], [s * 0.123, 0.453, 0.342], 0.018)
+  b.box(0xc78044, s * 0.123, 0.3, 0.38, 0.039, 0.065, 0.021)
+}
+b.box(0xe6bc79, 0, 0.36, 0.387, 0.092, 0.039, 0.009)
 b.mesh(chest)
 b = new Batch()
 b.ball(dark, 0, -0.02, 0, 0.206, 0.215, 0.207, 14)
@@ -95,12 +105,61 @@ for (let s of [-1, 1]) {
   let shin = b.mesh(skis)
   limbs.push({ s, ski, thigh, shin, arm, pole })
 }
-let shadow = new Batch()
-for (let j = 0; j < 20; j++) {
-  let v = (i) => [cos(i * 0.314159) * 0.57 - 0.24, 0, sin(i * 0.314159) * 0.31 + 0.03]
-  shadow.tri(0x809fc0, [-0.24, 0, 0.03], v(j), v(j + 1))
+// Project the articulated body onto the snow along the same bearing as the trees.
+const shadow = dynamic(240, 0x868297)
+function cast() {
+  const positions = shadow.attributes.position
+  let k = 0
+  root.updateMatrixWorld(true)
+  function joint(part, x = 0, y = 0, z = 0) {
+    const v = new T.Vector3(x, y, z).applyMatrix4(part.matrixWorld)
+    const h = Math.max(0.01, v.y - ground(v.x, v.z))
+    const a = v.x - 1.15 * h,
+      b = v.z + 1.27 * h
+    return [a, b]
+  }
+  function vertex(x, z) {
+    positions.setXYZ(k++, x, ground(x, z) + 0.031, z)
+  }
+  function link(a, b, r, w) {
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 0.01
+    const x = (b[1] - a[1]) / l,
+      z = (a[0] - b[0]) / l
+    for (let i = 0; i < 5; i++) {
+      const side = (j, s) => {
+        const t = j / 5,
+          o = s * mix(r, w, t)
+        vertex(mix(a[0], b[0], t) + x * o, mix(a[1], b[1], t) + z * o)
+      }
+      side(i, 1)
+      side(i, -1)
+      side(i + 1, 1)
+      side(i + 1, 1)
+      side(i, -1)
+      side(i + 1, -1)
+    }
+  }
+  link(joint(body, 0, -0.08), joint(chest, 0, 0.56), 0.215, 0.31)
+  link(joint(head, 0, -0.23), joint(head, 0, 0.04), 0.17, 0.205)
+  const [cx, cz] = joint(head, 0, 0.04)
+  for (let i = 0; i < 16; i++) {
+    const rim = (j) =>
+      vertex(cx + cos((j * Math.PI) / 8) * 0.206, cz + sin((j * Math.PI) / 8) * 0.206)
+    vertex(cx, cz)
+    rim(i)
+    rim(i + 1)
+  }
+  for (let { s, ski, thigh, shin, arm, pole } of limbs) {
+    link(joint(ski, 0, 0, -1), joint(ski, 0, 0, 0.92), 0.067, 0.067)
+    link(joint(shin), joint(shin, 0, 1), 0.093, 0.121)
+    link(joint(thigh), joint(thigh, 0, 1), 0.12, 0.121)
+    link(joint(arm), joint(arm, s * 0.155, -0.242, 0.033), 0.11, 0.1)
+    link(joint(arm, s * 0.155, -0.242, 0.033), joint(pole), 0.104, 0.082)
+    link(joint(pole), joint(pole, s * 0.23, -1.025, 0.81), 0.014, 0.012)
+  }
+  positions.needsUpdate = true
+  shadow.setDrawRange(0, k)
 }
-const shade = shadow.mesh(scene)
 function connect(m, a, b) {
   const axis = b.clone().sub(a)
   m.position.copy(a)
@@ -113,7 +172,13 @@ function pose(p, time, loc) {
     u = p.tuck,
     air = min(1, p.h * 2.8),
     br = p.brake
-  let squat = 0.17 * u + 0.135 * air + 0.07 * br + 0.1 * sin(p.land * 9.81) + 0.009 * sin(time * 5)
+  let squat =
+    0.12 * u +
+    0.065 * abs(t) +
+    0.135 * air +
+    0.07 * br +
+    0.1 * sin(p.land * 9.81) +
+    0.009 * sin(time * 5)
   const course = yaw(p.d)
   const height = (i, j) =>
     ground(loc[0] + i * cos(course) + j * sin(course), loc[2] + i * sin(course) - j * cos(course))
@@ -121,12 +186,11 @@ function pose(p, time, loc) {
   const bank = Math.atan(((height(0.45, 0) - height(-0.45, 0)) * cos(slope)) / 0.9)
   root.position.set(loc[0], loc[1] + p.h + 0.034, loc[2])
   root.rotation.set(-slope, -course, bank, 'YXZ')
-  shade.position.set(loc[0], loc[1] + 0.045, loc[2])
-  shade.rotation.copy(root.rotation)
+
   skis.rotation.y = -a
-  body.position.set(t * 0.264, 0.874 - squat, 0.108 + squat * 0.38)
-  body.rotation.z = -t * 0.36
-  chest.rotation.set(-0.238 - 0.68 * u - 0.14 * air, 0.21 * t, 0.113 * t)
+  body.position.set(t * 0.33, 0.838 - squat, 0.108 + squat * 0.38)
+  body.rotation.z = -t * 0.49
+  chest.rotation.set(-0.31 - 0.58 * u - 0.14 * air, 0.21 * t, 0.08 * t)
   head.rotation.set(0.18 + 0.46 * u, 0.2 * t, 0.144 * t)
   for (let { s, ski, thigh, shin, arm, pole } of limbs) {
     ski.position.x = s * (0.171 + 0.106 * br + 0.05 * air)
@@ -158,7 +222,7 @@ function dynamic(count, color) {
   m.geometry.attributes.position.setUsage(T.DynamicDrawUsage)
   return m.geometry
 }
-const traces = dynamic(680, 0x9bb8d9),
+const traces = dynamic(680, 0xada9bb),
   snow = dynamic(190, 0xffffff)
 function effects(p, dt) {
   if (!trail.length || p.d - trail.at(-1).d > 0.19 || Math.abs(p.x - trail.at(-1).x) > 0.21) {
@@ -221,6 +285,13 @@ function effects(p, dt) {
   pos.needsUpdate = true
   snow.setDrawRange(0, k)
 }
+export const views = ['Chase', 'Wide', 'Helmet']
+let view = 0,
+  cableStart = 0
+export function nextView() {
+  view = (view + 1) % views.length
+  return views[view]
+}
 let last = null,
   angle = 0,
   grade = 0
@@ -232,31 +303,53 @@ export function resetSnow() {
 const sky = document.getElementById('sky'),
   cue = document.getElementById('cue')
 export function render(p, now) {
-  let dt = last === null ? 0 : clamp(now - last, 0, 0.1)
+  let dt = last === null ? 0 : clamp(now - last, 0, 0.18)
   let loc = point(p.d, p.x),
     q = yaw(p.d),
     slope = pitch(p.d)
   pose(p, now, loc)
+  cast()
   effects(p, dt)
   cull(loc[0], loc[2], p.race)
+  if (p.t === 0) cableStart = now
   crowd(p)
-  let desired = q + 0.22 * p.a + 0.22 * (yaw(p.d + 21) - q)
-  angle = last === null ? desired : mix(angle, desired, 1 - Math.exp(-5 * dt))
-  grade = last === null ? slope : mix(grade, slope, 1 - Math.exp(-6 * dt))
+  cable(p.t === 0 ? now : p.t + cableStart)
+  const ready = p.t === 0,
+    helmet = view === 2,
+    wide = view === 1,
+    portrait = camera.aspect < 0.85
+  const lead = yaw(p.d + 22) - q
+  const desired = q + (helmet ? 0.56 : 0.32) * p.a + 0.25 * lead
+  angle = last === null ? desired : mix(angle, desired, 1 - Math.exp(-3.8 * dt))
+  const pitchAhead = 0.55 * slope + 0.45 * pitch(p.d + 11)
+  grade = last === null ? pitchAhead : mix(grade, pitchAhead, 1 - Math.exp(-3.2 * dt))
   last = now
-  const dist = 5.58 + 0.034 * p.v,
-    portrait = camera.aspect < 0.86
-  const above = 1.49 + 0.35 * p.h + (p.t > 0 ? 0.6 : 0)
-  const back = dist * cos(grade) - above * sin(grade)
-  const cx = loc[0] - sin(angle) * back,
-    cz = loc[2] + cos(angle) * back
-  const cy = max(ground(cx, cz) + 1.16, loc[1] + dist * sin(grade) + above * cos(grade))
-  camera.position.set(cx, cy, cz)
-  const drop = Math.atan2(cy - loc[1] - 0.46 * p.h, back)
-  const tilt =
-    drop - Math.atan((portrait ? 0.21 : 0.238) * 2 * Math.tan((camera.fov * Math.PI) / 360))
-  camera.rotation.set(-tilt, -angle, 0, 'YXZ')
-  sky.style.backgroundPosition = 72 - 47 * angle + '% ' + (16 + 92 * (tilt - 0.42)) + '%'
+  root.visible = !helmet
+  const opening = ready ? 1 : Math.max(0, 1 - p.t / 1.3) ** 2
+  let tilt,
+    look = angle
+  if (helmet) {
+    camera.position.set(loc[0], loc[1] + 1.61 + p.h * 0.8 - 0.35 * p.tuck, loc[2])
+    tilt = 0.82 * grade + 0.065
+  } else {
+    const dist = (wide ? 11.9 : 7.85) + 0.036 * p.v - opening * (wide ? 1.7 : 1.08)
+    const above = (wide ? 3.44 : 2.04) + 0.34 * p.h - opening * (wide ? 1.34 : 0.78)
+    const back = dist * cos(grade) - above * sin(grade)
+    const orbit = angle + (portrait ? 0 : 0.215 * opening)
+    const cx = loc[0] - sin(orbit) * back,
+      cz = loc[2] + cos(orbit) * back
+    const cy = max(ground(cx, cz) + 1.06, loc[1] + dist * sin(grade) + above * cos(grade))
+    camera.position.set(cx, cy, cz)
+    const drop = Math.atan2(cy - loc[1] - 0.51 * p.h, back)
+    tilt =
+      drop -
+      Math.atan(
+        (portrait ? 0.182 - opening * 0.072 : 0.252) * 2 * Math.tan((camera.fov * Math.PI) / 360),
+      )
+    look = orbit - (portrait ? 0 : Math.min(0.34, camera.aspect * 0.22)) * opening
+  }
+  camera.rotation.set(-tilt, -look, 0, 'YXZ')
+  light(camera, look, tilt)
   draw()
   let g = gates[p.passed]
   cue.hidden = !p.race || !g || !p.t || g.d - p.d < 6 || p.d >= 1200

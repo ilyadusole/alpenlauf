@@ -54,5 +54,12 @@ for (let mode of ['straight', 'race', 'right', 'left', 'tuck']) {
   assert.equal(p.d, finish)
   if (p.race) assert.equal(p.hits, 16)
   else assert.equal(p.passed, 0)
-  if (mode === 'tuck') assert.ok(p.stamps & 4)
+  if (mode === 'straight') {
+    assert.ok(p.t > 100 && p.t < 135)
+    assert.ok(p.top * 3.6 < 50)
+  }
+  if (mode === 'tuck') {
+    assert.ok(p.stamps & 4)
+    assert.ok(p.top * 3.6 > 60 && p.top * 3.6 < 85)
+  }
 }

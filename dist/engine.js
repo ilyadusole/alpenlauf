@@ -1,9 +1,10 @@
+import { snowPixels, orient, drawForest } from './winter.js'
 import * as T from './three.module.min.js'
 import { min, max, clamp, mix } from './art.js'
 export { T }
 export const scene = new T.Scene(),
   camera = new T.PerspectiveCamera(63, 1, 0.14, 29000)
-scene.fog = new T.Fog(0xcbe3f5, 140, 1550)
+scene.fog = new T.Fog(0xe3cfd0, 45, 680)
 const view = document.querySelector('#view')
 const gl = view.getContext('webgl2', { antialias: true, alpha: true })
 const gpu = gl
@@ -142,8 +143,10 @@ export function size(w, h) {
   } else software.resize(w, h)
 }
 export function draw() {
-  if (gpu) gpu.render(scene, camera)
-  else software.render()
+  if (gpu) {
+    orient(camera)
+    gpu.render(scene, camera)
+  } else software.render()
 }
 // The same Three.js scene and camera can be used without a graphics driver.
 // Rasterise flat shaded triangles after clipping against the near plane.
@@ -158,7 +161,7 @@ function softwareRenderer() {
   const mat = new T.Matrix4(),
     frustum = new T.Frustum()
   function resize(w, h) {
-    const ratio = min(1.6, Math.sqrt(440000 / (w * h)))
+    const ratio = min(1.6, Math.sqrt(630000 / (w * h)))
     W = view.width = Math.round(w * ratio)
     H = view.height = Math.round(h * ratio)
     img = ctx.createImageData(W, H)
@@ -258,7 +261,8 @@ function softwareRenderer() {
       mat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
     )
     scene.traverseVisible((m) => {
-      if (!m.isMesh || (m.frustumCulled && !frustum.intersectsObject(m))) return
+      if (m.userData.forest || !m.isMesh || (m.frustumCulled && !frustum.intersectsObject(m)))
+        return
       const e = mat.multiplyMatrices(camera.matrixWorldInverse, m.matrixWorld).elements
       const geo = m.geometry,
         p = geo.attributes.position.array,
@@ -291,9 +295,13 @@ function softwareRenderer() {
           by = e[1] * x1 + e[5] * y1 + e[9] * z1 + e[13],
           cy = e[1] * x2 + e[5] * y2 + e[9] * z2 + e[13]
         let rgb = cols[j],
-          u = clamp(((a + b + d) / 3 - 140) / 1410, 0, 1)
-        if (m.material.fog && u > 0) rgb = blend(rgb, 0xcbe3f5, u * u * (3 - 2 * u))
-        let color = 0xff000000 | ((rgb & 255) << 16) | (rgb & 65280) | (rgb >> 16)
+          u = clamp(((a + b + d) / 3 - 45) / 635, 0, 1)
+        if (m.material.fog && u > 0) rgb = blend(rgb, 0xe3cfd0, u * u * (3 - 2 * u))
+        let color =
+          (m.userData.snow ? 0xfe000000 : 0xff000000) |
+          ((rgb & 255) << 16) |
+          (rgb & 65280) |
+          (rgb >> 16)
         if (min(a, b, d) < camera.near)
           clip(
             [
@@ -306,6 +314,8 @@ function softwareRenderer() {
         else tri(ax, ay, a, bx, by, b, cx, cy, d, color)
       }
     })
+    snowPixels(pixels, zbuffer, W, H, f, camera)
+    drawForest(pixels, zbuffer, W, H, f, camera)
     ctx.putImageData(img, 0, 0)
   }
   return { resize, render }

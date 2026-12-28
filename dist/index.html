@@ -707,11 +707,13 @@
         }
       }
     </style>
+    <link rel="stylesheet" href="alpine.css" />
   </head>
   <body>
     <div id="sky"></div>
     <canvas id="view" aria-label="Downhill skiing on Gasselhöhe"></canvas>
     <div id="cue" hidden></div>
+    <div id="veil"></div>
     <header>
       <div class="brand">
         <svg viewBox="0 0 56 34">
@@ -721,6 +723,12 @@
         >Alpenlauf
       </div>
       <nav>
+        <button id="camera" title="Change camera · V" aria-label="Change camera">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11H2V8z" />
+            <circle cx="12" cy="13" r="4" />
+          </svg>
+        </button>
         <button id="help" aria-label="Controls" title="Controls">
           <svg viewBox="0 0 24 24">
             <path d="M8 8a4 4 0 1 1 6 3.5c-2 1-2 2-2 3M12 19h.01" stroke-width="2.7" />
@@ -740,21 +748,27 @@
         </button>
       </nav>
     </header>
-    <footer id="lobby">
+    <section id="lobby" hidden>
       <div id="course">
-        <h1><i class="dot"></i>Gasselhöhe</h1>
-        <div class="meta">1,200 m <span>·</span> 424 m drop <span>·</span> Reiteralm</div>
+        <div class="location"><i></i> Reiteralm &nbsp; / &nbsp; Austria</div>
+        <h1>Gasselhöhe</h1>
+        <div class="meta">
+          <svg viewBox="0 0 24 24"><path d="M3 5h7l5 14h6M3 2v6M21 16v6" /></svg>1,200 m run
+          <span></span
+          ><svg viewBox="0 0 24 24"><path d="M5 4h14M5 20h14M12 4v12m-4-4 4 4 4-4" /></svg>424 m
+          drop
+        </div>
       </div>
       <div id="modes">
         <button class="chosen" id="free">Free ski</button><button id="race">Slalom</button>
       </div>
-    </footer>
-    <div id="startPane">
-      <button id="start" class="primary">
-        <svg viewBox="0 0 24 24"><path d="M5 4v16l15-8z" /></svg>Start run
-      </button>
-      <div id="hint">or press <kbd>Space</kbd></div>
-    </div>
+      <div id="startPane">
+        <button id="start" class="primary">
+          Start run <svg viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7" /></svg>
+        </button>
+        <div id="hint"></div>
+      </div>
+    </section>
     <div id="hud" hidden>
       <div class="stat"><span id="speed">0</span> <small>km/h</small></div>
       <div id="progress">

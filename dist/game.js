@@ -1,4 +1,4 @@
-import { render, resetSnow, size } from './world.js'
+import { render, resetSnow, size, nextView } from './world.js'
 import { fresh, step, finish, gates, badges } from './ski.js'
 const $ = (id) => document.getElementById(id),
   show = (id, visible) => ($(id).hidden = !visible)
@@ -6,15 +6,14 @@ import { pitch, route } from './course.js'
 let race = false
 function switchMode(on) {
   race = on
+  document.body.classList.toggle('racing', race)
   p.race = on
   for (let id of ['free', 'race']) {
     const selected = (id === 'race') === race
     $(id).classList.toggle('chosen', selected)
     $(id).setAttribute('aria-pressed', selected)
   }
-  $('hint').innerHTML = race
-    ? '16 gates · Best ' + (best ? time(best) : '--:--.--')
-    : 'or press <kbd>Space</kbd>'
+  $('hint').innerHTML = race ? '16 gates · Best ' + (best ? time(best) : '--:--.--') : ''
 }
 $('free').onclick = () => {
   switchMode(false)
@@ -102,9 +101,9 @@ function noise() {
   if (!wind) return
   let v = state === 'run' && sound ? p.v / 29 : 0
   low.frequency.setTargetAtTime(410 + v * 560, ac.currentTime, 0.15)
-  wind.gain.setTargetAtTime(v * 0.31, ac.currentTime, 0.07)
+  wind.gain.setTargetAtTime(v * 0.2, ac.currentTime, 0.07)
   skid.gain.setTargetAtTime(
-    p.h ? 0 : v * (0.018 + 0.17 * p.brake + 0.13 * Math.abs(p.turn) + p.land * 0.3),
+    p.h ? 0 : v * (0.024 + 0.13 * p.brake + 0.092 * Math.abs(p.turn) + p.land * 0.3),
     ac.currentTime,
     0.04,
   )
@@ -133,12 +132,41 @@ document.onfullscreenchange = () => {
   $('full').title = document.fullscreenElement ? 'Exit full screen' : 'Full screen'
   $('full').setAttribute('aria-label', $('full').title)
 }
+// Measure a drag relative to the press point. Lifting the finger releases the edge.
+let dragId = null,
+  dragOrigin = 0,
+  analog = 0
+const snowSurface = $('view')
+snowSurface.onpointerdown = (e) => {
+  if (state !== 'run' || dragId !== null || e.button !== 0) return
+  snowSurface.setPointerCapture(e.pointerId)
+  dragId = e.pointerId
+  dragOrigin = e.clientX
+}
+snowSurface.onpointermove = (e) => {
+  if (e.pointerId !== dragId) return
+  const dx = e.clientX - dragOrigin
+  analog = Math.sign(dx) * Math.min(1, Math.max(0, Math.abs(dx) - 5) / Math.min(134, W * 0.19))
+}
+snowSurface.onpointerup =
+  snowSurface.onlostpointercapture =
+  snowSurface.onpointercancel =
+    (e) => {
+      if (e.pointerId === dragId) {
+        dragId = null
+        analog = 0
+      }
+    }
 function clearKeys() {
+  dragId = null
+  analog = 0
   keys = {}
   document.querySelectorAll('.down').forEach((e) => e.classList.remove('down'))
 }
 function ui() {
   clearKeys()
+  document.body.dataset.mode = state
+  show('camera', state === 'run' || state === 'lobby')
   document.activeElement?.blur()
   document.body.classList.toggle('mobile', mobile)
   for (let id of ['lobby', 'startPane']) show(id, state === 'lobby')
@@ -168,7 +196,7 @@ function reset(next) {
   if (state === 'run') {
     audio()
     p.v = 3.8
-    bell(630)
+    if (race) bell(630)
   }
   render(p, now)
 }
@@ -206,7 +234,7 @@ function pause() {
   state = 'pause'
   panel(
     'Paused',
-    item('Time', time(p.t)) +
+    (race ? item('Time', time(p.t)) : '') +
       (race ? item('Gates cleared', p.hits + ' / 16') : '') +
       item('Distance left', Math.ceil(finish - p.d) + ' m') +
       (race ? '' : stamps()) +
@@ -226,7 +254,7 @@ function guide() {
     'Controls',
     (race
       ? '<p>Pass between each pair of flags. Each missed gate adds three seconds.</p>'
-      : '<p>Hold to carve, release to traverse. Turn the other way to point downhill. Brake to slow down and enjoy the view. Pause to see three optional mountain stamps.</p>') +
+      : '<p>Glide downhill automatically. Hold left or right to carve, then release to ease back downhill. Hold the brake to stop and take in the view.</p>') +
       '<div id="tabs"></div><div id="rows"></div><details><summary>Reiteralm map credits</summary><p>Adapted from <a href="https://github.com/jonsole/rc-flight-sim/blob/dev/src/locations/reiteralm.json" target="_blank">jonsole/rc-flight-sim</a>. Smoothed terrain with 1.3× vertical scale. Heights © BEV, CC BY 4.0. Distant mountains from Mapzen Terrain Tiles. Pistes, lifts and buildings © OpenStreetMap contributors. <a href="map/credits.html" target="_blank">Data and licences</a></p></details>',
     'Got it',
     () => {
@@ -239,9 +267,10 @@ function guide() {
   )
   let types = ['Keyboard', 'Touch', 'Gamepad']
   let rows = [
-    ['Carve', 'A / D or ← / →', 'Left / right', 'Left stick'],
+    ['Carve', 'A / D or ← / →', 'Drag or tap arrows', 'Left stick'],
     ['Tuck for speed', 'W or ↑', 'Tuck', 'Right trigger'],
     ['Brake', 'S or ↓', 'Brake', 'Left trigger'],
+    ['Camera', 'V', 'Camera icon', 'X'],
     ['Jump', 'Space', 'Jump', 'A'],
     ['Pause', 'Esc or P', 'Pause icon', 'Start'],
     ['Restart', 'R', 'Pause menu', 'Y'],
@@ -260,7 +289,6 @@ function guide() {
 function end() {
   state = 'end'
   if (!race) {
-    bell(930)
     panel(
       'Down in the valley',
       item('Distance', '1,200 m') +
@@ -310,7 +338,16 @@ $('start').onclick = start
 $('pause').onclick = pause
 $('home').onclick = lobby
 $('help').onclick = guide
+function cameraView() {
+  const name = nextView()
+  $('camera').setAttribute('title', name + ' view · V')
+  $('camera').blur()
+  toast(name)
+  render(p, now)
+}
+$('camera').onclick = cameraView
 function action(k) {
+  if (k === 'KeyV' && (state === 'run' || state === 'lobby')) cameraView()
   if (k === 'Escape' || k === 'KeyP') {
     if (state === 'run') pause()
     else if (state === 'pause') resume()
@@ -370,6 +407,7 @@ function controls() {
     [0, 'Space'],
     [9, 'Escape'],
     [3, 'KeyR'],
+    [2, 'KeyV'],
   ]) {
     if (press(i) && !oldPad[i]) action(k)
     oldPad[i] = press(i)
@@ -378,6 +416,7 @@ function controls() {
   return {
     steer:
       +(keys.KeyD || keys.ArrowRight || false) - +(keys.KeyA || keys.ArrowLeft || false) ||
+      analog ||
       (Math.sign(stick) * Math.max(0, Math.abs(stick) - 0.11)) / 0.89,
     brake: keys.KeyS || keys.ArrowDown ? 1 : game?.buttons[6]?.value || 0,
     tuck: keys.KeyW || keys.ArrowUp ? 1 : game?.buttons[7]?.value || 0,
@@ -389,13 +428,7 @@ function toast(msg) {
   msgUntil = now + 1.12
 }
 function notify(what) {
-  if (!race) {
-    if (what !== 'land') {
-      toast('★ ' + what)
-      bell(890)
-    }
-    return
-  }
+  if (!race) return
   if (what === 'miss') toast('Missed  +3 s')
   if (what === 'hit') {
     toast('Gate ' + p.passed + '  ✓')

@@ -1,6 +1,6 @@
 # Alpenlauf
 
-An original, single-player Three.js ski game. The playable run follows a 1,200 m section of the Gasselhöhe World Cup piste at Reiteralm. Its 424 m drop uses 1.3× vertical relief. The skier follows the bends in the piste, with assisted edge recovery. Lifts and chalets are scenery. Other skiers have no collision penalty.
+An original, single-player Three.js ski game. The playable run follows a 1,200 m section of the Gasselhöhe World Cup piste at Reiteralm. Its 424 m drop uses 1.3× vertical relief. The skier follows the bends in the piste, with assisted edge recovery. Lifts and chalets are scenery. A fictional gondola crosses the run near the start. Other skiers have no collision penalty.
 
 ## Play locally
 
@@ -14,7 +14,7 @@ On Windows you can use `py` in place of `python`. Open [localhost](http://localh
 
 ## Skiing
 
-Start in **Free ski** for a relaxed descent with other skiers. Try linking two carves, landing a jump and reaching 85 km/h. Pause to see the stamps earned on the current run. In **Slalom**, steer between each pair of matching flags. A miss adds three seconds. The best time is saved in the browser.
+Start in **Free ski** for a relaxed descent with other skiers. Gravity starts you gliding. Release the steering to ease back downhill. Try linking two carves, landing a jump and tucking to reach 60 km/h. Pause to see the stamps earned on the current run. In **Slalom**, steer between each pair of matching flags. A miss adds three seconds. The best time is saved in the browser.
 
 | Move | Keyboard | Gamepad |
 | --- | --- | --- |
@@ -23,10 +23,11 @@ Start in **Free ski** for a relaxed descent with other skiers. Try linking two c
 | Tight turn | Hold Shift while turning | Right bumper |
 | Brake | S or down | Left trigger |
 | Tuck | W or up | Right trigger |
+| Chase, wide or helmet view | V | X |
 | Pause | P or Esc | Start |
 | Restart | R | Y |
 
-Touch controls appear on touch devices. Hold a turn, release to traverse, then steer the other way to swing back downhill. Brake to slow down or stop. The current prototype has no Wii Remote integration.
+Touch controls appear on touch devices. Drag sideways on the slope to steer proportionally with a finger or mouse. Brake to slow down or stop. The current prototype has no Wii Remote integration.
 
 ## Development
 
@@ -36,6 +37,7 @@ Run `node tests/run.mjs` with Node 22 or newer. Tests cover the course profile, 
 - `dist/game.js` handles input, audio effects, menus and scoring.
 - `dist/course.js` samples route and terrain data.
 - `dist/engine.js` owns the Three.js scene, mesh helpers, WebGL renderer and software fallback.
+- `dist/light.js` and `dist/winter.js` create the sky, conifers and world-space snow textures.
 - `dist/mountain.js` builds terrain, scenery, lifts and course markers.
 - `dist/world.js` animates the skier, follow camera, snow effects and other skiers.
 

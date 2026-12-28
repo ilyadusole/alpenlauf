@@ -1,3 +1,4 @@
+import { groom as dress, plant } from './winter.js'
 import { T, Batch, scene, tint, blend, lowDetail } from './engine.js'
 import { rnd, cos, sin, clamp, mix, PI, abs, min, max } from './art.js'
 import { point, route, ground, edges, heights, peaks, nearY, width, map, yaw } from './course.js'
@@ -15,7 +16,7 @@ function light(a, b, c) {
 }
 function mountains() {
   const distant = new Batch()
-  const step = lowDetail ? 2 : 1
+  const step = 1
   for (let j = 0; j < 160; j += step)
     for (let i = 0; i < 160; i += step) {
       const pt = (i, j) => [(i - 80) * 192, peaks[j * 161 + i] * 0.13, (j - 80) * 192]
@@ -24,13 +25,18 @@ function mountains() {
         c = pt(i + step, j + step),
         d = pt(i, j + step)
       if (Math.abs(a[0]) < 1344 && Math.abs(a[2]) < 1344) continue
-      const haze = clamp(Math.hypot(a[0], a[2]) / 22000, 0.14, 0.79)
-      const col = blend(0x4583a5, 0xf7fbff, clamp((a[1] + 175) / 790, 0, 1))
+      const haze = clamp(Math.hypot(a[0], a[2]) / 21000, 0.13, 0.82)
+      const col = blend(0x555975, 0xe4d3cb, clamp((a[1] + 175) / 790, 0, 1))
       for (let q of [
         [a, b, c],
         [a, c, d],
-      ])
-        distant.tri(blend(tint(col, light(...q)), 0xc3e2fc, haze), ...q)
+      ]) {
+        const sun = clamp((light(...q) - 0.93) * 4, 0, 1)
+        const alpine = clamp((a[1] + 60) / 590, 0, 1)
+        const slope = blend(tint(col, 0.89 + sun * 0.32), 0xffd3ab, sun * (0.37 + 0.48 * alpine))
+        const glow = clamp(1 - Math.abs(a[0] + a[2] * 0.8) / 9000, 0, 1)
+        distant.tri(blend(slope, blend(0xbcb2c6, 0xffd3af, glow), haze * 0.6 + 0.2), ...q)
+      }
     }
   distant.mesh(scene, true)
   const valley = new Batch()
@@ -42,7 +48,7 @@ function mountains() {
         b = pt(i + 32, j),
         c = pt(i + 32, j + 32),
         d = pt(i, j + 32)
-      let col = blend(0x74a0b5, 0xe3f2ff, 0.23 + rnd() * 0.4)
+      let col = blend(0x787290, 0xaaa2b5, 0.23 + rnd() * 0.4)
       valley.tri(tint(col, light(a, b, c)), a, b, c)
       valley.tri(tint(col, light(a, c, d)), a, c, d)
     }
@@ -61,7 +67,7 @@ function mountains() {
               d = pt(u, v + res)
             let edge = (edges[v * 289 + u] + edges[v * 289 + u + 290]) / 20
             const groom = clamp((edge + 3) / 13, 0, 1)
-            const snow = blend(0xeaf5ff, 0xbad8f2, groom)
+            const snow = blend(0xfffbfb, 0xc3c8e9, groom)
             for (let q of [
               [a, b, c],
               [a, c, d],
@@ -70,7 +76,7 @@ function mountains() {
               patch.tri(
                 tint(
                   snow,
-                  0.95 + (k - 0.96) * (0.32 + groom * 0.45) + ((u * 113 + v * 29) % 17) * 0.001,
+                  0.978 + (k - 0.97) * (0.18 + groom * 0.4) + ((u * 113 + v * 29) % 17) * 0.001,
                 ),
                 ...q,
               )
@@ -86,77 +92,10 @@ function mountains() {
               for (let v of [j, min(344, j + 16)]) skirt(at(i + k, v), at(i + k + res, v))
               if (j + k < 344) for (let u of [i, i + 16]) skirt(at(u, j + k), at(u, j + k + res))
             }
-          tile(patch.mesh(), i * 4 - 384, j * 4 + 256, res === 1 ? 128 : -128)
-        } else patch.mesh()
+          tile(dress(patch.mesh()), i * 4 - 384, j * 4 + 256, res === 1 ? 128 : -128)
+        } else dress(patch.mesh())
       }
     }
-}
-function pine(b, x, z, h, r, far) {
-  let y = ground(x, z) - 0.42
-  const cone = (base, size, top, color, n, wave) => {
-    let last
-    for (let i = 0; i <= n; i++) {
-      let a = (i * 2 * PI) / n,
-        rad = size * (1 + (i % 2) * 0.16)
-      let next = [x + rad * cos(a), base + (i % 2) * wave, z + rad * sin(a)]
-      if (last)
-        b.tri(tint(color, 0.9 + 0.17 * cos(a) + 0.055 * sin(a) + rnd() * 0.07), last, next, [
-          x,
-          top,
-          z,
-        ])
-      last = next
-    }
-  }
-  if (!far) b.rod(0x57433e, [x, y - 0.55, z], [x, y + h * 0.32, z], r * 0.113, r * 0.085, 5)
-  if (!far) {
-    const shadow = (a, b) => [x + a, ground(x + a, z + b) + 0.062, z + b]
-    for (let i = 0; i < 9; i++) {
-      const v = (j) => shadow(-j * h * 0.083, r * (1 - j * 0.1))
-      const w = (j) => shadow(-j * h * 0.083, -r * (1 - j * 0.1))
-      b.quad(0xa3c4e0, v(i), v(i + 1), w(i + 1), w(i))
-    }
-  }
-  let n = far ? 2 : lowDetail ? 3 : 5
-  for (let i = 0; i < n; i++) {
-    let base = y + h * (0.095 + i * (0.75 / n)),
-      sz = r * 1.31 * (1 - (i * 0.735) / n),
-      top = min(y + h, base + h * (far ? 0.55 : 0.35))
-    cone(base, sz, top, 0x155066, far ? 5 : 10, sz * 0.18)
-    cone(base + h * 0.06, sz * 0.895, top + 0.27, 0xd7edff, far ? 5 : 10, sz * 0.12)
-  }
-}
-function trees() {
-  const bins = new Map()
-  // Add small groups of ornamental firs just outside the safety net.
-  const trees = map.trees.slice()
-  for (let side of [-1, 1])
-    for (let d = -7; d < 1220; d += 25 + rnd() * 45) {
-      if (rnd() < 0.27) continue
-      for (let i = 0; i < 6; i++) {
-        const k = d + i * 4.5
-        let [x, , z] = point(k, side * (width(k) + 4 + rnd() * 13))
-        const h = 6 + rnd() * 8
-        trees.push([x, z, h, h * (0.134 + rnd() * 0.07)])
-      }
-    }
-  for (let [x, z, h, r] of trees) {
-    let key = [Math.floor(x / 50), Math.floor(z / 50)].join(',')
-    if (!bins.has(key)) bins.set(key, [])
-    bins.get(key).push([x, z, h, r])
-  }
-  for (let chars of bins.values()) {
-    const hi = new Batch(),
-      lo = new Batch()
-    for (let [x, z, h, r] of chars) {
-      pine(hi, x, z, h, r, false)
-      pine(lo, x, z, h, r, true)
-    }
-    let [x, z] = chars[0]
-    let cutoff = lowDetail ? 90 : 160
-    tile(hi.mesh(), x, z, cutoff)
-    tile(lo.mesh(), x, z, -cutoff)
-  }
 }
 function chalet(b, x, z, h, w) {
   let y = ground(x, z),
@@ -219,6 +158,53 @@ function objects() {
   }
   batch.mesh()
 }
+// A scenic gondola line for the playable run. The three mapped chairlifts remain in the valley.
+const cabins = []
+function skyway() {
+  const b = new Batch()
+  const a = new T.Vector3(...point(64, -82)),
+    c = new T.Vector3(...point(64, 82))
+  const altitude = Math.max(a.y, c.y, point(64)[1]) + 21
+  a.y = altitude - 4
+  c.y = altitude + 5
+  const path = (u, s) =>
+    new T.Vector3().lerpVectors(a, c, u).add(new T.Vector3(0, -6 * u * (1 - u) * 4, s * 3))
+  for (let end of [a, c]) {
+    let { x, y, z } = end
+    b.rod(0x403843, [x, ground(x, z) - 1, z], [x, y, z], 1, 0.52)
+    b.box(0x463d44, x, y, z, 2, 0.68, 8)
+  }
+  for (let s of [-1, 1]) {
+    for (let i = 0; i < 24; i++)
+      b.rod(0x373543, path(i / 24, s).toArray(), path((i + 1) / 24, s).toArray(), 0.059, 0.059, 4)
+    const cabin = new Batch()
+    cabin.rod(0x303444, [0, 0, 0], [0, -1.65, 0], 0.075)
+    cabin.box(0x293545, 0, 0, 0, 1.4, 0.28, 0.4)
+    cabin.box(0xffebcd, 0, -1.67, 0, 3.05, 0.19, 2.51)
+    cabin.box(0x8c2522, 0, -1.83, 0, 3.08, 0.21, 2.5)
+    cabin.box(0x243646, 0, -2.54, 0, 2.99, 1.27, 2.41)
+    cabin.box(0xd54121, 0, -3.58, 0, 3.06, 0.83, 2.46)
+    cabin.box(0x512f34, 0, -4.06, 0, 2.68, 0.16, 2.11)
+    for (let side of [-1, 1]) {
+      for (let x of [-1.48, 0, 1.48]) cabin.box(0x8c3429, x, -2.54, side * 1.22, 0.074, 1.45, 0.07)
+      cabin.box(0xffcc90, 0, -3.37, side * 1.25, 3, 0.085, 0.04)
+      cabin.box(0x7893a1, 0, -2.13, side * 1.21, 2.9, 0.23, 0.04)
+    }
+    for (let i = 0; i < 3; i++) {
+      const m = cabin.mesh()
+      m.rotation.y = -yaw(64)
+      cabins.push((t) => {
+        const u = ((i + 0.54 + s * 0.17 + t * s * 0.049 + 300) % 3) / 3
+        m.position.copy(path(u, s))
+        m.visible = u > 0.004 && u < 0.996
+      })
+    }
+  }
+  b.mesh()
+}
+export function cable(time) {
+  for (let move of cabins) move(time)
+}
 function sign(b, d, u, w, h, bottom, col, side = 1) {
   const pt = (x, y) => point(d, u + x * side, y)
   const panel = (x1, x2, y1, y2, c) => b.quad(c, pt(x1, y1), pt(x1, y2), pt(x2, y2), pt(x2, y1))
@@ -247,12 +233,12 @@ function course() {
     for (let s of [-1, 1])
       for (let i = d; i < d + 40; i += 4) {
         const pt = (k, y) => point(k, s * (width(k) - 0.06), y)
-        if (i % 160 < 68 || i > 1100) {
-          b.rod(0xdb3724, pt(i, -0.14), pt(i, 1.38), 0.046)
+        if (i > 45 && i % 240 < 40) {
+          b.rod(0x8f4938, pt(i, -0.14), pt(i, 1.38), 0.046)
           for (let j = 0; j < 6; j++) {
             const a = 0.2 + j * 0.2
             b.quad(
-              j === 5 ? 0xe94024 : 0xfa6b40,
+              j === 5 ? 0xe94024 : 0xce7a55,
               pt(i, a),
               pt(i + 4, a),
               pt(i + 4, a + 0.055),
@@ -261,26 +247,18 @@ function course() {
           }
           for (let j = 0; j < 10; j++) {
             let k = i + j * 0.4
-            b.quad(0xf77b58, pt(k, 0.2), pt(k + 0.032, 0.2), pt(k + 0.032, 1.2), pt(k, 1.2))
+            b.quad(0xad6855, pt(k, 0.2), pt(k + 0.032, 0.2), pt(k + 0.032, 1.2), pt(k, 1.2))
           }
         } else if (!(i % 12)) {
-          b.rod(0x165196, pt(i, -0.2), pt(i, 1.65), 0.065)
+          b.rod(0x405a61, pt(i, -0.2), pt(i, 1.65), 0.065)
           b.rod(0xffffff, pt(i, 1.4), pt(i, 1.62), 0.071)
         }
       }
-    for (let j = -4; j <= 4; j++) {
-      let curve = (i, o) => point(i, j * 3.8 + o + 0.38 * sin(i * 0.042), 0.034)
-      for (let i = d; i < d + 40; i += 2) {
-        b.quad(0xcddff1, curve(i, 0), curve(i + 2, 0), curve(i + 2, 0.047), curve(i, 0.047))
-      }
-    }
     let [x, y, z] = point(d + 20)
     tile(b.mesh(), x, z, 190)
   }
   let b = new Batch()
   for (let s of [-1, 1]) sign(b, 5.4, s * 5.6, 1.12, 4, 0.55, 0xff4823, s)
-  b.mesh()
-  b = new Batch()
   for (let g of gates) {
     let col = g.red ? 0xf94324 : 0x116cf0
     for (let s of [-1, 1]) {
@@ -311,8 +289,9 @@ function course() {
 let raceMesh
 export function build() {
   mountains()
-  trees()
+  plant(scene)
   objects()
+  skyway()
   course()
 }
 export function cull(x, z, race) {
