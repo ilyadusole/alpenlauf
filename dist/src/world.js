@@ -552,10 +552,37 @@ export class World {
     const a = sin(x / 43 + 1.7 * sin(z / 67)) * sin(z / 49 + 1.9 * sin(x / 73)), b = sin(x / 15 + 1.3 * sin(z / 21)) * sin(z / 17 + 1.5 * sin(x / 23))
     return clamp(0.5 + 0.5 * a + 0.16 * b + 0.22 * this.sample(this.forest, x, z) - 0.5 * this.sample(this.scour, x, z) - 0.6 * this.sample(this.slush, x, z) + 1.5 * this.fresh)
   }
+  // The nearest point on a run or trail: how far along it is, and how far outside its edge you are.
+  beside(path, x, z) {
+    let s = 0, w = 0, near = Infinity
+    for (let i = 1; i < path.pts.length; i++) {
+      const a = path.pts[i - 1], b = path.pts[i], dx = b.x - a.x, dz = b.z - a.z
+      const t = clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)), d = hypot(x - a.x - dx * t, z - a.z - dz * t)
+      if (d < near) [near, s, w] = [d, mix(a.s, b.s, t), mix(a.w, b.w, t)]
+    }
+    return { s, edge: near - w }
+  }
+  // The trail nearest to you, not just any that is close, and how far along it you are.
+  #trailAt(x, z) {
+    let trail, trailAlong = 0, best = 5
+    for (const t of this.trails) {
+      const q = this.beside(t, x, z)
+      if (q.edge < best) [trail, trailAlong, best] = [t, q.s, q.edge]
+    }
+    return { trail, trailAlong }
+  }
+  #bridgeAt(x, z) {
+    return (this.bridges || []).find((b) => abs((x - b.x) * b.dx + (z - b.z) * b.dz) <= b.reach && abs((x - b.x) * b.dz - (z - b.z) * b.dx) <= b.half + 0.4)
+  }
   // The snow underfoot: its main type, and how deep a ski sinks (0..1).
   surface(x, z, y) {
     const s = (layer) => this.sample(layer, x, z)
-    if (y !== undefined && this.deck(x, z, y)) return { type: 'corduroy', ...SNOW.corduroy, deep: 0, packed: 1, edge: -4, run: this.runs.find((r) => r.n === this.bridges[0].over) }
+    // At a bridge two pistes lie above each other: the height tells which one you are on.
+    const bridge = y === undefined ? null : this.#bridgeAt(x, z), high = bridge && this.deck(x, z, y)
+    if (high) {
+      const run = this.runs.find((r) => r.n === high.b.over)
+      return { type: 'corduroy', ...SNOW.corduroy, deep: 0, packed: 1, edge: -4, run, along: this.beside(run, x, z).s }
+    }
     const edge = s(this.edge), ice = s(this.ice), mogul = s(this.mogul), scour = s(this.scour), slush = s(this.slush), off = smooth(-0.5, 1.5, edge)
     const trail = smooth(3, -1, s(this.trailEdge)), packed = max(this.tracks.get(this.#cell(x, z)) || 0, trail * 0.75)
     const deep = off * clamp(s(this.drift) + 0.25) * (1 - scour) * (1 - 0.6 * packed)
@@ -564,8 +591,13 @@ export class World {
     else if (mogul > 0.4) type = 'mogul'
     else if (off > 0.5) type = scour > 0.5 ? 'crust' : slush > 0.75 ? 'slush' : 'powder'
     else if (slush > 0.62) type = 'slush'
-    const run = edge < 6 ? this.pistes[this.runAt[clamp(Math.round((z - Z0) / CELL), 0, GRID - 1) * GRID + clamp(Math.round((x - X0) / CELL), 0, GRID - 1)] - 1] : undefined
-    return { type, ...SNOW[type], deep: type === 'powder' ? max(0.12, deep) : 0, light: type === 'powder' ? this.softness(x, z) : 0, packed, edge, run, trail: trail > 0.5 ? this.trails.find((t) => t.pts.some((p) => abs(p.x - x) < 9 && abs(p.z - z) < 9)) : undefined }
+    const cell = clamp(Math.round((z - Z0) / CELL), 0, GRID - 1) * GRID + clamp(Math.round((x - X0) / CELL), 0, GRID - 1)
+    let run = edge < 6 ? this.pistes[this.runAt[cell] - 1] : undefined, along = this.along[cell]
+    if (bridge) {
+      const below = this.runs.find((r) => r.n === bridge.under), q = this.beside(below, x, z)
+      if (q.edge < 1.5) [run, along] = [below, q.s]
+    }
+    return { type, ...SNOW[type], deep: type === 'powder' ? max(0.12, deep) : 0, light: type === 'powder' ? this.softness(x, z) : 0, packed, edge, run, along, ...(trail > 0.5 && this.#trailAt(x, z)) }
   }
   #cell(x, z) {
     return floor((x - X0) / 1.5) * 8192 + floor((z - Z0) / 1.5)

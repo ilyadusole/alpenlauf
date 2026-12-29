@@ -14,7 +14,8 @@ import { Powder, Spindrift, Snowfall, Smoke } from './effects.js'
 import { Eye, VIEWS } from './camera.js'
 import { Sound } from './audio.js'
 import { Input } from './input.js'
-import { readSave } from './save.js'
+import { readSave, keepKnown } from './save.js'
+import { Passages } from './passage.js'
 import { Meter } from './meter.js'
 import { drawMap, toMap, MAP_W, MAP_H, COLOURS } from './map.js'
 import { Pace, limits } from './pace.js'
@@ -92,7 +93,12 @@ async function start() {
   if (saved.weather) weather.set(saved.weather)
   weather.look = null
   weather.hurry()
+  const names = (list) => list.map((t) => t.name)
+  keepKnown(saved, { runs: world.runs.map((r) => r.n), bells: world.bells.map((b) => b.id), trails: names(world.trails), links: names(world.links) })
   for (const b of props.bells) b.got = saved.bells.includes(b.id)
+  const lessMotion = matchMedia('(prefers-reduced-motion: reduce)'), calm = () => (eye.calm = lessMotion.matches)
+  lessMotion.addEventListener('change', calm)
+  calm()
 
   // ---- State ----
   let mode = 'lobby', paused = false, mapOpen = false, p = spawn(world, HOME.x, HOME.z - 40, 0), left = 0, clock = 0, was = null
@@ -253,6 +259,7 @@ async function start() {
     const pace = run.length / t, par = { blue: 19, red: 20.5, black: 17 }[run.colour]
     return pace > par ? 'gold' : pace > par * 0.8 ? 'silver' : pace > par * 0.62 ? 'bronze' : ''
   }
+  const passages = new Passages()
   function progress(dt) {
     const s = p.snow, run = s.run && s.edge < 1.5 ? s.run : null
     if (attempt) {
@@ -261,7 +268,7 @@ async function start() {
       attempt.top = max(attempt.top, p.speed)
     }
     if (run) {
-      const along = world.along[clamp(Math.round((p.z + 6400) / 8), 0, 1023) * 1024 + clamp(Math.round((p.x + 4096) / 8), 0, 1023)]
+      const { along } = s
       onPiste = { run, s: along }
       if (run.n && along < 110 && attempt?.run !== run && !p.air) {
         // Several runs share a summit: whichever you settle on counts.
@@ -273,15 +280,15 @@ async function start() {
         if (along - attempt.s < 60) attempt.done += along - attempt.s
         attempt.s = along
       }
-      if (run.link && !saved.links.includes(run.name) && along > run.length * 0.7) {
+      if (run.link && passages.at(run, along) && !saved.links.includes(run.name)) {
         saved.links.push(run.name)
         toast(run.name, `Traverse ${saved.links.length} of ${world.links.length}`)
         save()
       }
     }
-    if (s.trail && p.speed > 2) {
-      const t = s.trail, q = t.pts.at(-6)
-      if (!saved.trails.includes(t.name) && hypot(q.x - p.x, q.z - p.z) < 25) {
+    if (s.trail) {
+      const t = s.trail
+      if (passages.at(t, s.trailAlong) && !saved.trails.includes(t.name)) {
         saved.trails.push(t.name)
         toast(t.name, `Forest trail ${saved.trails.length} of ${world.trails.length}`)
         sound.finish()
@@ -736,7 +743,7 @@ async function start() {
       else {
         tour.s += dt * 17
         if (tour.s > tour.run.length - 180) {
-          tour.run = world.runs[floor(Math.random() * 11)]
+          tour.run = world.runs[floor(Math.random() * world.runs.length)]
           tour.s = 60
           eye.cut()
         }
@@ -775,7 +782,7 @@ async function start() {
     sound.update(p, still ? 'still' : mode, hypot(U.uWind.value.x, U.uWind.value.z))
     hud(move)
     const f = mode === 'lobby' ? eye.aim : at.set(who.x, who.y ?? world.ground(who.x, who.z), who.z)
-    if (draw) stage.draw(f, mode === 'ski' && !still && !quality.lite ? smooth(19, 40, p.speed) * 0.34 : 0)
+    if (draw) stage.draw(f, mode === 'ski' && !still && !quality.lite && !lessMotion.matches ? smooth(19, 40, p.speed) * 0.34 : 0)
   }
   function loop(now) {
     requestAnimationFrame(loop)
@@ -815,7 +822,7 @@ async function start() {
     }
   } catch {}
   // Handles for the tests and for tinkering in the console.
-  window.lauftal = { pace, terrain, backdrop, meter, measure, skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
+  window.lauftal = { crowd, pace, terrain, backdrop, meter, measure, skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
   if (!asked.has('still')) requestAnimationFrame((t) => {
     last = t
     loop(t)

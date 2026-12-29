@@ -1,6 +1,6 @@
 // Saved games: whatever is stored, the game gets something it can use.
 import assert from 'node:assert/strict'
-import { readSave } from '../dist/src/save.js'
+import { readSave, keepKnown } from '../dist/src/save.js'
 
 const choices = { view: ['chase', 'wide'], time: ['morning', 'night'], weather: ['blue', 'storm'], tier: ['low', 'high'], outfit: ['classic', 'glacier'] }
 const read = (v) => readSave(typeof v === 'string' || v === null ? v : JSON.stringify(v), choices)
@@ -25,6 +25,10 @@ assert.deepEqual(read({ best: { 1: 90, 2: null, 3: '80', 4: -5, 5: 0 } }).best, 
 assert.deepEqual(read({ bells: [1, 1, 'x', null, 2] }).bells, [1, 2])
 assert.equal(read('{"score":1e999}').score, 0)
 assert.equal(read({ outfit: 'constructor' }).outfit, 'classic')
+// Only what exists on the mountain counts.
+const old = read({ best: { 1: 90, 99: 5 }, bells: [0, 5, 1.5, 1e9], trails: ['Fuchsloch', 'Gone'], links: ['Querweg', '1'] })
+keepKnown(old, { runs: [1, 2], bells: [0, 5], trails: ['Fuchsloch', 'Wichtelweg'], links: ['Querweg'] })
+assert.deepEqual([old.best, old.bells, old.trails, old.links], [{ 1: 90 }, [0, 5], ['Fuchsloch'], ['Querweg']])
 // Two visits never share the same lists.
 read(null).bells.push(1)
 assert.deepEqual(read(null).bells, [])

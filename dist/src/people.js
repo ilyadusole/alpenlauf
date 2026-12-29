@@ -108,6 +108,8 @@ export function seatedSkier() {
 }
 
 // Skiers coming down the pistes in linked turns. They leave tracks too.
+// Skiers too far off to be drawn are only moved this often (s), taking turns.
+const FAR_STEP = 0.25
 export class Crowd {
   constructor(world, stage, count) {
     this.world = world
@@ -115,7 +117,7 @@ export class Crowd {
     this.list = []
     for (let k = 0; k < count; k++) {
       const run = runs[k % runs.length], quick = run.colour === 'black' ? 3 : 0
-      this.list.push({ run, d: rnd() * run.length, speed: 6 + quick + rnd() * 7, wave: 26 + rnd() * 26, swing: 0.25 + rnd() * 0.4, off: (rnd() - 0.5) * 0.5, x: 0, z: 0 })
+      this.list.push({ run, d: rnd() * run.length, wait: (k / count) * FAR_STEP, speed: 6 + quick + rnd() * 7, wave: 26 + rnd() * 26, swing: 0.25 + rnd() * 0.4, off: (rnd() - 0.5) * 0.5, x: 0, z: 0 })
     }
     const g = standing(), tint = new Float32Array(count * 3), c = new T.Color()
     for (let i = 0; i < count; i++) c.setHSL(rnd(), 0.7, 0.36 + rnd() * 0.26).toArray(tint, i * 3)
@@ -137,9 +139,11 @@ export class Crowd {
     const { o, world } = this, ball = (this.ball ||= new T.Sphere(new T.Vector3(), 4))
     for (const [i, q] of this.list.entries()) {
       q.d += q.speed * dt
-      if (q.d > q.run.length) q.d = 0
-      const near = abs(q.x - eye.x) + abs(q.z - eye.z) < 900 || q.x === 0
-      if (!near && Math.random() < 0.93) continue
+      if (q.d > q.run.length) q.d %= q.run.length
+      const near = hypot(q.x - eye.x, q.z - eye.z) < 720 || q.x === 0
+      q.wait -= dt
+      if (!near && q.wait > 0) continue
+      q.wait = FAR_STEP
       const [x, z] = this.#place(q, q.d), was = q.x ? [q.x, q.z] : null
       q.x = x
       q.z = z

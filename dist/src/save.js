@@ -8,6 +8,12 @@ const yes = (v) => (typeof v === 'boolean' ? v : undefined)
 const list = (type) => (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === type))] : undefined)
 const number = (most) => (v) => (amount(v) ? Math.min(v, most) : undefined)
 
+// Only what exists on this mountain counts: `ids` holds the known run numbers, bells, trails and traverses.
+export function keepKnown(saved, ids) {
+  saved.best = Object.fromEntries(Object.entries(saved.best).filter(([n]) => ids.runs.includes(+n)))
+  for (const k of ['bells', 'trails', 'links']) saved[k] = saved[k].filter((id) => ids[k].includes(id))
+}
+
 // `choices`: the names allowed for view, time, weather, tier and outfit.
 export function readSave(text, choices) {
   const out = structuredClone(FRESH)

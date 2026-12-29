@@ -29,7 +29,7 @@ export class Input {
     const d = this.drag
     surface.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse') {
-        d.mouse = [e.clientX, e.clientY]
+        d.mouse = [e.clientX, e.clientY, e.pointerId]
         surface.setPointerCapture(e.pointerId)
       } else if (d.id === null) {
         d.id = e.pointerId
@@ -38,11 +38,11 @@ export class Input {
     })
     addEventListener('pointermove', (e) => {
       if (e.pointerId === d.id) this.touch.steer = clamp((e.clientX - d.from) / 58, -1, 1)
-      else if (d.mouse) {
+      else if (d.mouse?.[2] === e.pointerId) {
         this.look.on = true
         this.look.x += (e.clientX - d.mouse[0]) * 0.005
         this.look.y = clamp(this.look.y + (e.clientY - d.mouse[1]) * 0.003, -0.4, 1.2)
-        d.mouse = [e.clientX, e.clientY]
+        d.mouse = [e.clientX, e.clientY, e.pointerId]
       }
     })
     const end = (e) => {
@@ -50,6 +50,7 @@ export class Input {
         d.id = null
         this.touch.steer = 0
       }
+      if (d.mouse?.[2] !== e.pointerId) return
       d.mouse = null
       this.look.on = false
     }
@@ -57,23 +58,31 @@ export class Input {
     addEventListener('pointercancel', end)
     for (const b of document.querySelectorAll('[data-hold]')) {
       const name = b.dataset.hold
+      const hold = (on) => {
+        b.classList.toggle('down', on)
+        b.setAttribute('aria-pressed', on)
+        this.held[on ? 'add' : 'delete']('t-' + name)
+        if (on && name === 'jump') press('jump')
+      }
+      b.setAttribute('aria-pressed', false)
       b.addEventListener('pointerdown', (e) => {
         e.preventDefault()
         b.setPointerCapture(e.pointerId)
-        b.classList.add('down')
-        this.held.add('t-' + name)
-        if (name === 'jump') press('jump')
+        hold(true)
       })
-      for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => {
-        b.classList.remove('down')
-        this.held.delete('t-' + name)
-      })
+      for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => hold(false))
+      // A screen reader can only click: once to hold, once more to let go.
+      b.addEventListener('click', (e) => e.detail === 0 && hold(!this.held.has('t-' + name)))
       b.addEventListener('contextmenu', (e) => e.preventDefault())
     }
   }
   // Let go of everything: keys, thumb and mouse.
   clear() {
     this.held.clear()
+    for (const b of document.querySelectorAll('[data-hold]')) {
+      b.classList.remove('down')
+      b.setAttribute('aria-pressed', false)
+    }
     this.touch.steer = 0
     this.drag.id = this.drag.mouse = null
     this.look.on = false

@@ -113,6 +113,12 @@ const tests = [
     await page.mouse.down()
     await page.mouse.move(x, y)
     assert.ok((await look()) < turned, 'and the mouse works again')
+    // A finger lifted elsewhere does not end the drag.
+    const now = await look()
+    await page.evaluate(() => dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', pointerId: 77 })))
+    await page.mouse.move(x + 40, y)
+    assert.ok((await look()) > now)
+    await page.mouse.up()
   }),
   () => visit('touch', async (page) => {
     await dropIn(page, 'tap')
@@ -132,7 +138,38 @@ const tests = [
     await touch('pointerdown', 200, 11)
     await touch('pointermove', 100, 11)
     assert.equal(await steer(), -1)
+    // The buttons can be found and worked by a screen reader, which only clicks.
+    const brake = page.getByRole('button', { name: 'Brake', exact: true }), held = () => page.evaluate(() => lauftal.input.held.has('t-brake'))
+    for (const on of [true, false]) {
+      await brake.evaluate((b) => b.click())
+      assert.equal(await held(), on)
+      assert.equal(await brake.getAttribute('aria-pressed'), String(on))
+    }
+    await brake.tap()
+    assert.equal(await held(), false, 'a tap lets go again')
+    assert.ok(!/user-scalable|maximum-scale/.test(await page.getAttribute('meta[name=viewport]', 'content')), 'the page can be enlarged')
   }, { hasTouch: true, isMobile: true }),
+  () => visit('other skiers move smoothly', async (page) => {
+    await dropIn(page)
+    const jumps = await page.evaluate(() => {
+      const { crowd } = lauftal, out = []
+      for (let i = 0; i < 90; i++) {
+        const e = lauftal.stage.camera.position, was = crowd.list.map((q) => [q.x, q.z, q.d])
+        lauftal.tick(1 / 60, false)
+        crowd.list.forEach((q, k) => q.d > was[k][2] && Math.hypot(was[k][0] - e.x, was[k][1] - e.z) < 700 && out.push(Math.hypot(q.x - was[k][0], q.z - was[k][1])))
+      }
+      return [out.length, Math.min(...out), Math.max(...out)]
+    })
+    assert.ok(jumps[0] > 90 && jumps[1] > 0 && jumps[2] < 1, 'each frame a little: ' + jumps)
+  }),
+  () => visit('less motion', async (page) => {
+    await dropIn(page)
+    const shaken = () => page.evaluate(() => ((lauftal.eye.shake = 1), lauftal.tick(1 / 60, false), lauftal.eye.shake))
+    assert.equal(await shaken(), 0)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.waitForFunction(() => !lauftal.eye.calm, null, { timeout: 5000 })
+    assert.ok((await shaken()) > 0.5, 'a change counts without starting again')
+  }, { reducedMotion: 'reduce' }),
   () => visit('a saved game comes back', async (page, ready) => {
     assert.deepEqual(await page.evaluate(() => [lauftal.saved.score, lauftal.saved.bells, lauftal.eye.view]), [700, [2], 'wide'])
     await dropIn(page)

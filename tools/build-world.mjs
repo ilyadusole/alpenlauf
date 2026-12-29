@@ -8,6 +8,9 @@ import {
 } from '../dist/src/math.js'
 import { GRID, CELL, X0, Z0, UNIT, FAR_GRID, FAR_CELL, FAR0, FAR_UNIT } from '../dist/src/grid.js'
 import { SCALE, peaks, runs as runPlans, bridges, trails as trailPlans, links as linkPlans, lifts } from './resort-plan.mjs'
+import { checkPlan } from './check-plan.mjs'
+
+checkPlan({ peaks, runs: runPlans, bridges, trails: trailPlans, links: linkPlans, lifts })
 
 const N = GRID,
   h = new Float32Array(N * N),
