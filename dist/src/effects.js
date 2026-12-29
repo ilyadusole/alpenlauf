@@ -191,9 +191,13 @@ export class Spindrift {
         float bow = mix(mix(iB.w, iA.y, min(1.0, t * 2.0)), iC.x, max(0.0, t * 2.0 - 1.0)); p.y = bow + (position.y + 0.38) * iB.x; vPos = p; vUv = vec2(t, position.y + 0.5); vLook = iB.yz; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
       fragmentShader: COMMON + SHADOW + CLOUD_LIGHT + `varying vec2 vUv, vLook; varying vec3 vPos; void main() {
         float u = dot(vPos.xz, WIND_DIR) - uBlown * 1.1, s = vLook.y * 40.0, h = vUv.y;
-        float curl = vnoise(vec2(u * 0.16 + s, h * 1.3 + uTime * 0.6)); float n = vnoise(vec2(u * 0.3 + s, h * 3.0 - uTime * 0.9 + curl * 2.4)) * 0.6 + vnoise(vec2(u * 0.95, h * 7.0 + s + curl * 3.0 - uTime * 1.4)) * 0.4;
+        // First what is cheap: more than half of a sheet is clear whatever its pattern.
         float top = 0.3 + 0.62 * vnoise(vec2(u * 0.13 + s * 2.0, uTime * 0.3)); float a = (1.0 - smoothstep(top * 0.25, top, h)) * smoothstep(0.0, 0.2, h) * smoothstep(0.0, 0.3, vUv.x) * (1.0 - smoothstep(0.7, 1.0, vUv.x));
-        a *= smoothstep(0.26, 0.66, n) * vLook.x * smoothstep(1.2, 6.0, distance(cameraPosition, vPos)); if (a < 0.004) discard;
+        a *= vLook.x * smoothstep(1.2, 6.0, distance(cameraPosition, vPos)); float n = 0.0;
+        if (a > 0.004) {
+          float curl = vnoise(vec2(u * 0.16 + s, h * 1.3 + uTime * 0.6)); n = vnoise(vec2(u * 0.3 + s, h * 3.0 - uTime * 0.9 + curl * 2.4)) * 0.6 + vnoise(vec2(u * 0.95, h * 7.0 + s + curl * 3.0 - uTime * 1.4)) * 0.4;
+        }
+        a *= smoothstep(0.26, 0.66, n); if (a < 0.004) discard;
         gl_FragColor = vec4(haze(cloudLight(vPos, vec3(0.0, 1.0, 0.0), a) * mix(vec3(0.5, 0.6, 0.74), vec3(1.2), smoothstep(0.3, 0.75, n) * (0.45 + 0.55 * h)), vPos), min(1.0, a * 1.25)); }`,
     }))
     this.mesh.frustumCulled = false

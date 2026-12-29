@@ -917,6 +917,30 @@ const tests = [
       await page.evaluate(() => lauftal.act.pause())
     }
   }),
+  () => visit('a panorama without ground in it', async (page) => {
+    await dropIn(page)
+    const all = await page.evaluate(async () => {
+      const { terrain, stage } = lauftal, { pano } = terrain, { renderer } = stage, gl = renderer.getContext(), send = gl.bufferSubData, camera = stage.camera.clone()
+      let sent = 0
+      gl.bufferSubData = function (target, at, from, start, length) {
+        if (from === pano.out.v || from === pano.out.index) sent += (length || from.length - (start || 0)) * from.BYTES_PER_ELEMENT
+        return send.apply(this, arguments)
+      }
+      camera.layers.enableAll()
+      const out = [true, false, false, true].map((seen) => {
+        sent = 0
+        terrain.distant(camera.position, { intersectsBox: (b) => seen && Math.abs(b.min.x - camera.position.x) < 900 && Math.abs(b.min.z - camera.position.z) < 900 })
+        renderer.render(pano.m, camera)
+        const { corners, count } = pano.out
+        return { count, drawn: pano.g.drawRange.count, sent, needed: corners * 12 + count * 4 }
+      })
+      gl.bufferSubData = send
+      return out
+    })
+    const say = JSON.stringify(all)
+    for (const v of all) assert.ok(v.drawn === v.count && v.sent === (v.count ? v.needed : 0), say)
+    assert.deepEqual(all.map((v) => v.count > 0), [true, false, false, true], say)
+  }, { draw: true }),
   ...['{"bells":null,"best":null,"score":"abc","outfit":"constructor"}', '{oops'].map((save) => () => visit('damaged save ' + save, async (page) => {
     await page.click('#openmap')
     assert.ok(await page.isVisible('#map'))

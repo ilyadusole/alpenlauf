@@ -773,7 +773,8 @@ export class Terrain {
       box.max.set(c.x + half, c.high + more, c.z + half)
       return frustum.intersectsBox(box) && !(spare && this.ridges.hide(eye, c.tops))
     }, out)
-    for (const [a, n] of [[g.attributes.position, out.corners * 3], [g.index, out.count]]) {
+    // With nothing in view there is nothing to send. (To WebGL a length of 0 means all of the array.)
+    if (out.count) for (const [a, n] of [[g.attributes.position, out.corners * 3], [g.index, out.count]]) {
       a.clearUpdateRanges()
       a.addUpdateRange(0, n)
       a.needsUpdate = true
