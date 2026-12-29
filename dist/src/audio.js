@@ -23,6 +23,7 @@ export class Sound {
     try {
       this.build(new AudioContext())
     } catch {
+      this.ac = null // half built is no use
       this.on = false
     }
   }
@@ -170,7 +171,7 @@ export class Sound {
   }
   // A landing: a deep knock, and snow thrown out or squeezed.
   land(hit, soft) {
-    const k = min(1, hit / 11)
+    const k = clamp(hit / 11)
     this.#tone(soft ? 78 : 104, 0.2 + 0.08 * k, (soft ? 0.12 : 0.2) + 0.5 * k, 'sine', 0, 0.4)
     this.#puff(soft ? 620 : 1300, soft ? 0.35 + 0.4 * k : 0.16 + 0.14 * k, (soft ? 0.9 : 0.8) + 2.2 * k)
     if (!soft) this.#puff(6000, 0.1 + 0.15 * k, 0.5 + 1.2 * k, this.grains)

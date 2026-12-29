@@ -38,6 +38,7 @@ export class Weather {
     this.clock = 0
     this.rnd = random(Date.now() % 1e6)
     this.look = null
+    this.shaded = 0 // s since the mountains' shadows were worked out
     this.lastSun = new T.Vector3()
     this.light(1e3)
   }
@@ -108,7 +109,10 @@ export class Weather {
     this.stage.scenePass.uTint.value.set(...L.warm)
     const az = (L.sunAt[0] * PI) / 180, el = (L.sunAt[1] * PI) / 180
     U.uSunDir.value.set(sin(az) * cos(el), sin(el), -cos(az) * cos(el))
-    if (this.lastSun.angleTo(U.uSunDir.value) > 0.012 || first) {
+    // The long shadows are worked out anew a few times a second at most: it takes a while.
+    this.shaded += dt
+    if (first || (this.shaded > 0.25 && this.lastSun.angleTo(U.uSunDir.value) > 0.012)) {
+      this.shaded = 0
       this.lastSun.copy(U.uSunDir.value)
       this.terrain.sun()
       this.stage.staleSun = true

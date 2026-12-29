@@ -11,6 +11,8 @@ export const LIFT_KINDS = {
   button: { half: 1, tower: 4.8, clear: 3.3, station: 3.3, sag: 0.012, speed: 3.4, gap: 14, drag: true },
 };
 
+const TALL = 50; // m
+
 /** `n` equal steps from a to b. */
 const spread = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => [0, 1].map((k) => a[k] + ((b[k] - a[k]) * i) / n));
 
@@ -42,60 +44,73 @@ export function liftLines(lifts, heightAt, clear = () => 9) {
     // One more just outside each station, where the hill often bulges. Not on a piste.
     const low = new Set();
     if (!K.drag) for (const s of [22, length - 22]) if (clear(x0 + s * dx, z0 + s * dz) > 2.5 && stops.every((q) => Math.abs(q - s) > 12)) low.add(s);
-    const towers = [...stops, ...low].sort((a, b) => a - b).map((s, i, all) => {
+    const make = (at) => at.sort((a, b) => a - b).map((s, i, all) => {
       const x = x0 + s * dx;
       const z = z0 + s * dz;
       const base = heightAt(x, z);
       const end = i === 0 || i === all.length - 1;
       return { x, z, s, base, end, top: base + (end ? K.station : low.has(s) ? K.station + 3.4 : K.tower) };
     }).filter((t, i, all) => t.end || (t.s > 6 && t.s < length - 6 && t.s - all[i - 1].s > 3));
-    const line = { ...lift, length, dx, dz, half: K.half, drag: !!K.drag, sag: K.sag, towers };
-    // Raise the towers either side of any span that comes too near the ground.
-    const p = { x: 0, y: 0, z: 0, set(a, b, c) { this.x = a; this.y = b; this.z = c; return this; } };
-    for (let pass = 0; pass < 40; pass++) {
-      let moved = false;
-      for (let i = 1; i < towers.length; i++) {
-        const a = towers[i - 1];
-        const b = towers[i];
-        const n = Math.max(2, Math.ceil((b.s - a.s) / 8));
-        for (let k = 1; k < n; k++) {
-          const f = k / n;
-          const s = a.s + (b.s - a.s) * f;
-          // (Close to a station it may come down to platform height.)
-          const near = Math.min(s, length - s);
-          const need = Math.min(K.clear, K.station - 0.4 + near * 0.25);
-          let short = Infinity;
-          for (const side of [-1, 1]) {
-            cablePoint(p, line, s, side);
-            short = Math.min(short, p.y - heightAt(p.x, p.z));
-          }
-          if (short >= need) continue;
-          const up = need - short + 0.05;
-          const grow = [!a.end && a.top - a.base < 46 ? 1 - f : 0, !b.end && b.top - b.base < 46 ? f : 0];
-          const sum = grow[0] ** 2 + grow[1] ** 2;
-          if (sum < 1e-3) continue;
-          a.top += (up * grow[0]) / sum;
-          b.top += (up * grow[1]) / sum;
-          moved = true;
-        }
-      }
-      // And a rope bends only a little over a tower: one standing well below
-      // the line between its neighbours comes up to meet it.
-      for (let i = 1; i < towers.length - 1; i++) {
-        const [a, t, b] = [towers[i - 1], towers[i], towers[i + 1]];
-        const line_ = a.top + ((b.top - a.top) * (t.s - a.s)) / (b.s - a.s);
-        const low = line_ - 0.09 * Math.min(t.s - a.s, b.s - t.s);
-        if (t.top >= low - 0.02) continue;
-        t.top = low;
-        moved = true;
-      }
-      if (!moved) break;
+    const line = { ...lift, length, dx, dz, half: K.half, drag: !!K.drag, sag: K.sag, towers: make([...stops, ...low]) };
+    raise(line, K, heightAt);
+    // Nobody builds a giant tower at the bottom of a gully: the rope goes across without one.
+    for (;;) {
+      const { towers } = line, high = (t) => t.top - t.base;
+      const odd = towers.filter((t, i) => !t.end && high(t) > TALL && towers[i + 1].s - towers[i - 1].s < 300).sort((a, b) => high(b) - high(a))[0];
+      if (!odd) break;
+      line.towers = make(towers.filter((t) => t !== odd).map((t) => t.s));
+      raise(line, K, heightAt);
     }
     line.loop = 2 * length + 2 * Math.PI * K.half;
     line.timing = timing(line, K);
     line.count = Math.max(4, Math.round((line.timing.period * K.speed) / (K.gap * (lift.kind === 'chair_lift' ? 1 + (lift.seats - 4) * 0.12 : 1))));
     return line;
   });
+}
+
+function raise(line, K, heightAt) {
+  const { towers, length } = line;
+  // Raise the towers either side of any span that comes too near the ground.
+  const p = { x: 0, y: 0, z: 0, set(a, b, c) { this.x = a; this.y = b; this.z = c; return this; } };
+  for (let pass = 0; pass < 40; pass++) {
+    let moved = false;
+    for (let i = 1; i < towers.length; i++) {
+      const a = towers[i - 1];
+      const b = towers[i];
+      const n = Math.max(2, Math.ceil((b.s - a.s) / 8));
+      for (let k = 1; k < n; k++) {
+        const f = k / n;
+        const s = a.s + (b.s - a.s) * f;
+        // (Close to a station it may come down to platform height.)
+        const near = Math.min(s, length - s);
+        const need = Math.min(K.clear, K.station - 0.4 + near * 0.25);
+        let short = Infinity;
+        for (const side of [-1, 1]) {
+          cablePoint(p, line, s, side);
+          short = Math.min(short, p.y - heightAt(p.x, p.z));
+        }
+        if (short >= need) continue;
+        const up = need - short + 0.05;
+        const grow = [!a.end && a.top - a.base < 46 ? 1 - f : 0, !b.end && b.top - b.base < 46 ? f : 0];
+        const sum = grow[0] ** 2 + grow[1] ** 2;
+        if (sum < 1e-3) continue;
+        a.top += (up * grow[0]) / sum;
+        b.top += (up * grow[1]) / sum;
+        moved = true;
+      }
+    }
+    // And a rope bends only a little over a tower: one standing well below
+    // the line between its neighbours comes up to meet it.
+    for (let i = 1; i < towers.length - 1; i++) {
+      const [a, t, b] = [towers[i - 1], towers[i], towers[i + 1]];
+      const line_ = a.top + ((b.top - a.top) * (t.s - a.s)) / (b.s - a.s);
+      const low = line_ - 0.09 * Math.min(t.s - a.s, b.s - t.s);
+      if (t.top >= low - 0.02) continue;
+      t.top = low;
+      moved = true;
+    }
+    if (!moved) break;
+  }
 }
 
 /** A point on the rope, `s` m from the bottom station, on the way up (side 1) or down (-1). */

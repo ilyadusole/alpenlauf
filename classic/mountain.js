@@ -194,7 +194,7 @@ function skyway() {
       const m = cabin.mesh()
       m.rotation.y = -yaw(64)
       cabins.push((t) => {
-        const u = ((i + 0.54 + s * 0.17 + t * s * 0.049 + 300) % 3) / 3
+        const u = ((((i + 0.54 + s * 0.17 + t * s * 0.049) % 3) + 3) % 3) / 3
         m.position.copy(path(u, s))
         m.visible = u > 0.004 && u < 0.996
       })

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { loadWorld, HOME } from '../dist/src/world.js'
 import { spawn, step, FIXED } from '../dist/src/sim.js'
-import { advanceAttempt, formatTime } from '../dist/src/run-progress.js'
+import { advanceAttempt, courseOf, formatTime } from '../dist/src/run-progress.js'
 import { atan2, clamp, hypot, turnTo } from '../dist/src/math.js'
 
 const world = await loadWorld(async (name) => {
@@ -49,6 +49,26 @@ advanceAttempt(rejoin, { x: 0, z: 0, speed: 15 }, FIXED)
 advanceAttempt(rejoin, { ...farDown, speed: 15 }, FIXED)
 assert.equal(rejoin.done, 0, 'rejoining a piste does not credit the skipped section')
 assert.ok(Math.abs(rejoin.s - 300) < 0.01)
+
+// Down the middle of a piste you are on that piste, whatever else runs into it there.
+let shared = 0
+for (const run of world.runs) {
+  const at = { ...attempt(), run }
+  for (let d = start; d < run.length - 5; d += 2) {
+    const q = world.onRun(run, d), snow = world.surface(q.x, q.z, world.height(q.x, q.z, 1e4))
+    advanceAttempt(at, { ...q, speed: 15 }, 0.1)
+    shared += !!snow.run && snow.run !== run
+    const on = courseOf(at, snow)
+    assert.ok(on.run === run && Math.abs(on.s - d) < 30, `${run.name} at ${d} m, not ${on.run?.name} at ${on.s}`)
+  }
+}
+assert.ok(shared > 50, 'there are such places')
+{
+  const [a, b] = world.runs
+  assert.equal(courseOf({ run: a, s: 5, onRun: false }, { run: b, along: 7 }).run, b, 'off your run, the one underfoot counts')
+  assert.equal(courseOf(null, { run: b, along: 7 }).s, 7)
+  assert.equal(courseOf({ run: a, s: 5, onRun: true }, { run: undefined, along: 0 }).run, undefined)
+}
 
 assert.equal(formatTime(59.97), '1:00.0')
 assert.equal(formatTime(59.94), '0:59.9')

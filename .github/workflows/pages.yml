@@ -63,6 +63,7 @@ jobs:
           sed -i "s|name=\"build\" content=\"dev\"|name=\"build\" content=\"$build\"|; s|src=\"src/main.js\"|src=\"src-$build/main.js\"|; s|href=\"style.css\"|href=\"style.css?$build\"|" site/index.html
           grep -q "name=\"build\" content=\"$build\"" site/index.html
           grep -q "src=\"src-$build/main.js\"" site/index.html
+          grep -q "href=\"style.css?$build\"" site/index.html
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

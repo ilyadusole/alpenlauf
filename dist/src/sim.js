@@ -73,7 +73,6 @@ function glide(p, input, world, dt, emit) {
       if (n[1] < 0.995) p.yaw = down
       p.vx *= 0.3
       p.vz *= 0.3
-      emit('up')
     }
   } else {
     // Steering. The skis turn first, and the skier follows as the edges bite.
@@ -139,7 +138,6 @@ function glide(p, input, world, dt, emit) {
     const v = hypot(p.vx, p.vz)
     p.carve = abs(p.edge) * smooth(4, 12, v)
     if (snow.type === 'powder') world.press(p.x, p.z, dt * 9)
-    if (snow.type === 'powder' && v > 7 && p.carve > 0.5) emit('slash', dt * snow.deep)
     if (v > 6 && abs(p.slip) < 0.6 && n[1] > 0.8) p.safe = { x: p.x, z: p.z, yaw: p.yaw }
   }
 
@@ -281,6 +279,7 @@ function land(p, world, emit, ground) {
 function score(p, emit, drop, soft) {
   const rail = p.grind
   p.grind = 0
+  if (p.crash) return // tumbling over a lip is no trick
   if (p.airTime < 0.55 && rail < 2) return
   const parts = []
   let points = Math.round(p.airTime * 60)
@@ -291,7 +290,7 @@ function score(p, emit, drop, soft) {
     points += Math.round(rail * 32)
   }
   if (flips) {
-    parts.push((abs(flips) > 1 ? ['', '', 'Double ', 'Triple '][min(3, abs(flips))] : '') + (flips > 0 ? 'front flip' : 'backflip'))
+    parts.push((abs(flips) > 1 ? ['', '', 'Double ', 'Triple '][abs(flips)] || abs(flips) + ' times ' : '') + (flips > 0 ? 'front flip' : 'backflip'))
     points += 450 * abs(flips) ** 1.5
   }
   if (turns) {

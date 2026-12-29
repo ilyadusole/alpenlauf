@@ -40,6 +40,7 @@ export class Input {
     const d = this.drag
     surface.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse') {
+        if (e.button) return
         d.mouse = [e.clientX, e.clientY, e.pointerId]
         surface.setPointerCapture(e.pointerId)
       } else if (d.id === null) {

@@ -232,6 +232,49 @@ const tests = [
     await page.waitForFunction(([x, z]) => Math.hypot(lauftal.p.x - x, lauftal.p.z - z) < 1, [x, z], { timeout: 5000 })
     assert.ok(!(await page.isVisible('#pause')))
   }),
+  () => visit('small things around the game', async (page) => {
+    // Set back close to the village, before the finish: arriving still counts.
+    await dropIn(page)
+    const got = await page.evaluate(async () => {
+      const L = lauftal, fade = () => new Promise((r) => setTimeout(r, 500))
+      L.place(20, -230, Math.PI)
+      L.p.safe = { x: 0, z: -170, yaw: Math.PI }
+      L.act.reset()
+      await fade()
+      const near = Math.hypot(L.p.x, L.p.z + 170) < 5
+      L.p.vz = 12
+      for (let i = 0; i < 240; i++) L.tick(1 / 60, false)
+      const result = document.getElementById('result').classList.contains('on')
+      // In the village you face the lifts, and still do after going back to the last safe spot.
+      L.home()
+      const turned = [L.p.yaw, L.p.safe.yaw]
+      // Behind the map, the keys leave the day and the weather alone.
+      const before = [L.weather.time, L.saved.weather, L.saved.meter].join()
+      L.act.map()
+      for (const code of ['KeyT', 'KeyN', 'KeyF']) dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true }))
+      const same = [L.weather.time, L.saved.weather, L.saved.meter].join() === before
+      L.act.map()
+      // Only the main button of the mouse looks round.
+      const view = document.getElementById('view'), down = (button) => view.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', button, pointerId: 1 }))
+      try { down(2) } catch {}
+      const right = L.input.drag.mouse
+      L.board(L.world.lines[0])
+      const camera = getComputedStyle(document.getElementById('viewbtn')).display
+      return { near, result, turned, same, right, camera }
+    })
+    assert.deepEqual(got, { near: true, result: true, turned: [Math.PI, Math.PI], same: true, right: null, camera: 'none' })
+    assert.equal(await page.getAttribute('a[href="credits.html"]', 'target'), '_blank')
+  }),
+  () => visit('a page from before an update', async (page, ready) => {
+    await page.route('**/src/main.js', (r) => r.fulfill({ status: 404 }))
+    await page.goto(home)
+    // It asks for the page once more by itself, then says what is wrong.
+    await page.waitForFunction(() => document.body.classList.contains('failed'), null, { timeout: 30000 })
+    assert.match(page.url(), /graphics=low.*fresh=/)
+    await page.unroute('**/src/main.js')
+    await page.click('#retry')
+    await ready()
+  }, { expect: /404/ }),
   () => visit('up a lift and out at the top', async (page) => {
     await dropIn(page)
     for (const kind of ['gondola', 'chair_lift', 'button']) {

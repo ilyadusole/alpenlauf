@@ -145,8 +145,13 @@ export class Crowd {
     const p = this.world.onRun(q.run, clamp(d, 0, q.run.length)), l = hypot(p.dx, p.dz) || 1, a = (q.off + q.swing * sin((d / q.wave) * TAU)) * max(0, p.w - 3)
     return [p.x + (-p.dz / l) * a, p.z + (p.dx / l) * a]
   }
+  // The snow under this skier, which on a bridge is the deck.
+  #ground(q, x, z) {
+    const high = this.world.deck(x, z, 1e4)
+    return high && q.run.n === high.b.over ? high.top : this.world.height(x, z)
+  }
   update(dt, eye, deform, frustum) {
-    const { o, world, sets } = this, ball = (this.ball ||= new T.Sphere(new T.Vector3(), 4))
+    const { o, sets } = this, ball = (this.ball ||= new T.Sphere(new T.Vector3(), 4))
     for (let i = 0; i < this.list.length; i++) {
       const q = this.list[i]
       q.d += q.speed * dt
@@ -160,7 +165,7 @@ export class Crowd {
       q.z = z
       const dist = hypot(x - eye.x, z - eye.z)
       if (dist > 700) continue
-      const [x1, z1] = this.#place(q, q.d + 1.2), [x2, z2] = this.#place(q, q.d + 2.4), high = world.deck(x, z, 1e4), y = high && q.run.n === high.b.over ? high.top : world.height(x, z), y1 = high && q.run.n === high.b.over ? high.top : world.height(x1, z1)
+      const [x1, z1] = this.#place(q, q.d + 1.2), [x2, z2] = this.#place(q, q.d + 2.4), y = this.#ground(q, x, z), y1 = this.#ground(q, x1, z1)
       const yaw = atan2(x1 - x, z1 - z), turn = turnTo(yaw, atan2(x2 - x1, z2 - z1))
       o.position.set(x, y, z)
       o.rotation.set(-atan2(y1 - y, max(0.2, hypot(x1 - x, z1 - z))), yaw, -clamp(turn * q.speed * 0.28, -0.5, 0.5))

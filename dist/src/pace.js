@@ -204,7 +204,7 @@ export class Pace {
     if (mean > slow) {
       // It was fine until it got sharper: wait longer before the next try.
       if (tried?.up) this.patience = min(64000, this.patience * 2)
-      const start = this.pixels
+      const start = tried?.up ? tried.start : this.pixels
       if (!this.hold && this.#to(this.pixels * clamp((17 * twice) / mean, 0.55, 0.88))) {
         this.tried = { down: true, start, mean, failed: 0 }
         return true
@@ -229,8 +229,9 @@ export class Pace {
       return change
     }
     this.good = mean < GOOD * twice ? this.good + time : 0
-    if (this.good < this.patience || !this.#to(this.pixels * 1.15)) return false
-    this.tried = { up: true }
+    const start = this.pixels
+    if (this.good < this.patience || !this.#to(start * 1.15)) return false
+    this.tried = { up: true, start }
     return true
   }
 }

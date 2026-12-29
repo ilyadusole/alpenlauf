@@ -153,7 +153,10 @@ for (const line of world.lines) {
   assert.ok(line.towers.at(-1).base > line.towers[0].base + 20, line.name + ' goes up')
   for (const t of line.towers) if (!t.end && hypot(t.x, t.z) > 700) assert.ok(world.sample(world.edge, t.x, t.z) > 0, line.name + ' has a tower on a piste')
 }
-for (const line of world.lines) for (const t of line.towers) assert.ok(t.top > t.base + (line.drag ? 3 : 4))
+for (const line of world.lines) for (const t of line.towers) {
+  assert.ok(t.top > t.base + (line.drag ? 3 : 4))
+  assert.ok(t.top < t.base + 75, `${line.name} has a tower of ${Math.round(t.top - t.base)} m`)
+}
 // Nothing on a rope goes through the snow, round the wheels either, and the stations stand level.
 for (const line of world.lines) {
   const q = { set(x, y, z) { Object.assign(this, { x, y, z }) } }, drop = { gondola: 2.35, chair_lift: 3.4, button: 2.1 }[line.kind]
@@ -304,5 +307,15 @@ for (const [i, r] of (await skied).flat().sort((a, b) => a[0] - b[0])) {
   assert.ok(r.end < 31, run.name + ' can be skied to the village')
   assert.ok(r.fall < 6)
   assert.ok(r.top < 160, run.name + ' has a believable top speed')
+}
+// Tumbling through the air scores nothing; the same flight on your feet does, and four flips are not three.
+for (const [crash, flips] of [[1.5, 0], [0, 0], [0, 4]]) {
+  const run = world.runs[1], q = world.onRun(run, 300), p = spawn(world, q.x, q.z, atan2(q.dx, -q.dz)), said = []
+  const l = hypot(q.dx, q.dz)
+  Object.assign(p, { vx: (q.dx / l) * 12, vz: (q.dz / l) * 12, y: p.y + 4, air: true, airTime: 0.3, from: p.y + 4, held: {}, crash, flip: flips * Math.PI * 2 })
+  for (let k = 0; k < 400 && p.air; k++) step(p, idle, world, FIXED, (what, e) => what === 'trick' && said.push(e.name))
+  assert.ok(!p.air, 'back on the snow')
+  assert.equal(said.length, crash ? 0 : 1, `crash ${crash}: ${said}`)
+  if (flips) assert.match(said[0], /4 times /)
 }
 console.log('All checks passed')

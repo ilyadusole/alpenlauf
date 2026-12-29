@@ -12,6 +12,7 @@ const good = { best: { 1: 92.4, 7: 130 }, bells: [0, 5], trails: ['Fuchsloch'], 
 assert.deepEqual(read(good), good)
 assert.deepEqual(read({ own: { sharp: 'high', trees: 3 } }).own, { sharp: 'high' })
 assert.deepEqual(read({ own: ['high'] }).own, {})
+assert.deepEqual(read('{"bells":[1e999,3]}').bells, [3], 'a number that is none is left out')
 {
   // Another window changed the graphics; this one, which didn't, leaves that alone.
   const mine = read(good), theirs = { ...read(good), own: { trees: 'high' } }

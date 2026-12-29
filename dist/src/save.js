@@ -5,7 +5,7 @@ const FRESH = { best: {}, bells: [], trails: [], links: [], score: 0, top: 0, do
 const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const amount = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0
 const yes = (v) => (typeof v === 'boolean' ? v : undefined)
-const list = (type) => (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === type))] : undefined)
+const list = (type) => (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === type && (type !== 'number' || Number.isFinite(x))))] : undefined)
 const number = (most) => (v) => (amount(v) ? Math.min(v, most) : undefined)
 
 // Only what exists on this mountain counts: `ids` holds the known run numbers, bells, trails and traverses.

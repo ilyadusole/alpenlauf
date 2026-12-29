@@ -15,7 +15,7 @@ import { Powder, Spindrift, Snowfall, Smoke } from './effects.js'
 import { Eye, VIEWS } from './camera.js'
 import { Sound } from './audio.js'
 import { Input } from './input.js'
-import { advanceAttempt, projectRun } from './run-progress.js'
+import { advanceAttempt, courseOf, projectRun } from './run-progress.js'
 import { readSave, keepKnown, merge, PROGRESS } from './save.js'
 import { Passages } from './passage.js'
 import { Meter } from './meter.js'
@@ -181,8 +181,11 @@ async function start() {
     $('fade').classList.add('on')
     blackout = setTimeout(() => {
       blackout = null
-      then()
-      $('fade').classList.remove('on')
+      try {
+        then()
+      } finally {
+        $('fade').classList.remove('on')
+      }
     }, 330)
   }
 
@@ -259,8 +262,7 @@ async function start() {
   }
   function home() {
     ride = null
-    place(HOME.x, HOME.z - 55, 0)
-    p.yaw = PI
+    place(HOME.x, HOME.z - 55, PI)
     atHome = true
     toast('Lauftal', 'Ski up to a lift station to ride up')
   }
@@ -303,7 +305,7 @@ async function start() {
     const s = p.snow, run = s.run && s.edge < 1.5 ? s.run : null
     if (run) {
       const { along } = s
-      onPiste = { run, s: along }
+      onPiste = courseOf(attempt, s)
       if (run.n && along < 110 && attempt?.run !== run && !p.air) {
         // Several runs share a summit: whichever you settle on counts.
         const from = projectRun(run, p.x, p.z, 0, 120)
@@ -364,8 +366,12 @@ async function start() {
     $('result').classList.add('on')
     resultLeft = 11
     attempt = null
-    save()
+    if (!save() && !warned) {
+      warned = true
+      toast('Not saved', 'This browser stores nothing, so your times last until you close the game')
+    }
   }
+  let warned = false
   let resultLeft = 0
 
   // ---- Screens ----
@@ -470,15 +476,16 @@ async function start() {
       if (mode !== 'ski' || paused || mapOpen) return
       const s = p.safe
       cut(() => {
-        const keep = attempt, down = banked, { descent, distance, top } = p
+        const keep = attempt, down = banked, arrived = atHome, { descent, distance, top } = p
         place(s.x, s.z, s.yaw)
+        atHome = arrived // the finish may still lie ahead
         Object.assign(p, { descent, distance, top })
         attempt = keep
         banked = down
       })
     },
   }
-  const input = new Input($('view'), (name) => lost || act[name]?.(), () => mode !== 'lobby' && !paused && !mapOpen)
+  const input = new Input($('view'), (name) => lost || (mapOpen && /^(time|weather|meter)$/.test(name)) || act[name]?.(), () => mode !== 'lobby' && !paused && !mapOpen)
   for (const id of ['map', 'pause']) {
     $(id).addEventListener('cancel', (e) => {
       e.preventDefault()
@@ -628,6 +635,7 @@ async function start() {
   })
   click('sound', () => {
     saved.sound = sound.toggle()
+    sound.click() // heard only if it is on now
     save()
     refresh()
   })
@@ -768,7 +776,7 @@ async function start() {
     if (frame % 3 === 0) {
       text('speed', Math.round(mode === 'ride' ? ride.line.timing && ({ gondola: 7, chair_lift: 5 }[ride.line.kind] || 3.4) * 3.6 : p.speed * 3.6) + '')
       text('height', Math.round(1040 + p.y).toLocaleString('en') + ' m')
-      const s = p.snow, run = s.trail || (s.edge < 3 ? s.run : null), name = mode === 'ride' ? ride.line.name : run ? run.name : 'Off piste'
+      const s = p.snow, run = s.trail || (s.edge < 3 ? courseOf(attempt, s).run : null), name = mode === 'ride' ? ride.line.name : run ? run.name : 'Off piste'
       text('where', name)
       text('disc', mode === 'ski' && run?.n ? run.n + '' : '')
       $('disc').className = 'disc ' + (mode === 'ski' && run ? run.colour : 'none')

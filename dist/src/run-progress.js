@@ -45,6 +45,11 @@ export function advanceAttempt(attempt, skier, dt) {
   attempt.onRun = true
 }
 
+// Where pistes run into each other, both claim the snow. You stay on the one you are skiing.
+export function courseOf(attempt, { run, along }) {
+  return attempt?.onRun && run && run !== attempt.run ? { run: attempt.run, s: attempt.s } : { run, s: along }
+}
+
 export function formatTime(seconds) {
   const tenths = Math.round(seconds * 10)
   return `${Math.floor(tenths / 600)}:${(Math.floor(tenths / 10) % 60).toString().padStart(2, '0')}.${tenths % 10}`

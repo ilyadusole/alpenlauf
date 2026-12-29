@@ -245,4 +245,13 @@ for (const slow of [2 * TICK * 2, 50])
         assert.ok(good.first < 3500 && good.missed < 110 && good.level === 0, say + JSON.stringify(good))
         assert.ok(bad.first < 3500 && bad.sizes <= 3, say + JSON.stringify(bad))
       }
+// Sharper turns out too much, and coarser doesn't help either: back to the size from before both.
+{
+  const q = new Pace(6e5, 3e5, 9e5)
+  let was = q.pixels
+  for (let i = 0; i < 2000 && q.pixels === was; i++) q.frame(14, 5)
+  assert.ok(q.pixels > was)
+  for (let t = 0; t < 6000; t += 26) q.frame(26, 5)
+  assert.ok(Math.abs(q.pixels / was - 1) < 0.01, `${q.pixels} pixels, not ${was}`)
+}
 console.log('Sharpness and feature pacing: all checks passed')

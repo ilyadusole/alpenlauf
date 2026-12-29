@@ -56,7 +56,11 @@ function blur(src, n, passes = 1) {
     b = new Float32Array(n * n)
   for (let p = 0; p < passes * 2; p++) {
     const s = p % 2 ? n : 1
-    for (let k = 0; k < n * n; k++) b[k] = (a[max(0, k - s)] + 2 * a[k] + a[min(n * n - 1, k + s)]) / 4
+    for (let j = 0, k = 0; j < n; j++)
+      for (let i = 0; i < n; i++, k++) {
+        const at = p % 2 ? j : i // at a border, the cell itself stands in for its neighbour
+        b[k] = (a[at ? k - s : k] + 2 * a[k] + a[at < n - 1 ? k + s : k]) / 4
+      }
     ;[a, b] = [b, a === src ? new Float32Array(n * n) : a]
   }
   return a
