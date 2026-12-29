@@ -145,7 +145,7 @@ async function start() {
   const meter = new Meter()
   // Keep it smooth: fewer pixels when frames take too long.
   const bounds = () => limits(innerWidth, innerHeight, devicePixelRatio, { least: quality.least, most: quality.most, ratio: quality.ratio })
-  const pace = new Pace(quality.first, ...bounds())
+  const pace = new Pace(quality.first, ...bounds(), quality.lite)
   if (saved.spare) pace.spare(true)
   let sharp = 1 // how much of the full picture is drawn: see pace.js
   const size = () => {
@@ -856,7 +856,7 @@ async function start() {
 
   // ---- Frame times ----
   const words = (r) => [`${Math.round(r.fps)} fps`, `slowest ${r.slowest} ms`, `game ${r.code.toFixed(1)} ms`, `sharpness ${Math.round(r.picture * 100)}%`]
-  const load = (r) => [...(r.gpu === null ? [] : [`graphics ${r.gpu.toFixed(1)} ms (most ${r.mostGpu.toFixed(1)})`]), `${Math.round(r.triangles / 1e3)}k triangles (most ${Math.round(r.mostTriangles / 1e3)}k)`, `${Math.round(r.draws)} draws (most ${r.mostDraws})`, ...(r.capped > 0.005 ? [`held at 30 fps ${Math.round(r.capped * 100)}% of the time`] : [])]
+  const load = (r) => [...(r.gpu === null ? [] : [`graphics ${r.gpu.toFixed(1)} ms (most ${r.mostGpu.toFixed(1)})`]), `${Math.round(r.triangles / 1e3)}k triangles (most ${Math.round(r.mostTriangles / 1e3)}k)`, `${Math.round(r.draws)} draws (most ${r.mostDraws})`, ...(r.capped > 0.005 ? [`held at 30 fps ${Math.round(r.capped * 100)}% of the time`] : []), ...(r.eased > 0.005 ? [`effects eased ${Math.round(r.eased * 100)}% of the time`] : [])]
   // About the device and what the game holds in its memory.
   const about = () => {
     const gl = stage.renderer.getContext(), more = gl.getExtension('WEBGL_debug_renderer_info'), { memory, programs } = stage.renderer.info
@@ -876,9 +876,9 @@ async function start() {
     const { triangles, calls } = stage.renderer.info.render
     card.end(names)
     card.read((ms, names) => meter.card(ms, names))
-    if (!meter.frame(ms, code, sharp, names, { triangles, draws: calls, capped: pace.steady }) || !saved.meter) return
+    if (!meter.frame(ms, code, sharp, names, { triangles, draws: calls, capped: pace.steady, eased: pace.level > 0 }) || !saved.meter) return
     const [fps, slowest, game, picture] = words(meter.now), { gpu } = meter.now
-    $('now').textContent = `${fps}, ${slowest}\n${picture}, ${game}${gpu === null ? '' : `, graphics ${gpu.toFixed(1)} ms`}\n${(meter.now.triangles / 1e6).toFixed(2)}M triangles, ${Math.round(meter.now.draws)} draws${pace.steady ? '\nheld at 30 fps' : ''}`
+    $('now').textContent = `${fps}, ${slowest}\n${picture}, ${game}${gpu === null ? '' : `, graphics ${gpu.toFixed(1)} ms`}\n${(meter.now.triangles / 1e6).toFixed(2)}M triangles, ${Math.round(meter.now.draws)} draws${pace.steady ? '\nheld at 30 fps' : ''}${pace.level ? '\neffects eased' : ''}`
   }
 
   let last = 0
@@ -886,6 +886,7 @@ async function start() {
   function tick(dt, draw = true) {
     input.buttons()
     stage.renderer.info.reset()
+    stage.level = pace.level
     clock += dt
     const still = paused || (mapOpen && mode !== 'lobby'), move = still ? 0 : dt
     let who = p
@@ -955,7 +956,7 @@ async function start() {
     tick(dt)
     const code = performance.now() - from
     measure(ms, code)
-    if (!paused && !mapOpen && pace.frame(ms, code, mode !== 'lobby' && !blackout)) {
+    if (pace.frame(ms, code, !paused && !mapOpen && mode !== 'lobby' && !blackout)) {
       quality.pixels = pace.pixels
       sharp = stage.sharpen(innerWidth, innerHeight, quality.pixels)
     }

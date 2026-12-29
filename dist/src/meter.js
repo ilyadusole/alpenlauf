@@ -6,9 +6,9 @@ const MOST = 250 // ms, the last box also holds everything slower
 class Tally {
   constructor() {
     this.boxes = new Uint32Array(MOST + 1)
-    this.n = this.sum = this.code = this.picture = this.triangles = this.draws = this.mostTriangles = this.mostDraws = this.capped = this.gpu = this.mostGpu = this.timed = 0
+    this.n = this.sum = this.code = this.picture = this.triangles = this.draws = this.mostTriangles = this.mostDraws = this.capped = this.eased = this.gpu = this.mostGpu = this.timed = 0
   }
-  add(ms, code, picture, { triangles, draws, capped }) {
+  add(ms, code, picture, { triangles, draws, capped, eased = false }) {
     this.n++
     this.sum += ms
     this.code += code
@@ -16,6 +16,7 @@ class Tally {
     this.triangles += triangles
     this.draws += draws
     this.capped += capped
+    this.eased += eased
     this.mostTriangles = Math.max(this.mostTriangles, triangles)
     this.mostDraws = Math.max(this.mostDraws, draws)
     this.boxes[Math.min(MOST, Math.round(ms))]++
@@ -34,7 +35,7 @@ class Tally {
   }
   read() {
     const n = this.n || 1
-    return { frames: this.n, seconds: this.sum / 1000, fps: this.sum ? (this.n * 1000) / this.sum : 0, slowest: this.slowest(), code: this.code / n, picture: this.picture / n, triangles: this.triangles / n, mostTriangles: this.mostTriangles, draws: this.draws / n, mostDraws: this.mostDraws, capped: this.capped / n, gpu: this.timed ? this.gpu / this.timed : null, mostGpu: this.mostGpu }
+    return { frames: this.n, seconds: this.sum / 1000, fps: this.sum ? (this.n * 1000) / this.sum : 0, slowest: this.slowest(), code: this.code / n, picture: this.picture / n, triangles: this.triangles / n, mostTriangles: this.mostTriangles, draws: this.draws / n, mostDraws: this.mostDraws, capped: this.capped / n, eased: this.eased / n, gpu: this.timed ? this.gpu / this.timed : null, mostGpu: this.mostGpu }
   }
 }
 
@@ -51,7 +52,7 @@ export class Meter {
   }
   // One frame: how long since the one before (ms), how much of that our own code took (ms), how much
   // of the full picture is drawn (0..1), the names of the places it counts for, and what there was to
-  // draw (capped: held at 30 frames a second). True when `now` is new.
+  // draw (capped: held at 30 frames a second, eased: some effects left out to save time). True when `now` is new.
   frame(ms, code, picture, names, work = { triangles: 0, draws: 0, capped: false }) {
     if (this.skipped) {
       this.skipped = false

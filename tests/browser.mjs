@@ -67,6 +67,25 @@ const run = (page, frames) => page.evaluate((n) => {
 }, frames)
 
 const tests = [
+  () => visit('Low skips and restores bloom without changing resolution', async (page) => {
+    await dropIn(page)
+    const draws = await page.evaluate(() => {
+      const { stage, tick, pace } = lauftal, r = stage.renderer, render = r.render.bind(r)
+      let bloom = 0
+      r.render = (scene, camera) => {
+        if (stage.chain.includes(r.getRenderTarget())) bloom++
+        render(scene, camera)
+      }
+      return [0, 1, 2, 1, 0].map((level) => {
+        pace.level = level
+        bloom = 0
+        tick(1 / 30)
+        return [bloom, stage.scenePass.uGlow.value.x, ...stage.drawn]
+      })
+    })
+    const on = [5, 1, 480, 270]
+    assert.deepEqual(draws, [on, on, [0, 0, 480, 270], on, on])
+  }),
   () => visit('sound comes back after an interruption', async (page) => {
     await page.click('#openmap')
     const state = () => page.evaluate(() => lauftal.sound.ac?.state)
@@ -309,11 +328,20 @@ const tests = [
   () => visit('many resizes, one new picture', async (page) => {
     const made = () => page.evaluate(() => lauftal.stage.main.texture.uuid)
     const first = await made()
-    await page.evaluate(() => { for (let i = 0; i < 10; i++) dispatchEvent(new Event('resize')) })
-    await page.waitForTimeout(350)
+    await page.evaluate(() => {
+      const { stage } = lauftal, size = stage.size.bind(stage)
+      stage.resizeCount = 0
+      stage.size = (w, h) => {
+        stage.resizeCount++
+        size(w, h)
+      }
+      for (let i = 0; i < 10; i++) dispatchEvent(new Event('resize'))
+    })
+    await page.waitForFunction(() => lauftal.stage.resizeCount > 0, null, { timeout: 5000 })
+    assert.equal(await page.evaluate(() => lauftal.stage.resizeCount), 1, 'one resize after the burst')
     assert.equal(await made(), first, 'the same size needs no new picture')
     await page.setViewportSize({ width: 300, height: 500 })
-    await page.waitForTimeout(350)
+    await page.waitForFunction(() => lauftal.stage.main.width === 300 && lauftal.stage.main.height === 500, null, { timeout: 5000 })
     assert.notEqual(await made(), first)
     await run(page, 2)
   }, { draw: true }),

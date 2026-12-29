@@ -51,4 +51,11 @@ const odd = (at) => {
 assert.deepEqual(odd(0), odd(24))
 assert.deepEqual(odd(7), [[232, 1000, 13.6, 100, 0.04], [232, 1000, 13.6, 100, 0.04], 10, 12])
 assert.equal(new Meter().summary().length, 0)
+{
+  // Effects left out for a quarter of the time.
+  const m = new Meter()
+  m.skip()
+  for (let i = 0; i < 401; i++) m.frame(16, 3, 1, ['Powder'], { triangles: 1, draws: 1, capped: false, eased: i > 300 })
+  assert.equal(m.summary()[0].eased, 0.25)
+}
 console.log('Frame times: all checks passed')
