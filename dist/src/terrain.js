@@ -421,13 +421,25 @@ const picture = (url) => new Promise((done, fail) => {
   i.onerror = () => fail(new Error('Could not load ' + url))
   i.src = url
 })
+// The game can do without these: plain grey takes the place of a picture that won't load.
+const orPlain = (url) => picture(url).catch(() => picture(url + '?again')).catch((e) => {
+  console.warn(e.message)
+  const c = document.createElement('canvas'), g = c.getContext('2d')
+  c.width = c.height = 64
+  if (g) {
+    g.fillStyle = '#808080'
+    g.fillRect(0, 0, 64, 64)
+  }
+  return c
+})
 
 export async function loadPictures() {
-  const [snow, rock] = await Promise.all([picture('./textures/snow-height.webp'), picture('./textures/rock.webp')])
+  const [snow, rock] = await Promise.all([orPlain('./textures/snow-height.webp'), orPlain('./textures/rock.webp')])
   // Heights to slopes, so that patches of different sizes simply add up. (From RC Flight Sim.)
   const n = 512, c = document.createElement('canvas')
   c.width = c.height = n
   const g = c.getContext('2d', { willReadFrequently: true })
+  if (!g) throw new Error('No 2D drawing')
   g.drawImage(snow, 0, 0, n, n)
   const p = g.getImageData(0, 0, n, n).data, out = new Uint8Array(n * n * 4), at = (x, y) => p[(((y + n) % n) * n + ((x + n) % n)) * 4]
   for (let y = 0, k = 0; y < n; y++)

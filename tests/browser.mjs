@@ -25,10 +25,10 @@ const home = `http://127.0.0.1:${server.address().port}/?still&graphics=low`
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] })
 
 // `still` stops the game's own clock, so a test moves it on with tick() and always sees the same.
-async function visit(name, test, { save, ...options } = {}) {
+async function visit(name, test, { save, expect, ...options } = {}) {
   const context = await browser.newContext({ viewport: { width: 480, height: 270 }, ...options }), page = await context.newPage(), wrong = []
   page.on('pageerror', (e) => wrong.push(e.message))
-  page.on('console', (m) => (m.type() === 'error' || /GL_INVALID/.test(m.text())) && !/favicon/.test(m.location().url) && wrong.push(m.text()))
+  page.on('console', (m) => (m.type() === 'error' || /GL_INVALID/.test(m.text())) && !/favicon/.test(m.location().url) && !expect?.test(m.text()) && wrong.push(m.text()))
   if (save !== undefined) await page.addInitScript((s) => sessionStorage.seen || ((sessionStorage.seen = 1), localStorage.setItem('lauftal', s)), save)
   const ready = async () => {
     await page.waitForFunction(() => window.lauftal || document.body.classList.contains('failed'), null, { timeout: 60000 })
@@ -56,6 +56,47 @@ const run = (page, frames) => page.evaluate((n) => {
 }, frames)
 
 const tests = [
+  () => visit('up a lift and out at the top', async (page) => {
+    await dropIn(page)
+    for (const kind of ['gondola', 'chair_lift', 'button']) {
+      const [d, name] = await page.evaluate((k) => {
+        const line = lauftal.world.lines.find((l) => l.kind === k)
+        lauftal.board(line)
+        lauftal.tick(1 / 60)
+        return [Math.hypot(lauftal.p.x - line.towers[0].x, lauftal.p.z - line.towers[0].z), line.name]
+      }, kind)
+      assert.ok(d < 25, `${name} starts at its station, not ${Math.round(d)} m away`)
+      // E goes to the last stretch; then it is a short way to the top. (The fades run on real time.)
+      await page.keyboard.press('KeyE')
+      await page.waitForFunction(() => {
+        for (let k = 0; k < 20 && lauftal.mode === 'ride'; k++) lauftal.tick(1 / 20, false)
+        return lauftal.mode === 'ski'
+      }, null, { timeout: 20000 })
+      const [away, up, on] = await page.evaluate((n) => {
+        const l = lauftal.world.lines.find((q) => q.name === n), t = l.towers.at(-1), { p, world } = lauftal
+        lauftal.tick(1 / 60)
+        return [Math.hypot(p.x - t.x, p.z - t.z), Math.abs(p.y - world.ground(p.x, p.z)), lauftal.ride]
+      }, name)
+      assert.ok(away < 130, `${name} ends at the top, not ${Math.round(away)} m away`)
+      assert.ok(up < 3 && !on, 'back on the snow')
+    }
+  }),
+  () => visit('no ski area, then a second try', async (page, ready) => {
+    await page.route('**/world/far.bin', (r) => r.abort())
+    await page.reload()
+    await page.waitForFunction(() => document.body.classList.contains('failed'), null, { timeout: 60000 })
+    assert.match(await page.textContent('#loading'), /far\.bin/)
+    await page.unroute('**/world/far.bin')
+    await page.click('#again')
+    await ready()
+  }, { expect: /far\.bin|ERR_FAILED/ }),
+  () => visit('without its pictures', async (page, ready) => {
+    await page.route('**/textures/*', (r) => r.abort())
+    await page.reload()
+    await ready()
+    await dropIn(page)
+    await run(page, 5)
+  }, { expect: /ERR_FAILED/ }),
   () => visit('start, ski, pause, go on', async (page) => {
     assert.equal(await page.evaluate(() => lauftal.mode), 'lobby')
     await dropIn(page)

@@ -4,7 +4,7 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import { loadWorld, HOME, SNOW } from '../dist/src/world.js'
 import { spawn, step, FIXED } from '../dist/src/sim.js'
 import { hypot, atan2, turnTo, clamp, minutes, PI } from '../dist/src/math.js'
-import { loopPoint } from '../dist/src/lift-lines.js'
+import { loopPoint, liftLines, carrierAt, whenAt } from '../dist/src/lift-lines.js'
 
 const world = await loadWorld(async (name) => {
   const b = await readFile(new URL('../dist/world/' + name, import.meta.url))
@@ -117,6 +117,15 @@ for (const line of world.lines) {
     assert.ok(Math.abs(y - t.base) < 3, `${line.name}: the ground at the ${end ? 'top' : 'bottom'} station is ${(y - t.base).toFixed(1)} m off`)
   }
 }
+// Getting on and skipping ahead find the right moment, for every carrier and at any time.
+for (const line of world.lines) for (let k = 0; k < 40; k++) {
+  const i = k % line.count, from = k * 137.3, goal = line.length - (line.drag ? 40 : 110)
+  for (const [a, b] of [[9, 13], [goal, line.length - 5]]) {
+    const t = whenAt(line, from, i / line.count, a, b), d = carrierAt(line, t, i / line.count)
+    assert.ok(t >= from && t <= from + line.timing.period + 0.2 && d >= a && d < b, `${line.name}: carrier ${i} is at ${d.toFixed(1)} m`)
+  }
+}
+for (const [bad, says] of [[{ kind: 'rocket', path: [[0, 0], [0, 900]] }, /unknown kind/], [{ kind: 'gondola', path: [[0, 0]] }, /list of points/], [{ kind: 'gondola', path: [[0, 0], [NaN, 5]] }, /list of points/], [{ kind: 'button', path: [[5, 5], [5, 5]] }, /0 m apart/]]) assert.throws(() => liftLines([{ name: 'Test', ...bad }], () => 0), says)
 assert.deepEqual([59.94, 59.96, 119.97, 0, 61.2].map(minutes), ['0:59.9', '1:00.0', '2:00.0', '0:00.0', '1:01.2'])
 
 // Snow types feel different.

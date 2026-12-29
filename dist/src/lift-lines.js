@@ -18,9 +18,12 @@ const spread = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => [0, 1].map((
 export function liftLines(lifts, heightAt, clear = () => 9) {
   return lifts.map((lift) => {
     const K = LIFT_KINDS[lift.kind];
+    if (!K) throw new Error(`Lift ${lift.name}: unknown kind ${lift.kind}`);
+    if (!(lift.path?.length > 1) || !lift.path.flat().every(Number.isFinite)) throw new Error(`Lift ${lift.name}: its path is not a list of points`);
     const [x0, z0] = lift.path[0];
     const [x1, z1] = lift.path.at(-1);
     const length = Math.hypot(x1 - x0, z1 - z0);
+    if (length < 60) throw new Error(`Lift ${lift.name}: its stations are only ${length.toFixed()} m apart`);
     const dx = (x1 - x0) / length;
     const dz = (z1 - z0) / length;
     const path = spread(lift.path[0], lift.path.at(-1), Math.ceil(length / (K.drag ? 75 : 135)));
@@ -138,6 +141,15 @@ export function loopPoint(out, line, d) {
   const si = Math.sin(a) * f;
   out.set(c.x + r * (co * dz + si * dx), c.top, c.z + r * (-co * dx + si * dz));
   return Math.atan2(-si * dz + co * dx, si * dx + co * dz);
+}
+
+/** The first time from `time` on (s) at which that carrier is from `a` to `b` m round the loop. */
+export function whenAt(line, time, phase, a, b) {
+  for (let t = time; t <= time + line.timing.period + 0.1; t += 0.1) {
+    const d = carrierAt(line, t, phase);
+    if (d >= a && d < b) return t;
+  }
+  return time;
 }
 
 /** How far round the loop a carrier is, at even steps of time: slow in the stations, fast on the line. */

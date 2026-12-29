@@ -421,6 +421,9 @@ export class Stage {
     return Math.min(devicePixelRatio || 1, this.quality.ratio, Math.sqrt(pixels / (w * h)))
   }
   size(w, h) {
+    // An embedded or hidden page can be 0 pixels wide for a moment.
+    w = Math.max(16, w || 0)
+    h = Math.max(16, h || 0)
     const q = this.quality, ratio = this.ratio(w, h, q.most), now = [w, h, ratio].join()
     if (now === this.sized) return
     this.sized = now

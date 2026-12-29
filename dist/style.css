@@ -25,6 +25,7 @@ h1, h2, .name, #speed, .big { font-family: Peak, "Arial Narrow", Arial, sans-ser
 #cover .track i { display: block; height: 100%; background: var(--signal); transform-origin: left; transform: scaleX(0); transition: transform .3s }
 .ready #cover { opacity: 0; visibility: hidden }
 .failed .track { display: none }
+#again { justify-self: start; margin-top: 14px }
 
 /* Buttons are cut like the arrows on a piste sign. */
 .sign { background: var(--signal); color: #fff; font-size: 21px; padding: 13px 40px 13px 22px; clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 50%, calc(100% - 20px) 100%, 0 100%); min-height: 52px }

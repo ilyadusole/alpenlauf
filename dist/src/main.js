@@ -1,6 +1,7 @@
 // The game: loads the mountain, runs the clock, and joins skier, lifts, weather, scores and screens.
 import * as T from 'three'
 import { loadWorld, HOME } from './world.js'
+import { bring } from './bring.js'
 import { spawn, step, fall, FIXED } from './sim.js'
 import { Stage, U } from './light.js'
 import { Terrain, loadPictures } from './terrain.js'
@@ -22,7 +23,7 @@ import { Pace, limits } from './pace.js'
 import { CardTime } from './gputime.js'
 import { Backdrop, EDGE } from './backdrop.js'
 import { Ridges, Fixtures } from './cull.js'
-import { cablePoint, carrierAt, loopPoint } from './lift-lines.js'
+import { cablePoint, carrierAt, loopPoint, whenAt } from './lift-lines.js'
 import { clamp, mix, smooth, turnTo, hypot, minutes, sin, cos, atan2, abs, min, max, floor, PI } from './math.js'
 
 const $ = (id) => document.getElementById(id)
@@ -76,11 +77,7 @@ async function start() {
   }
   await wait(0.08, 'Grooming the pistes')
   const [world] = await Promise.all([
-    loadWorld(async (name) => {
-      const r = await fetch('./world/' + name)
-      if (!r.ok) throw new Error(`Could not load ${name}`)
-      return r.arrayBuffer()
-    }),
+    loadWorld((name) => bring('./world/' + name)),
     loadPictures(),
     document.fonts.load('600 20px Barlow').catch(() => {}),
     document.fonts.load('italic 800 20px Peak').catch(() => {}),
@@ -208,9 +205,8 @@ async function start() {
     setMode('ride')
     toast(line.name, `${metres(line.length)}, up ${metres(line.towers.at(-1).base - line.towers[0].base)}`)
     // Bring that carrier to the platform.
-    for (let k = 0; k < 4000 && !between(carrierAt(line, lifts.time, i / line.count), 9, 13); k++) lifts.time += 0.1
+    lifts.time = whenAt(line, lifts.time, i / line.count, 9, 13)
   }
-  const between = (v, a, b) => v >= a && v < b
   // Go on to the last stretch before the top.
   function skipRide() {
     if (!ride || ride.jumped) return
@@ -218,7 +214,7 @@ async function start() {
     cut(() => {
       if (!ride) return
       const { line, i } = ride, goal = line.length - (line.drag ? 40 : 110)
-      for (let k = 0; k < 20000 && !between(carrierAt(line, lifts.time, i / line.count), goal, line.length - 5); k++) lifts.time += 0.1
+      lifts.time = whenAt(line, lifts.time, i / line.count, goal, line.length - 5)
       eye.cut()
     })
   }
@@ -908,5 +904,8 @@ async function start() {
 start().catch((e) => {
   console.error(e)
   document.body.classList.add('failed')
-  $('loading').textContent = /float/.test(e.message) ? 'The graphics of this device are too old for the game.' : /WebGL/.test(e.message) ? 'This browser has WebGL 2 switched off. Turn on hardware acceleration and reload.' : 'The mountain did not load. Check your connection and reload.'
+  // Another try may help with the connection, but not with the graphics.
+  $('again').hidden = !e.missing
+  $('again').onclick = () => location.reload()
+  $('loading').textContent = e.missing ? `The mountain did not load (${e.missing}). Check your connection.` : /float/.test(e.message) ? 'The graphics of this device are too old for the game.' : /WebGL/.test(e.message) ? 'This browser has WebGL 2 switched off. Turn on hardware acceleration and reload.' : /2D/.test(e.message) ? 'This browser does not let the game paint its pictures. A privacy setting or add-on may be blocking it.' : 'The game could not start: ' + e.message
 })
