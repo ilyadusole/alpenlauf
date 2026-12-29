@@ -1,6 +1,6 @@
 // Fetches a file the game cannot do without. A phone's connection drops now and then, so it
 // tries again, and gives up on an answer that has stopped arriving.
-export async function bring(url, { tries = 3, stall = 15000, pause = 700, get = fetch } = {}) {
+export async function bring(url, { tries = 3, stall = 15000, pause = 700, get = fetch, bytes = 0 } = {}) {
   let last
   for (let k = 0; k < tries; k++) {
     if (k) await new Promise((r) => setTimeout(r, pause * k))
@@ -23,6 +23,7 @@ export async function bring(url, { tries = 3, stall = 15000, pause = 700, get = 
         parts.push(value)
         size += value.length
       }
+      if (bytes && size !== bytes) throw new Error(`${size} bytes, not ${bytes}`)
       const all = new Uint8Array(size)
       let at = 0
       for (const p of parts) {

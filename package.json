@@ -4,6 +4,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "engines": { "node": ">=22" },
   "scripts": {
     "start": "python3 -m http.server 8000 --directory dist",
     "test": "node tests/save.mjs && node tests/bring.mjs && node tests/meter.mjs && node tests/pace.mjs && node tests/graphics.mjs && node tests/cull.mjs && node tests/settle.mjs && node tests/tracks.mjs && node tests/chunks.mjs && node tests/renew.mjs && node tests/plan.mjs && node tests/passage.mjs && node tests/progress.mjs && node tests/run.mjs && node classic/test.mjs",

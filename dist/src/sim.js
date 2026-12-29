@@ -13,7 +13,7 @@ export function spawn(world, x, z, yaw) {
     edge: 0, // -1..1, how far the skis are tipped into a turn
     slip: 0, // angle between the skis and the direction of travel
     speed: 0,
-    air: false, airTime: 0, apex: 0, spin: 0, flip: 0, spinRate: 0, flipRate: 0, grab: 0, spun: 0,
+    air: false, airTime: 0, landed: -1, spin: 0, flip: 0, spinRate: 0, flipRate: 0, grab: 0,
     crouch: 0, tuck: 0, brake: 0, skate: 0,
     landing: 0, load: 1, // compression after a landing, and the g-force through the legs
     crash: 0, tumble: 0,
@@ -117,17 +117,19 @@ function glide(p, input, world, dt, emit) {
       p.vx = ease(p.vx, fx * 1.4, 9, dt)
       p.vz = ease(p.vz, fz * 1.4, 9, dt)
     }
-    p.skate = ease(p.skate, climbs || (input.tuck && speed < 5.2 && slope < 0.16) ? 1 : 0, 6, dt)
-    if (p.skate > 0.1 && !climbs) {
+    const push = input.tuck && !input.brake // who brakes wants to stop
+    p.skate = ease(p.skate, climbs || (push && speed < 5.2 && slope < 0.16) ? 1 : 0, 6, dt)
+    if (p.skate > 0.1 && !climbs && !input.brake) {
       p.vx += fx * 3.4 * p.skate * dt
       p.vz += fz * 3.4 * p.skate * dt
     }
     // Skis across a slope don't slide when standing still.
-    if (speed < 0.7 && !input.tuck && (p.brake > 0.5 || slope < 0.045)) p.vx = p.vz = 0
+    if (speed < 0.7 && !push && (p.brake > 0.5 || slope < 0.045)) p.vx = p.vz = 0
 
-    // Hold to crouch, let go to pop.
+    // Hold to crouch, let go to pop. After a landing the legs need a moment, or hopping all the way
+    // down would be quicker than skiing.
     if (input.jump) p.crouch = min(1, p.crouch + dt * 2.4)
-    else if (p.crouch > 0) {
+    else if (p.crouch > 0 && p.time - p.landed > 0.35) {
       const pop = 2.3 + 3.1 * p.crouch
       p.crouch = 0
       p.vy = -(p.vx * n[0] + p.vz * n[2]) / n[1] + pop * n[1]
@@ -193,10 +195,9 @@ function takeOff(p, input, emit, jumped, world) {
   }
   p.air = true
   p.airTime = 0
-  p.spin = p.flip = p.spun = p.grab = 0
+  p.spin = p.flip = p.grab = 0
   p.spinRate = p.edge * 1.6
   p.flipRate = 0
-  p.apex = p.y
   p.from = p.y
   p.held = { tuck: input.tuck, brake: input.brake }
   p.crouch = 0
@@ -212,10 +213,7 @@ function fly(p, input, world, dt, emit) {
   p.x += p.vx * dt
   p.y += p.vy * dt
   p.z += p.vz * dt
-  p.apex = max(p.apex, p.y)
-  const ground = world.height(p.x, p.z, p.y),
-    height = p.y - ground
-  p.height = height
+  const ground = world.height(p.x, p.z, p.y)
   // Keys held since before take-off don't start a flip.
   if (!input.tuck) p.held.tuck = 0
   if (!input.brake) p.held.brake = 0
@@ -247,6 +245,7 @@ function land(p, world, emit, ground) {
   p.vy += n[1] * hit
   p.vz += n[2] * hit
   p.air = false
+  p.landed = p.time
   p.grabbing = false
   const speed = hypot(p.vx, p.vz),
     drop = p.from - ground
@@ -269,7 +268,7 @@ function land(p, world, emit, ground) {
     p.yaw += PI
     off = turnTo(atan2(p.vx, -p.vz), p.yaw)
   }
-  const keep = 1 - 0.035 * max(0, hit - 5) - 0.25 * abs(sin(off))
+  const keep = 1 - 0.035 * max(0, hit - 5) - 0.25 * abs(sin(off)) - 0.03 * soft
   p.vx *= max(0.35, keep)
   p.vz *= max(0.35, keep)
   score(p, emit, drop, soft)
@@ -331,7 +330,7 @@ function catchRail(p, world, emit) {
     const y = railY(r, clamp(s, 0, r.len))
     if (p.y > y + 0.06 || p.y < y - 0.75) continue
     p.rail = { r, s: clamp(s, 0, r.len), v }
-    p.air = false
+    p.air = p.grabbing = false
     p.flip = Math.round(p.flip / TAU) * TAU
     p.crouch = 0
     emit('rail', {})
@@ -372,7 +371,7 @@ export function fall(p, emit, hit = 8) {
   if (p.crash) return
   p.crash = clamp(0.9 + hit * 0.07, 1.2, 2.3)
   p.chain = p.chainTime = p.edge = p.crouch = p.flip = p.spin = 0
-  p.air = false
+  p.air = p.grabbing = false
   p.rail = null
   p.grind = 0
   emit('fall', { hit })

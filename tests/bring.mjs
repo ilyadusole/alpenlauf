@@ -35,4 +35,11 @@ assert.equal(get.asked, 1, 'a file that is not there is not asked for again')
 get = from(new TypeError('Failed to fetch'))
 await assert.rejects(bring('./world/a.bin', { ...fast, get }), /a\.bin/)
 assert.equal(get.asked, 3)
+// An old copy of another length is asked for again, past what the browser has kept.
+get = from(body([[1, 2]]), body([[1, 2, 3, 4]]))
+const asked = []
+assert.deepEqual(bytes(await bring('./world/a.bin', { ...fast, bytes: 4, get: (url, how) => (asked.push(how.cache), get(url, how)) })), [1, 2, 3, 4])
+assert.deepEqual(asked, ['default', 'reload'])
+get = from(body([[1, 2]]))
+await assert.rejects(bring('./world/a.bin', { ...fast, bytes: 4, get: async () => body([[1, 2]]) }), (e) => e.missing === 'a.bin')
 console.log('Loading: all checks passed')

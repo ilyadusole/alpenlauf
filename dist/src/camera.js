@@ -21,8 +21,9 @@ export class Eye {
   cut() {
     this.fresh = true
   }
-  #clear(p, room) {
-    const g = this.world.height(p.x, p.z, p.y) + room
+  // `y`: who is followed. A bridge counts only for who is on it, not for who skis below.
+  #clear(p, room, y = p.y) {
+    const g = this.world.height(p.x, p.z, y) + room
     if (p.y < g) p.y = g
   }
   #put(dt, fov) {
@@ -86,8 +87,9 @@ export class Eye {
       this.pos.z = ease(this.pos.z, want.z, 11, dt) + p.vz * dt * 0.86
       this.pos.y = ease(this.pos.y, want.y, 6.5, dt) + p.vy * dt * 0.7
     }
-    this.#clear(this.pos, 1)
+    this.#clear(this.pos, 1, state.y)
     this.#outside(p)
+    this.#clear(this.pos, 1, state.y)
     const ahead = 3.5 + v * 0.16, look = new T.Vector3(p.x + fx * ahead, p.y + 1.25 + climb * ahead * 0.85, p.z + fz * ahead)
     if (this.fresh) this.aim.copy(look)
     else {

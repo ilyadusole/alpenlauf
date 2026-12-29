@@ -54,7 +54,8 @@ export class Meter {
   // of the full picture is drawn (0..1), the names of the places it counts for, and what there was to
   // draw (capped: held at 30 frames a second, eased: some effects left out to save time). True when `now` is new.
   frame(ms, code, picture, names, work = { triangles: 0, draws: 0, capped: false }) {
-    if (this.skipped) {
+    if (this.skipped || ms > 2000) {
+      // (Two seconds without a frame: the device was asleep.)
       this.skipped = false
       return false
     }

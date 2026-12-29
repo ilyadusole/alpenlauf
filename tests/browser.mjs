@@ -265,6 +265,50 @@ const tests = [
     assert.deepEqual(got, { near: true, result: true, turned: [Math.PI, Math.PI], same: true, right: null, camera: 'none' })
     assert.equal(await page.getAttribute('a[href="credits.html"]', 'target'), '_blank')
   }),
+  () => visit('keys, thumbs and looking round', async (page) => {
+    await dropIn(page)
+    const got = await page.evaluate(() => {
+      const L = lauftal, I = L.input, key = (type, code) => dispatchEvent(new KeyboardEvent(type, { code, bubbles: true })), out = {}
+      // Two keys for the same thing: one let go of leaves the other.
+      key('keydown', 'KeyA'), key('keydown', 'ArrowLeft'), key('keyup', 'ArrowLeft')
+      out.steer = I.read(0).steer
+      key('keyup', 'KeyA')
+      // A pause with Space held is no jump.
+      L.place(0, -140, 0)
+      key('keydown', 'Space')
+      for (let i = 0; i < 20; i++) L.tick(1 / 60, false)
+      out.crouched = L.p.crouch > 0.5
+      L.act.pause(), L.act.pause()
+      L.tick(1 / 60, false)
+      out.after = L.p.crouch
+      // A worn stick doesn't take the steering away from the keys.
+      const pads = navigator.getGamepads
+      navigator.getGamepads = () => [{ connected: true, mapping: 'standard', buttons: [], axes: [0.3, 0, 0, 0] }]
+      key('keydown', 'KeyA')
+      out.worn = I.read(0).steer
+      key('keyup', 'KeyA')
+      out.stick = I.read(0).steer > 0.2
+      navigator.getGamepads = pads
+      // Set back on your feet, you look ahead.
+      I.look.x = 3
+      L.place(L.p.x, L.p.z, 0)
+      out.look = I.look.x
+      // What only shows something lets a thumb or the mouse through.
+      out.through = ['place', 'dial', 'score', 'mini'].map((id) => getComputedStyle(document.getElementById(id)).pointerEvents)
+      out.cover = getComputedStyle(document.getElementById('cover')).pointerEvents
+      // A finger on a laptop's screen brings the buttons for thumbs.
+      const pads2 = () => getComputedStyle(document.getElementById('pads')).display
+      out.pads = [pads2()]
+      document.getElementById('view').dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', pointerId: 5, bubbles: true }))
+      out.pads.push(pads2())
+      // On a chair the others stay in their seats.
+      const line = L.world.lines.find((l) => l.kind === 'chair_lift')
+      L.board(line)
+      L.tick(1 / 60, false)
+      return out
+    })
+    assert.deepEqual(got, { steer: -1, crouched: true, after: 0, worn: -1, stick: true, look: 0, through: Array(4).fill('none'), cover: 'none', pads: ['none', 'block'] })
+  }),
   () => visit('a page from before an update', async (page, ready) => {
     await page.route('**/src/main.js', (r) => r.fulfill({ status: 404 }))
     await page.goto(home)
@@ -459,12 +503,16 @@ const tests = [
       pose(run.length)
       const secondDown = g.saved.down
       const improvedTime = finish(59.92, 100)
-      return { beforeStep, afterStep, firstTime, improvedTime, firstDown, secondDown }
+      const kept = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => localStorage[k].includes('"best"')))).best[run.n]
+      const shown = document.getElementById('result')
+      return { kept, on: shown.classList.contains('on'), says: shown.textContent, beforeStep, afterStep, firstTime, improvedTime, firstDown, secondDown }
     })
     assert.equal(totals.beforeStep, 0)
     assert.equal(totals.afterStep, 1 / 120)
     assert.equal(totals.firstTime, 59.94)
     assert.equal(totals.improvedTime, 59.92)
+    assert.equal(totals.kept, 59.92, 'the best time is saved')
+    assert.ok(totals.on && /Falkensturz/.test(totals.says) && /gold|silver|bronze|best/i.test(totals.says), totals.says)
     assert.ok(Math.abs(totals.firstDown - 100) < 0.1, JSON.stringify(totals))
     assert.ok(Math.abs(totals.secondDown - 120) < 0.1, JSON.stringify(totals))
   }),

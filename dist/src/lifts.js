@@ -325,6 +325,7 @@ function station(s, line, end, ground) {
 export class Lifts {
   constructor(world, stage, fixtures) {
     this.reach = stage.quality.lite ? 1000 : 2600
+    this.seen = stage.quality.lite ? NEAR : 2 * NEAR // how far off the people on chairs show
     this.sharp = stage.quality.close[1] // half the width of the map of sharp shadows (m)
     this.lines = world.lines
     const fixed = new SolidCells(300), stations = new SolidCells(60), ropes = new SolidCells(300), p = new T.Vector3()
@@ -418,12 +419,13 @@ export class Lifts {
           parts.near.setMatrixAt(near, at.matrix)
           parts.bubble?.setMatrixAt(near++, at.matrix)
           if (!parts.bubble) near++
-          if (parts.riders && d < line.length)
-            for (let k = 0; k < line.seats; k++) {
-              if (!parts.taken[i * line.seats + k] || (keep && keep.line === line && keep.i === i)) continue
-              parts.riders.setMatrixAt(sat++, seat.makeTranslation((k - (line.seats - 1) / 2) * 0.52, -3.2, 0.02).premultiply(at.matrix))
-            }
         } else parts.far.setMatrixAt(far++, at.matrix)
+        if (away < this.seen && parts.riders && d < line.length)
+          for (let k = 0; k < line.seats; k++) {
+            // (One of them is you.)
+            if (!parts.taken[i * line.seats + k] || (keep && keep.line === line && keep.i === i && k === line.seats / 2)) continue
+            parts.riders.setMatrixAt(sat++, seat.makeTranslation((k - (line.seats - 1) / 2) * 0.52, -3.2, 0.02).premultiply(at.matrix))
+          }
       }
       // One draws all of them, so only when no shadow comes near is there something to save.
       parts.near.userData.aside = !casts

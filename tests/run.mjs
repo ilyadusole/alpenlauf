@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
 import { loadWorld, HOME, SNOW } from '../dist/src/world.js'
-import { spawn, step, FIXED } from '../dist/src/sim.js'
+import { spawn, step, fall, FIXED } from '../dist/src/sim.js'
 import { hypot, atan2, turnTo, clamp, minutes, PI } from '../dist/src/math.js'
 import { loopPoint, liftLines, carrierAt, whenAt } from '../dist/src/lift-lines.js'
 
@@ -318,4 +318,63 @@ for (const [crash, flips] of [[1.5, 0], [0, 0], [0, 4]]) {
   assert.equal(said.length, crash ? 0 : 1, `crash ${crash}: ${said}`)
   if (flips) assert.match(said[0], /4 times /)
 }
+// A flat, a slope and nothing else, for what the mountain has everywhere and nowhere in particular.
+const field = (slope, snow) => ({
+  height: (x, z) => slope * z, normal: () => [0, 1 / hypot(1, slope), -slope / hypot(1, slope)], surface: () => snow,
+  press() {}, near: () => [], solids: [],
+})
+const kinds = Object.fromEntries(['corduroy', 'ice'].map((type) => [type, { type, deep: 0, light: 0, packed: 0, ...SNOW[type] }]))
+kinds.powder = { ...SNOW.powder, type: 'powder', deep: 1, light: 0.4, packed: 0 }
+const go = (w, p, seconds, keys, log = []) => {
+  for (let k = 0; k < seconds / FIXED; k++) step(p, { ...idle, ...(typeof keys === 'function' ? keys(p, k) : keys) }, w, FIXED, (e) => log.push(e))
+  return log
+}
+// After a fall you get up by yourself, facing downhill, and can ski on.
+{
+  const w = field(0.3, kinds.corduroy), p = spawn(w, 0, 0, 2)
+  Object.assign(p, { vz: -14, vy: -4.2, crouch: 1, edge: 1, grabbing: true })
+  const log = []
+  fall(p, (e) => log.push(e), 9)
+  assert.ok(p.crash > 1 && !p.grabbing && !p.crouch)
+  let down = 0
+  for (; p.crash && down < 4; down += FIXED) step(p, { ...idle, tuck: 1, steer: 1 }, w, FIXED, (e) => log.push(e))
+  assert.deepEqual(log, ['fall'])
+  assert.ok(down < 2.4 && p.tumble === 0 && Math.abs(turnTo(p.yaw, 0)) < 0.1, `up after ${down} s, facing ${p.yaw}`)
+  go(w, p, 3)
+  assert.ok(p.speed > 6 && !p.crash, 'and skis on')
+}
+// On the flat you can push off, and stop, whatever else is held.
+for (const snow of Object.values(kinds)) {
+  const w = field(0, snow), p = spawn(w, 0, 0, 0)
+  go(w, p, 6, { tuck: 1 })
+  assert.ok(p.z < -8 && p.speed > 1.5, `${snow.type}: ${-p.z} m in 6 s`)
+  go(w, p, 5, { tuck: 1, brake: 1 })
+  assert.equal(p.speed, 0, `${snow.type}: stops with both held`)
+  const slope = field(0.12, kinds.ice), q = spawn(slope, 0, 0, 0)
+  q.vz = -5
+  go(slope, q, 5, { tuck: 1, brake: 1 })
+  assert.ok(q.speed < 0.1, 'also on a slope of ice')
+}
+// Hopping down is no quicker than a tuck, and a jump asked for on landing still comes.
+for (const snow of [kinds.powder, kinds.corduroy]) for (const slope of [0.1, 0.3, 0.5]) {
+  const far = [{ tuck: 1 }, (p, k) => ({ tuck: 1, jump: !p.air && k % 2 === 0 })].map((keys) => {
+    const w = field(slope, snow), p = spawn(w, 0, 0, 0)
+    go(w, p, 20, keys)
+    return -p.z
+  })
+  assert.ok(far[1] < far[0], `${snow.type}, ${slope}: ${far.map(Math.round)} m`)
+}
+{
+  const w = field(0.2, kinds.corduroy), p = spawn(w, 0, 0, 0)
+  p.vz = -9
+  go(w, p, 0.2, { jump: true })
+  const log = go(w, p, 2.5, (q) => ({ jump: !q.air && q.landed > 0 && q.time - q.landed < 0.1 }))
+  assert.ok(log.filter((e) => e === 'air').length >= 2, log.join())
+}
+// Every lift leads to a run, and every summit has one.
+for (const l of world.lines) assert.ok(!l.top || world.runs.some((r) => r.from === l.top.id), `no run starts where ${l.name} ends`)
+for (const l of world.lines) assert.ok(!l.beside || world.runs.some((r) => r.n === l.beside), `${l.name} ends beside no run`)
+for (const q of world.peaks) assert.ok(world.runs.some((r) => r.from === q.id), `no run from ${q.name}`)
+// An old copy of the mountain is refused, instead of making nonsense of it.
+await assert.rejects(loadWorld(async (name) => (name === 'far.bin' ? new ArrayBuffer(64) : name === 'resort.json' ? new TextEncoder().encode('{}').buffer : new ArrayBuffer(1024 * 1024 * 2))), (e) => e.missing === 'far.bin')
 console.log('All checks passed')

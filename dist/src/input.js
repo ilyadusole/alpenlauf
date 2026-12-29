@@ -12,6 +12,7 @@ export class Input {
     this.touch = { steer: 0 }
     this.look = { x: 0, y: 0, on: false }
     this.pad = {}
+    this.dropped = false // everything was let go of, and not by the player
     this.press = press
     const once = { KeyR: 'reset', KeyE: 'lift', Enter: 'lift', KeyM: 'map', KeyV: 'view', KeyP: 'pause', Escape: 'pause', KeyN: 'weather', KeyT: 'time', KeyF: 'meter' }
     addEventListener('keydown', (e) => {
@@ -98,6 +99,7 @@ export class Input {
     this.touch.steer = 0
     this.drag.id = this.drag.mouse = null
     this.look.on = false
+    this.dropped = true
   }
   #gamepad() {
     return navigator.getGamepads?.().find?.((p) => p?.connected && p.mapping === 'standard')
@@ -118,7 +120,8 @@ export class Input {
     const pad = this.#gamepad()
     if (pad) {
       const b = (i) => pad.buttons[i]?.value || 0, x = pad.axes[0]
-      if (abs(x) > 0.14) steer = clamp(x * 1.1, -1, 1)
+      // A worn stick never quite rests, so keys and thumb come first.
+      if (!steer && abs(x) > 0.14) steer = clamp(x * 1.1, -1, 1)
       tuck = max(tuck, b(7))
       brake = max(brake, b(6))
       jump ||= b(0) > 0.5

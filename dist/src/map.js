@@ -1,5 +1,5 @@
 // The piste map: the mountain drawn from its own heights, as on the boards at the lifts.
-import { GRID, CELL, X0, Z0 } from './grid.js'
+import { GRID, CELL, X0, Z0, VILLAGE_ALTITUDE } from './grid.js'
 import { clamp, mix, smooth, hypot, floor, min, max } from './math.js'
 
 export const COLOURS = { blue: '#1c6fc4', red: '#d3222a', black: '#1d2126', trail: '#2f7d4a' }
@@ -100,7 +100,7 @@ export function drawMap(world) {
   for (const p of world.peaks) {
     const [x, y] = toMap(p.x, p.z)
     label(p.name, x, y - 66, 34, '#0f2a43')
-    label(`${Math.round(1040 + p.y).toLocaleString('en')} m`, x, y - 36, 24, '#38556f')
+    label(`${Math.round(VILLAGE_ALTITUDE + p.y).toLocaleString('en')} m`, x, y - 36, 24, '#38556f')
   }
   const [vx, vy] = toMap(0, 90)
   label('Lauftal', vx, vy + 34, 36, '#0f2a43')

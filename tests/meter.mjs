@@ -34,7 +34,7 @@ assert.equal(get('Near the tops').slowest, 16)
 // Coming back from a pause.
 const frames = get('Pistes').frames
 m.skip()
-run(2, 5000, ['Pistes'])
+run(2, 1500, ['Pistes'])
 assert.equal(get('Pistes').frames, frames + 1)
 
 // What there is to draw: the same sums wherever in the half second the odd big frame falls.
@@ -57,5 +57,11 @@ assert.equal(new Meter().summary().length, 0)
   m.skip()
   for (let i = 0; i < 401; i++) m.frame(16, 3, 1, ['Powder'], { triangles: 1, draws: 1, capped: false, eased: i > 300 })
   assert.equal(m.summary()[0].eased, 0.25)
+}
+{
+  // A laptop that slept for ten minutes was not slow.
+  const m = new Meter()
+  for (let i = 0; i < 200; i++) m.frame(i === 100 ? 600000 : 16, 3, 1, ['Pistes'])
+  assert.ok(m.summary()[0].fps > 62 && m.summary()[0].slowest === 16)
 }
 console.log('Frame times: all checks passed')

@@ -1,6 +1,6 @@
 // The mountain as data: heights, snow surfaces, pistes, trees, buildings and lifts.
 // Nothing here touches the DOM or WebGL, so the tests and the physics use exactly what is drawn.
-import { GRID, CELL, X0, Z0, UNIT, SIZE, FAR_UNIT } from './grid.js'
+import { FAR_GRID, GRID, CELL, X0, Z0, UNIT, SIZE, FAR_UNIT } from './grid.js'
 import { liftLines } from './lift-lines.js'
 import { buildPark, sideJumps, buildBridge } from './park.js'
 import { clamp, mix, smooth, noise, fbm, hash, random, hypot, floor, min, max, abs, cos, sin, sqrt, PI, atan2 } from './math.js'
@@ -643,7 +643,10 @@ export class World {
   }
 }
 
+// How long these files have to be. An old copy of another size would make a mountain of nonsense.
+export const bytes = { 'heights.bin': GRID * GRID * 2, 'far.bin': FAR_GRID * FAR_GRID * 2 }
 export async function loadWorld(read) {
   const [resort, heights, far] = await Promise.all([read('resort.json'), read('heights.bin'), read('far.bin')])
+  for (const [name, data] of [['heights.bin', heights], ['far.bin', far]]) if (data.byteLength !== bytes[name]) throw Object.assign(new Error(`${name} has ${data.byteLength} bytes, not ${bytes[name]}`), { missing: name })
   return new World(JSON.parse(new TextDecoder().decode(resort)), new Int16Array(heights), new Int16Array(far))
 }

@@ -1,6 +1,7 @@
 // The game: loads the mountain, runs the clock, and joins skier, lifts, weather, scores and screens.
 import * as T from 'three'
-import { loadWorld, HOME } from './world.js'
+import { loadWorld, bytes, HOME } from './world.js'
+import { VILLAGE_ALTITUDE } from './grid.js'
 import { bring } from './bring.js'
 import { spawn, step, fall, FIXED } from './sim.js'
 import { Stage, U } from './light.js'
@@ -54,6 +55,8 @@ const save = () => {
 
 const touch = matchMedia('(pointer: coarse)').matches
 document.body.classList.toggle('touch', touch)
+// A laptop with a touchscreen gets the buttons for thumbs once a finger touches it.
+addEventListener('pointerdown', (e) => e.pointerType === 'touch' && document.body.classList.add('touch'), true)
 const asked = new URLSearchParams(location.search)
 const tier = Object.hasOwn(TIERS, asked.get('graphics')) ? asked.get('graphics') : saved.tier || (touch || (navigator.hardwareConcurrency || 8) < 5 ? 'low' : 'medium')
 // Settings picked by themselves belong to the level they were picked on.
@@ -89,7 +92,7 @@ async function start() {
   }
   await wait(0.08, 'Grooming the pistes')
   const [world] = await Promise.all([
-    loadWorld((name) => bring('./world/' + name)),
+    loadWorld((name) => bring('./world/' + name, { bytes: bytes[name] })),
     loadPictures(),
     document.fonts.load('600 20px Barlow').catch(() => {}),
     document.fonts.load('italic 800 20px Peak').catch(() => {}),
@@ -203,6 +206,7 @@ async function start() {
     eye.cut()
     skier.reset()
     input.clear()
+    input.look.x = input.look.y = 0
     pace.again()
     powder.age.fill(1e3)
     atHome = hypot(x - HOME.x, z - HOME.z) < 90
@@ -224,6 +228,7 @@ async function start() {
     const i = lifts.next(line)
     ride = { line, i, t: 0, jumped: false }
     eye.cut()
+    input.look.x = input.look.y = 0
     setMode('ride')
     toast(line.name, `${metres(line.length)}, up ${metres(line.towers.at(-1).base - line.towers[0].base)}`)
     // Bring that carrier to the platform.
@@ -231,7 +236,7 @@ async function start() {
   }
   // Go on to the last stretch before the top.
   function skipRide() {
-    if (!ride || ride.jumped) return
+    if (!ride || ride.jumped || blackout) return
     ride.jumped = true
     cut(() => {
       if (!ride) return
@@ -569,7 +574,7 @@ async function start() {
   for (const q of world.peaks.slice().sort((a, b) => a.x - b.x)) {
     const b = document.createElement('button')
     b.dataset.id = q.id
-    b.innerHTML = `${escape(q.name)}<small>${Math.round(1040 + q.y).toLocaleString('en')} m</small>`
+    b.innerHTML = `${escape(q.name)}<small>${Math.round(VILLAGE_ALTITUDE + q.y).toLocaleString('en')} m</small>`
     b.onclick = () => {
       peak = q
       sound.wake()
@@ -775,7 +780,7 @@ async function start() {
     if (mode === 'lobby') return
     if (frame % 3 === 0) {
       text('speed', Math.round(mode === 'ride' ? ride.line.timing && ({ gondola: 7, chair_lift: 5 }[ride.line.kind] || 3.4) * 3.6 : p.speed * 3.6) + '')
-      text('height', Math.round(1040 + p.y).toLocaleString('en') + ' m')
+      text('height', Math.round(VILLAGE_ALTITUDE + p.y).toLocaleString('en') + ' m')
       const s = p.snow, run = s.trail || (s.edge < 3 ? courseOf(attempt, s).run : null), name = mode === 'ride' ? ride.line.name : run ? run.name : 'Off piste'
       text('where', name)
       text('disc', mode === 'ski' && run?.n ? run.n + '' : '')
@@ -821,6 +826,9 @@ async function start() {
   let old = null
   function skiing(dt) {
     const keys = input.read(dt)
+    // A pause lets go of the keys: that is no jump.
+    if (input.dropped) p.crouch = 0
+    input.dropped = false
     left = min(left + dt, 0.1)
     while (left >= FIXED) {
       old = { x: p.x, y: p.y, z: p.z, yaw: p.yaw }
@@ -852,7 +860,7 @@ async function start() {
     ride.t += dt
     const kind = line.kind, quick = ride.jumped ? 1.6 : 1 + (line.drag ? 1.6 : 3) * smooth(0.4, 3, ride.t), L = line.length
     lifts.time += dt * (quick - 1)
-    const d = carrierAt(line, lifts.time, i / line.count), heading = loopPoint(at, line, d)
+    const d = carrierAt(line, lifts.time + dt, i / line.count), heading = loopPoint(at, line, d)
     if (!blackout && (d > L - 4 || (ride.done && d < L * 0.5))) {
       if (!ride.done) {
         ride.done = true

@@ -417,6 +417,7 @@ for (let a = 0; a < runs.length; a++)
         crossings.push({ over, under, bridge: !!first })
       }
   }
+for (const b of bridges) if (!crossings.some((c) => c.bridge && runs[c.over.run].n === b.over && runs[c.under.run].n === b.under)) throw new Error(`Run ${b.over} no longer crosses run ${b.under}, so there is no place for the bridge`)
 const CLEAR = 8.4 // height of the bridge over the run below it
 const before = h.slice()
 const heightAt = (y, { i, f }) => mix(y[i], y[i + 1], f)
@@ -777,8 +778,11 @@ for (let j = 0; j < N; j++)
     if (edge < 420) h[j * N + i] = mix(farAt(X0 + i * CELL, Z0 + j * CELL), h[j * N + i], smooth(20, 420, edge))
   }
 
-const save = (name, data, unit) => writeFileSync(new URL('../dist/world/' + name, import.meta.url),
-  Buffer.from(Int16Array.from(data, (v) => clamp(Math.round(v / unit), -32768, 32767)).buffer))
+const save = (name, data, unit) => {
+  // Higher than the file can hold: say so, and don't quietly cut off the summit.
+  for (const v of data) if (!(Math.abs(v / unit) < 32767)) throw new Error(`${name} can't hold a height of ${v} m`)
+  writeFileSync(new URL('../dist/world/' + name, import.meta.url), Buffer.from(Int16Array.from(data, (v) => Math.round(v / unit)).buffer))
+}
 mkdirSync(new URL('../dist/world/', import.meta.url), { recursive: true })
 save('heights.bin', h, UNIT)
 save('far.bin', far, FAR_UNIT)

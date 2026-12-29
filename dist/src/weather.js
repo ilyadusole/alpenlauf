@@ -49,7 +49,8 @@ export class Weather {
   }
   hurry() {
     for (const k in this.now) this.now[k] = WEATHERS[this.kind][k]
-    if (this.now.snow) this.fresh = max(this.fresh, 0.16)
+    // In the menu you see right away what it will be like, and what it no longer is.
+    this.fresh = this.now.snow ? max(this.fresh, 0.16) : min(this.fresh, 0.05)
     this.light(1e3)
   }
 

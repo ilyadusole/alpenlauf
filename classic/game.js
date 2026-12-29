@@ -395,7 +395,10 @@ for (let b of document.querySelectorAll('[data-k]')) {
 }
 addEventListener('blur', pause)
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) pause()
+  if (document.hidden) {
+    pause()
+    ac?.suspend()
+  } else ac?.resume()
 })
 function controls() {
   let game

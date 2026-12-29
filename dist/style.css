@@ -23,7 +23,7 @@ h1, h2, .name, #speed, .big { font-family: Peak, "Arial Narrow", Arial, sans-ser
 #cover .name { font-size: clamp(56px, 13vw, 132px) }
 #cover .track { height: 6px; background: #0f2a4333; margin-top: 12px; max-width: 420px }
 #cover .track i { display: block; height: 100%; background: var(--signal); transform-origin: left; transform: scaleX(0); transition: transform .3s }
-.ready #cover { opacity: 0; visibility: hidden }
+.ready #cover { opacity: 0; visibility: hidden; pointer-events: none }
 .failed .track { display: none }
 #retry { justify-self: start; margin-top: 14px }
 
@@ -60,6 +60,7 @@ kbd { font: inherit; font-size: 14px; display: inline-block; min-width: 26px; pa
 [data-mode=ski] #hud, [data-mode=ride] #hud { display: block }
 [data-mode=ride] #viewbtn { display: none }
 #hud > * { position: fixed; z-index: 2 }
+#place, #dial, #score, #mini { pointer-events: none } /* a thumb or mouse goes through to the view */
 #place { left: var(--l); top: var(--t); display: flex; align-items: center; gap: 10px; background: #ffffffe6; padding: 7px 16px 7px 9px; min-height: 48px; max-width: min(60vw, 420px) }
 #place b { display: block; font-size: 19px; line-height: 1.15 }
 #place span { font-size: 14px; color: var(--soft); line-height: 1.2 }
