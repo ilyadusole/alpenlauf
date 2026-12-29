@@ -35,9 +35,16 @@ for (const t of all) for (const q of t.pts) {
   if (near.length < 2) continue
   close++
   const answer = world.surface(q.x + 0.5, q.z).trail
-  world.trails = [...all].reverse()
+  for (const list of world.trailNear.values()) list.reverse()
   assert.equal(world.surface(q.x + 0.5, q.z).trail, answer)
-  world.trails = all
+}
+// Looking only at the pieces close by gives the same answer as looking at all of them.
+for (const t of all) for (const q of t.pts) for (const [dx, dz] of [[0, 0], [5, -3], [-4, 6]]) {
+  const x = q.x + dx, z = q.z + dz, on = world.surface(x, z)
+  if (!on.trail) continue
+  const best = all.map((o) => [o, world.beside(o, x, z)]).sort((a, b) => a[1].edge - b[1].edge)[0]
+  assert.equal(on.trail, best[0])
+  assert.ok(Math.abs(on.trailAlong - best[1].s) < 1, 'and the same place on it') // either side of a bend can be as near
 }
 // Under and over the bridge.
 for (const b of world.bridges) {

@@ -162,9 +162,16 @@ export class World {
     this.runAt = new Uint8Array(n)
     this.along = new Float32Array(n)
     this.trailEdge = new Float32Array(n).fill(40)
+    this.trailNear = new Map() // which pieces of trail pass within 10 m of each square of 16 m
     for (const t of this.trails)
       for (let i = 1; i < t.pts.length; i++) {
         const a = t.pts[i - 1], b = t.pts[i], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1
+        for (let u = floor((min(a.x, b.x) - 10) / 16); u <= (max(a.x, b.x) + 10) / 16; u++)
+          for (let v = floor((min(a.z, b.z) - 10) / 16); v <= (max(a.z, b.z) + 10) / 16; v++) {
+            const k = this.#square(u * 16, v * 16)
+            if (!this.trailNear.has(k)) this.trailNear.set(k, [])
+            this.trailNear.get(k).push([t, i])
+          }
         for (let j = floor((min(a.z, b.z) - 44 - Z0) / CELL); j <= (max(a.z, b.z) + 44 - Z0) / CELL; j++)
           for (let k = floor((min(a.x, b.x) - 44 - X0) / CELL); k <= (max(a.x, b.x) + 44 - X0) / CELL; k++) {
             const px = X0 + k * CELL - a.x, pz = Z0 + j * CELL - a.z, f = clamp((px * dx + pz * dz) / l2), q = j * GRID + k
@@ -553,9 +560,9 @@ export class World {
     return clamp(0.5 + 0.5 * a + 0.16 * b + 0.22 * this.sample(this.forest, x, z) - 0.5 * this.sample(this.scour, x, z) - 0.6 * this.sample(this.slush, x, z) + 1.5 * this.fresh)
   }
   // The nearest point on a run or trail: how far along it is, and how far outside its edge you are.
-  beside(path, x, z) {
+  beside(path, x, z, from = 1, to = path.pts.length - 1) {
     let s = 0, w = 0, near = Infinity
-    for (let i = 1; i < path.pts.length; i++) {
+    for (let i = from; i <= to; i++) {
       const a = path.pts[i - 1], b = path.pts[i], dx = b.x - a.x, dz = b.z - a.z
       const t = clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)), d = hypot(x - a.x - dx * t, z - a.z - dz * t)
       if (d < near) [near, s, w] = [d, mix(a.s, b.s, t), mix(a.w, b.w, t)]
@@ -565,11 +572,14 @@ export class World {
   // The trail nearest to you, not just any that is close, and how far along it you are.
   #trailAt(x, z) {
     let trail, trailAlong = 0, best = 5
-    for (const t of this.trails) {
-      const q = this.beside(t, x, z)
+    for (const [t, i] of this.trailNear.get(this.#square(x, z)) || []) {
+      const q = this.beside(t, x, z, i, i)
       if (q.edge < best) [trail, trailAlong, best] = [t, q.s, q.edge]
     }
     return { trail, trailAlong }
+  }
+  #square(x, z) {
+    return floor(x / 16) * 4096 + floor(z / 16)
   }
   #bridgeAt(x, z) {
     return (this.bridges || []).find((b) => abs((x - b.x) * b.dx + (z - b.z) * b.dz) <= b.reach && abs((x - b.x) * b.dz - (z - b.z) * b.dx) <= b.half + 0.4)

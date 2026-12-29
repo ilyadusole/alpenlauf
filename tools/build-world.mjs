@@ -3,7 +3,7 @@
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
 import {
-  min, max, abs, cos, sin, PI, sqrt, floor, hypot, atan2,
+  min, max, abs, cos, sin, PI, sqrt, floor, atan2,
   clamp, mix, smooth, random, noise, fbm,
 } from '../dist/src/math.js'
 import { GRID, CELL, X0, Z0, UNIT, FAR_GRID, FAR_CELL, FAR0, FAR_UNIT } from '../dist/src/grid.js'
@@ -12,6 +12,8 @@ import { checkPlan } from './check-plan.mjs'
 
 checkPlan({ peaks, runs: runPlans, bridges, trails: trailPlans, links: linkPlans, lifts })
 
+// The exact one: the game's faster version rounds differently, which would shift the mountain a little.
+const { hypot } = Math
 const N = GRID,
   h = new Float32Array(N * N),
   heights = h
