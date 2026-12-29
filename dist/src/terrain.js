@@ -789,10 +789,11 @@ export class Terrain {
   look(camera) {
     if (!this.wide) return
     const s = (this.seen ||= { at: new T.Vector3(1e9, 0, 0), turn: new T.Quaternion(), fov: 0, frustum: new T.Frustum(), m: new T.Matrix4() }), eye = camera.position
-    if (s.at.distanceTo(eye) < 12 && s.turn.angleTo(camera.quaternion) < 0.07 && abs(s.fov - camera.fov) < 2) return
+    if (s.at.distanceTo(eye) < 12 && s.turn.angleTo(camera.quaternion) < 0.07 && abs(s.fov - camera.fov) < 2 && s.aspect === camera.aspect) return
     s.at.copy(eye)
     s.turn.copy(camera.quaternion)
     s.fov = camera.fov
+    s.aspect = camera.aspect
     s.frustum.setFromProjectionMatrix(s.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     this.#gather(this.wide, eye, s.frustum, 0.09)
   }

@@ -635,6 +635,53 @@ const tests = [
       }
     }
   }),
+  () => visit('turning the phone: the ground further off', async (page) => {
+    await dropIn(page)
+    await page.evaluate(() => {
+      const { chunks, wide } = lauftal.terrain, gather = chunks.gather
+      window.gathers = 0
+      chunks.gather = function (...a) {
+        // The panorama has a list of its own.
+        if (a.at(-1) === wide.out) window.gathers++
+        return gather.apply(this, a)
+      }
+    })
+    const turn = async (width, height) => {
+      await page.setViewportSize({ width, height })
+      await page.waitForFunction((a) => lauftal.stage.camera.aspect === a, width / height, { timeout: 5000 })
+    }
+    await turn(390, 844)
+    for (const s of [26, 1400, 2770]) {
+      await page.evaluate((s) => {
+        lauftal.dropIn(lauftal.world.runs[0], s)
+        lauftal.tick(1 / 60)
+        // From here on the camera stays where it is.
+        lauftal.act.pause()
+      }, s)
+      const count = {}
+      for (const [width, height] of [[844, 390], [390, 844]]) {
+        await turn(width, height)
+        const v = await page.evaluate(() => {
+          const { terrain, stage, tick } = lauftal, { out, g } = terrain.wide
+          const list = () => [out.v.slice(0, out.corners * 3), out.index.slice(0, out.count)].map(String).join()
+          window.gathers = 0
+          tick(1 / 60)
+          const now = list(), drawn = g.drawRange.count, first = window.gathers
+          terrain.look(stage.camera)
+          const second = window.gathers
+          terrain.seen.at.x = 1e9
+          terrain.look(stage.camera)
+          return { same: list() === now, drawn, fresh: out.count, first, second }
+        })
+        const where = `${s} m, ${width} x ${height}: ${JSON.stringify(v)}`
+        assert.ok(v.same && v.drawn === v.fresh, 'the ground that shows now, ' + where)
+        assert.deepEqual([v.first, v.second], [1, 1], 'found once, and not again while nothing changes, ' + where)
+        count[width] = v.fresh
+      }
+      assert.ok(count[844] > count[390], `a wide picture shows more ground, ${s} m: ${JSON.stringify(count)}`)
+      await page.evaluate(() => lauftal.act.pause())
+    }
+  }),
   ...['{"bells":null,"best":null,"score":"abc","outfit":"constructor"}', '{oops'].map((save) => () => visit('damaged save ' + save, async (page) => {
     await page.click('#openmap')
     assert.ok(await page.isVisible('#map'))
