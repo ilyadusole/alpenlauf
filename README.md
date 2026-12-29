@@ -80,3 +80,12 @@ The earlier 1.2 km Reiteralm piste, with its slalom mode, is kept in `classic`. 
 ## Credits
 
 See [credits](dist/credits.html). Trees, lifts, chalets, other skiers, snowfall and parts of the ski physics are adapted from [RC Flight Sim](https://github.com/jonsole/rc-flight-sim).
+
+## Licence
+
+The game's own code is under the [MIT licence](LICENSE). Other people's work in this repository keeps its own:
+
+- Three.js: [MIT](dist/vendor/THREE-LICENSE.txt)
+- The Barlow lettering: [SIL Open Font License](dist/Barlow-LICENSE.txt)
+- The rock and snow scans by [Poly Haven](https://polyhaven.com): CC0
+- The map data of the earlier game: see [its credits](classic/map/credits.html)
