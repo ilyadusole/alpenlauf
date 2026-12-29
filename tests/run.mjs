@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
-import { loadWorld, HOME, SNOW } from '../dist/src/world.js'
+import { loadWorld, HOME, SNOW, NEW_SNOW } from '../dist/src/world.js'
 import { spawn, step, fall, FIXED } from '../dist/src/sim.js'
 import { hypot, atan2, turnTo, clamp, minutes, PI } from '../dist/src/math.js'
 import { loopPoint, liftLines, carrierAt, whenAt } from '../dist/src/lift-lines.js'
@@ -232,6 +232,37 @@ assert.ok(feel.ice.slip > feel.corduroy.slip * 1.5)
   })
   // Even dense powder takes a deep track, light powder swallows you.
   assert.ok(deep[0].sink > 0.2 && deep[1].sink > deep[0].sink * 1.4 && deep[0].speed > deep[1].speed)
+}
+
+// New snow covers ice and slush, makes the pistes softer, and is gone again when it has settled.
+{
+  const look = (fresh) => {
+    world.fresh = fresh
+    const seen = {}
+    for (const r of world.runs) for (let s = 40; s < r.length - 40; s += 20) {
+      const q = world.onRun(r, s), t = world.surface(q.x, q.z)
+      const c = (seen[t.type] ||= { n: 0, names: new Set(), grip: 0 })
+      c.n++
+      c.names.add(t.name)
+      c.grip = t.grip
+    }
+    return seen
+  }
+  const before = look(0), little = look(0.05), deep = look(0.16), after = look(0)
+  assert.ok(before.ice.n > 50 && before.slush.n > 50)
+  assert.ok(little.ice.n > 0, 'a dusting leaves ice')
+  assert.ok(!deep.ice && !deep.slush, 'ice and slush under new snow')
+  assert.deepEqual([...before.corduroy.names, ...deep.corduroy.names], ['Corduroy', 'New snow'])
+  assert.ok(deep.corduroy.grip < before.corduroy.grip && deep.corduroy.grip > NEW_SNOW.grip)
+  assert.ok(deep.mogul.n >= before.mogul.n, 'the bumps are still there')
+  assert.deepEqual(after, before)
+}
+// A fall costs the points that were not safe yet, and says how many.
+{
+  const p = spawn(world, 0, -140, 0), log = []
+  p.chain = 450
+  fall(p, (e, d) => log.push([e, d.lost]))
+  assert.deepEqual([log, p.chain], [[['fall', 450]], 0])
 }
 
 // Jumps, spins and hard landings.

@@ -370,11 +370,12 @@ function slide(p, input, world, dt, emit) {
 export function fall(p, emit, hit = 8) {
   if (p.crash) return
   p.crash = clamp(0.9 + hit * 0.07, 1.2, 2.3)
+  const lost = p.chain
   p.chain = p.chainTime = p.edge = p.crouch = p.flip = p.spin = 0
   p.air = p.grabbing = false
   p.rail = null
   p.grind = 0
-  emit('fall', { hit })
+  emit('fall', { hit, lost })
 }
 
 // Who lands on a rock or a roof slides off it, at most this far (m) in a step.

@@ -227,6 +227,7 @@ class Signs {
     this.pos = []
     this.nor = []
     this.uv = []
+    this.top = [] // how far below the upper edge (m)
     this.known = new Map()
   }
   picture(key, w, h, paint) {
@@ -257,6 +258,7 @@ class Signs {
       this.pos.push(...p)
       this.nor.push(nx, 0, nz)
       this.uv.push(u, v)
+      this.top.push(p === c || p === d ? 0 : h)
     }
   }
   mesh() {
@@ -264,6 +266,7 @@ class Signs {
     g.setAttribute('position', new T.Float32BufferAttribute(this.pos, 3))
     g.setAttribute('normal', new T.Float32BufferAttribute(this.nor, 3))
     g.setAttribute('uv', new T.Float32BufferAttribute(this.uv, 2))
+    g.setAttribute('aTop', new T.Float32BufferAttribute(this.top, 1))
     const t = new T.CanvasTexture(this.canvas)
     t.anisotropy = 4
     // The card has it: give the memory back.
@@ -274,8 +277,8 @@ class Signs {
     }
     return new T.Mesh(g, new T.ShaderMaterial({
       uniforms: { ...U, uSigns: { value: t } }, side: T.DoubleSide,
-      vertexShader: COMMON + 'varying vec2 vUv; varying vec3 vPos, vN; void main() { vUv = uv; vPos = position; vN = normal; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
-      fragmentShader: COMMON + SHADOW + 'uniform sampler2D uSigns; varying vec2 vUv; varying vec3 vPos, vN; void main() { vec4 t = texture2D(uSigns, vUv); if (t.a < 0.5) discard; vec3 n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0); vec3 c = pow(t.rgb, vec3(2.2)); if (!gl_FrontFacing) c = vec3(0.32, 0.34, 0.36); gl_FragColor = vec4(haze(solidLight(c, n, sunlight(vPos, n), 1.0) + c * (lampLight(vPos, n) + uNight * 0.12), vPos), AWAY(vPos)); }',
+      vertexShader: COMMON + 'attribute float aTop; varying float vTop; varying vec2 vUv; varying vec3 vPos, vN; void main() { vTop = aTop; vUv = uv; vPos = position; vN = normal; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
+      fragmentShader: COMMON + SHADOW + 'uniform sampler2D uSigns; varying float vTop; varying vec2 vUv; varying vec3 vPos, vN; void main() { vec4 t = texture2D(uSigns, vUv); if (t.a < 0.5) discard; vec3 n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0); vec3 c = pow(t.rgb, vec3(2.2)); if (!gl_FrontFacing) c = vec3(0.32, 0.34, 0.36); float lies = smoothstep(0.02, 0.22, uFresh) * (0.025 + 0.07 * vnoise(vec2(dot(vPos.xz, vec2(4.1, 3.7)), vPos.y * 0.7))); c = mix(c, vec3(0.93, 0.945, 0.96), smoothstep(lies, lies * 0.7, vTop) * step(0.004, lies)); gl_FragColor = vec4(haze(solidLight(c, n, sunlight(vPos, n), 1.0) + c * (lampLight(vPos, n) + uNight * 0.12), vPos), AWAY(vPos)); }',
     }))
   }
 }

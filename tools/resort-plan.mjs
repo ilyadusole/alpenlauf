@@ -39,27 +39,28 @@ export const runs = [
 ]
 
 // Narrow, ungroomed trails through the forest. They leave one run and join another
-// (run number, fraction of its length), by way of the points in between.
+// (run number, fraction of its length), by way of the points in between. Saved games go by the
+// `id`, so it stays as it is when a trail or traverse gets another name.
 export const trails = [
-  { name: 'Wichtelweg', from: [2, 0.66], to: [4, 0.86], via: shrink([[-600, -1500]]) },
-  { name: 'Hexensteig', from: [4, 0.6], to: [6, 0.8], via: shrink([[-1080, -1350]]) },
-  { name: 'Eulenpfad', from: [1, 0.68], to: [3, 0.86], via: shrink([[560, -1330]]) },
-  { name: 'Fuchsbau', from: [3, 0.62], to: [8, 0.82], via: shrink([[900, -1400]]) },
-  { name: 'Luchspfad', from: [10, 0.62], to: [8, 0.72], via: shrink([[1430, -1650]]) },
-  { name: 'Hirschgraben', from: [6, 0.42], to: [5, 0.7], via: shrink([[-1500, -1980]]) },
-  { name: 'Zwergenschuss', from: [9, 0.3], to: [8, 0.62], via: [[1344, -1200]] },
+  { id: 'Wichtelweg', name: 'Wichtelweg', from: [2, 0.66], to: [4, 0.86], via: shrink([[-600, -1500]]) },
+  { id: 'Hexensteig', name: 'Hexensteig', from: [4, 0.6], to: [6, 0.8], via: shrink([[-1080, -1350]]) },
+  { id: 'Eulenpfad', name: 'Eulenpfad', from: [1, 0.68], to: [3, 0.86], via: shrink([[560, -1330]]) },
+  { id: 'Fuchsbau', name: 'Fuchsbau', from: [3, 0.62], to: [8, 0.82], via: shrink([[900, -1400]]) },
+  { id: 'Luchspfad', name: 'Luchspfad', from: [10, 0.62], to: [8, 0.72], via: shrink([[1430, -1650]]) },
+  { id: 'Hirschgraben', name: 'Hirschgraben', from: [6, 0.42], to: [5, 0.7], via: shrink([[-1500, -1980]]) },
+  { id: 'Zwergenschuss', name: 'Zwergenschuss', from: [9, 0.3], to: [8, 0.62], via: [[1344, -1200]] },
 ]
 // Groomed traverses that join neighbouring runs, and so the three mountains.
 export const links = [
-  { name: 'Adlerquerung', from: [7, 0.2], to: [6, 0.3] },
-  { name: 'Sonnenquerung', from: [5, 0.35], to: [7, 0.35] },
-  { name: 'Hoher Ziehweg', from: [2, 0.3], to: [6, 0.31] },
-  { name: 'Kesselweg', from: [6, 0.38], to: [4, 0.56] },
-  { name: 'Wildwechsel', from: [1, 0.3], to: [10, 0.3] },
-  { name: 'Silberquerung', from: [10, 0.35], to: [1, 0.5] },
-  { name: 'Hornquerung', from: [9, 0.4], to: [8, 0.5] },
-  { name: 'Gamssteig', from: [8, 0.4], to: [10, 0.5] },
-  { name: 'Almweg', from: [2, 0.52], to: [12, 0.24] },
+  { id: 'Adlerquerung', name: 'Adlerquerung', from: [7, 0.2], to: [6, 0.3] },
+  { id: 'Sonnenquerung', name: 'Sonnenquerung', from: [5, 0.35], to: [7, 0.35] },
+  { id: 'Hoher Ziehweg', name: 'Hoher Ziehweg', from: [2, 0.3], to: [6, 0.31] },
+  { id: 'Kesselweg', name: 'Kesselweg', from: [6, 0.38], to: [4, 0.56] },
+  { id: 'Wildwechsel', name: 'Wildwechsel', from: [1, 0.3], to: [10, 0.3] },
+  { id: 'Silberquerung', name: 'Silberquerung', from: [10, 0.35], to: [1, 0.5] },
+  { id: 'Hornquerung', name: 'Hornquerung', from: [9, 0.4], to: [8, 0.5] },
+  { id: 'Gamssteig', name: 'Gamssteig', from: [8, 0.4], to: [10, 0.5] },
+  { id: 'Almweg', name: 'Almweg', from: [2, 0.52], to: [12, 0.24] },
 ]
 // Lifts. An end is a point beside the village ([x, z]), a summit, or a place beside a run:
 // { run, at: fraction of its length, side: 1 or -1, off: metres from its edge }.

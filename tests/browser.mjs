@@ -288,6 +288,18 @@ const tests = [
       out.worn = I.read(0).steer
       key('keyup', 'KeyA')
       out.stick = I.read(0).steer > 0.2
+      // A stick or trigger held through a pause does nothing until it is let go of.
+      const axes = [0.8, 0, 0, 0], buttons = Array.from({ length: 10 }, () => ({ value: 0 }))
+      buttons[7].value = 1
+      navigator.getGamepads = () => [{ connected: true, mapping: 'standard', buttons, axes }]
+      const now = () => { const { steer, tuck } = I.read(0); return [+(steer > 0.5), tuck] }
+      out.held = [now()]
+      L.act.pause(), L.act.pause()
+      out.held.push(now())
+      axes[0] = buttons[7].value = 0
+      out.held.push(now())
+      axes[0] = 0.8, buttons[7].value = 1
+      out.held.push(now())
       navigator.getGamepads = pads
       // Set back on your feet, you look ahead.
       I.look.x = 3
@@ -307,7 +319,7 @@ const tests = [
       L.tick(1 / 60, false)
       return out
     })
-    assert.deepEqual(got, { steer: -1, crouched: true, after: 0, worn: -1, stick: true, look: 0, through: Array(4).fill('none'), cover: 'none', pads: ['none', 'block'] })
+    assert.deepEqual(got, { steer: -1, crouched: true, after: 0, worn: -1, stick: true, held: [[1, 1], [0, 0], [0, 0], [1, 1]], look: 0, through: Array(4).fill('none'), cover: 'none', pads: ['none', 'block'] })
   }),
   () => visit('a page from before an update', async (page, ready) => {
     await page.route('**/src/main.js', (r) => r.fulfill({ status: 404 }))
@@ -588,6 +600,45 @@ const tests = [
     await page.evaluate(() => lauftal.board(lauftal.world.lines[0]))
     await page.keyboard.press('KeyP')
     assert.ok(await page.isHidden('#again'), 'safe-spot reset is unavailable on the lift')
+  }),
+  () => visit('trails on the map, tricks and fades', async (page) => {
+    await dropIn(page)
+    const got = await page.evaluate(async () => {
+      const L = lauftal, W = L.world, out = {}, key = (code) => dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true })), open = () => [...document.querySelectorAll('dialog[open]')].map((d) => d.id)
+      const wait = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 30)) }
+      const dark = () => document.getElementById('fade').classList.contains('on')
+      const list = () => [...document.querySelectorAll('#list [data-way]')]
+      key('KeyM')
+      out.rows = list().length === W.trails.length + W.links.length
+      out.first = list()[0].textContent
+      out.went = []
+      // Every one of them puts you on it, at its start.
+      for (let i = 0; i < W.trails.length + W.links.length; i += 5) {
+        if (!open().length) key('KeyM')
+        const t = [...W.trails, ...W.links][i]
+        list()[i].click()
+        // While the picture is dark, nothing opens and nothing closes behind your back.
+        await wait(() => !dark())
+        out.went.push(!open().length && Math.hypot(L.p.x - t.pts[0].x, L.p.z - t.pts[0].z) < 12 && !L.attempt)
+      }
+      L.act.reset()
+      key('KeyP'), key('KeyM')
+      out.fading = [dark(), open()]
+      await wait(() => !dark())
+      key('KeyP')
+      out.later = open()
+      key('KeyP')
+      // A fall says what it cost.
+      L.emit('fall', { hit: 8, lost: 1450 })
+      out.lost = document.getElementById('trick').textContent
+      return out
+    })
+    assert.ok(got.rows)
+    assert.match(got.first, /Wichtelweg.*down, from Panorama/)
+    assert.deepEqual(got.went, [true, true, true, true])
+    assert.deepEqual(got.fading, [true, []])
+    assert.deepEqual(got.later, ['pause'])
+    assert.match(got.lost, /1,450 points lost/)
   }),
   () => visit('graphics settings one by one', async (page, ready) => {
     const pressed = () => page.$$eval('#parts [aria-pressed=true]', (all) => Object.fromEntries(all.map((b) => [b.dataset.part, b.dataset.level])))

@@ -709,7 +709,7 @@ for (const [n, plan] of [...linkPlans, ...trailPlans].entries()) {
     for (const r of runs) run = min(run, r.best[k])
     h[k] = mix(h[k], goal, smooth(bank, half + 2.5, d) * smooth(2, 16, run))
   }
-  ;(link ? links : trails).push({ name: plan.name, path })
+  ;(link ? links : trails).push({ id: plan.id, name: plan.name, path })
 }
 
 // ---- Room for the lifts ------------------------------------------------------------------------
@@ -796,8 +796,8 @@ writeFileSync(new URL('../dist/world/resort.json', import.meta.url), JSON.string
     return { over: a.n, under: b.n, x: r1(x), z: r1(z), dx: (q[0] - p[0]) / l, dz: (q[1] - p[1]) / l, reach: r1(b.width[under.i] + 24) }
   }),
   crossings: crossings.map(({ over, under }) => ({ runs: [runs[over.run].n, runs[under.run].n], at: runs[over.run].path[over.i].map(r1) })),
-  trails: trails.map((t) => ({ name: t.name, path: t.path.map((p) => p.map(r1)) })),
-  links: links.map((t) => ({ name: t.name, path: t.path.map((p) => p.map(r1)) })),
+  trails: trails.map((t) => ({ id: t.id, name: t.name, path: t.path.map((p) => p.map(r1)) })),
+  links: links.map((t) => ({ id: t.id, name: t.name, path: t.path.map((p) => p.map(r1)) })),
   lifts,
   runs: runs.map((r) => ({ n: r.n, name: r.name, colour: r.colour, from: r.from, snow: r.snow, drops: r.edge.map(([a, b, side]) => [a * 8, b * 8, side]), path: r.path.filter((_, i, a) => i % 2 === 0 || i === a.length - 1).map((p) => p.map(r1)),
     width: r.width.filter((_, i, a) => i % 2 === 0 || i === a.length - 1).map(r1) })),

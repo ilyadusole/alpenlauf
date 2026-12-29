@@ -131,7 +131,7 @@ kbd { font: inherit; font-size: 14px; display: inline-block; min-width: 26px; pa
 .pick .tiers { background: none }
 .options .broad { grid-column: span 2 }
 #own { margin: 0 0 14px }
-#own summary { cursor: pointer; padding: 11px 0; font-size: 17px }
+#own summary, #scoring summary { cursor: pointer; padding: 11px 0; font-size: 17px }
 #changed { color: var(--soft); margin-left: 6px }
 #parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin-bottom: 14px }
 #parts span { display: block; font-size: 14px; color: var(--soft); margin-bottom: 3px }

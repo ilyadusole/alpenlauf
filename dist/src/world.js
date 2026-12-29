@@ -20,6 +20,8 @@ export const SNOW = {
   crust: { name: 'Wind crust', note: 'Hard and rippled', friction: 0.03, drag: 0.0047, grip: 8.6, sink: 0.05, hard: 0.85 },
   slush: { name: 'Spring slush', note: 'Heavy and slow', friction: 0.042, drag: 0.005, grip: 12, sink: 0.09, hard: 0.35 },
 }
+// Lies on the pistes after a snowfall, until it has settled.
+export const NEW_SNOW = { name: 'New snow', note: 'Soft and quiet', friction: 0.026, drag: 0.0046, grip: 13.2, sink: 0.05, hard: 0.42 }
 
 // Follow a direction across the grid and record how far each cell lies below the highest
 // ground upwind of it. Used for wind shelter and for the sun's shadows.
@@ -96,13 +98,9 @@ export class World {
     this.runs = resort.runs.map((r) => this.#measure(r, base))
     this.crossings = resort.crossings
     // Traverses are pistes too, only narrow ones that end at another run.
-    this.links = resort.links.map((l) => ({ ...this.#measure({ name: l.name, colour: 'blue', path: l.path, width: l.path.map(() => 7.5) }, base), link: true }))
+    this.links = resort.links.map((l) => ({ ...this.#measure({ id: l.id, name: l.name, colour: 'blue', path: l.path, width: l.path.map(() => 7.5) }, base), link: true }))
     this.pistes = [...this.runs, ...this.links]
-    this.trails = resort.trails.map((t) => {
-      let gone = 0
-      const pts = t.path.map(([x, z], i) => ({ x, z, w: 4.2, s: (gone += i ? hypot(x - t.path[i - 1][0], z - t.path[i - 1][1]) : 0) }))
-      return { name: t.name, pts, length: gone, trail: true, colour: 'trail' }
-    })
+    this.trails = resort.trails.map((t) => ({ ...this.#measure({ id: t.id, name: t.name, colour: 'trail', path: t.path, width: t.path.map(() => 4.2) }, base), trail: true }))
     this.lifts = resort.lifts.map((l) => this.#lift(l))
     this.#pistes()
     this.#village()
@@ -610,7 +608,9 @@ export class World {
       const run = this.runs.find((r) => r.n === high.b.over)
       return { type: 'corduroy', ...SNOW.corduroy, deep: 0, packed: 1, edge: -4, run, along: this.beside(run, x, z).s }
     }
-    const edge = s(this.edge), ice = s(this.ice), mogul = s(this.mogul), scour = s(this.scour), slush = s(this.slush), off = smooth(-0.5, 1.5, edge)
+    // New snow covers what lies beneath it. The snow shader does the same sums.
+    const cover = smooth(0.02, 0.22, this.fresh)
+    const edge = s(this.edge), ice = s(this.ice) * (1 - 0.92 * cover), mogul = s(this.mogul), scour = s(this.scour) * (1 - 0.7 * cover), slush = s(this.slush) * (1 - cover), off = smooth(-0.5, 1.5, edge)
     const trail = smooth(3, -1, s(this.trailEdge)), packed = max(this.tracks.get(this.#cell(x, z)) || 0, trail * 0.75)
     const deep = off * clamp(s(this.drift) + 0.25) * (1 - scour) * (1 - 0.6 * packed)
     let type = 'corduroy'
@@ -624,7 +624,15 @@ export class World {
       const below = this.runs.find((r) => r.n === bridge.under), q = this.beside(below, x, z)
       if (q.edge < 1.5) [run, along] = [below, q.s]
     }
-    return { type, ...SNOW[type], deep: type === 'powder' ? max(0.12, deep) : 0, light: type === 'powder' ? this.softness(x, z) : 0, packed, edge, run, along, ...(trail > 0.5 && this.#trailAt(x, z)) }
+    const how = type === 'corduroy' && cover ? this.#dusted(cover) : SNOW[type]
+    return { type, ...how, deep: type === 'powder' ? max(0.12, deep) : 0, light: type === 'powder' ? this.softness(x, z) : 0, packed, edge, run, along, ...(trail > 0.5 && this.#trailAt(x, z)) }
+  }
+  // A piste under new snow: still a piste, but softer the more there is.
+  #dusted(cover) {
+    if (this.dusting?.cover === cover) return this.dusting
+    const a = SNOW.corduroy, b = NEW_SNOW, out = { cover, name: (cover > 0.5 ? b : a).name, note: (cover > 0.5 ? b : a).note }
+    for (const k of ['friction', 'drag', 'grip', 'sink', 'hard']) out[k] = mix(a[k], b[k], cover)
+    return (this.dusting = out)
   }
   #cell(x, z) {
     return floor((x - X0) / 1.5) * 8192 + floor((z - Z0) / 1.5)

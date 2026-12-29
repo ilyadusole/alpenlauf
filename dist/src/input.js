@@ -3,6 +3,10 @@ import { clamp, max, abs } from './math.js'
 
 const BINDINGS = { left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], tuck: ['KeyW', 'ArrowUp'], brake: ['KeyS', 'ArrowDown'], jump: ['Space'], sharp: ['ShiftLeft', 'ShiftRight'] }
 const KEYS = new Set(Object.values(BINDINGS).flat())
+const REST = 0.14 // a stick or trigger moved less than this is not in use
+// A stick's axis ("x0") or a button ("b7").
+const level = (pad, c) => (c[0] === 'x' ? pad.axes[c[1]] : pad.buttons[c[1]]?.value) || 0
+
 export class Input {
   // `press(name)` is called for everything that happens once. `playing()`: is it the skier who
   // gets the keys, or a menu?
@@ -12,6 +16,7 @@ export class Input {
     this.touch = { steer: 0 }
     this.look = { x: 0, y: 0, on: false }
     this.pad = {}
+    this.stale = new Map() // what was held on the gamepad when everything was let go of, and how far
     this.dropped = false // everything was let go of, and not by the player
     this.press = press
     const once = { KeyR: 'reset', KeyE: 'lift', Enter: 'lift', KeyM: 'map', KeyV: 'view', KeyP: 'pause', Escape: 'pause', KeyN: 'weather', KeyT: 'time', KeyF: 'meter' }
@@ -99,7 +104,19 @@ export class Input {
     this.touch.steer = 0
     this.drag.id = this.drag.mouse = null
     this.look.on = false
+    this.stale.clear()
+    const pad = this.#gamepad()
+    if (pad) for (const c of ['x0', 'x2', 'b0', 'b5', 'b6', 'b7']) if (abs(level(pad, c)) > REST) this.stale.set(c, abs(level(pad, c)))
     this.dropped = true
+  }
+  // A stick or button that was held when the game was paused only counts again once it has been let
+  // go of, or is pushed clearly further: a worn stick never quite comes to rest.
+  #push(pad, c) {
+    const v = level(pad, c), was = this.stale.get(c)
+    if (was === undefined) return v
+    if (abs(v) > REST && abs(v) < was + 0.25) return 0
+    this.stale.delete(c)
+    return v
   }
   #gamepad() {
     return navigator.getGamepads?.().find?.((p) => p?.connected && p.mapping === 'standard')
@@ -119,14 +136,14 @@ export class Input {
     let steer = h('right') - h('left') || this.touch.steer, tuck = h('tuck'), brake = h('brake'), jump = !!h('jump'), sharp = !!h('sharp')
     const pad = this.#gamepad()
     if (pad) {
-      const b = (i) => pad.buttons[i]?.value || 0, x = pad.axes[0]
+      const b = (i) => this.#push(pad, 'b' + i), x = this.#push(pad, 'x0'), turn = this.#push(pad, 'x2')
       // A worn stick never quite rests, so keys and thumb come first.
       if (!steer && abs(x) > 0.14) steer = clamp(x * 1.1, -1, 1)
       tuck = max(tuck, b(7))
       brake = max(brake, b(6))
       jump ||= b(0) > 0.5
       sharp ||= b(5) > 0.5
-      if (abs(pad.axes[2]) > 0.18) this.look.x += pad.axes[2] * dt * 2
+      if (abs(turn) > 0.18) this.look.x += turn * dt * 2
     }
     if (!this.look.on) {
       const k = Math.exp(-dt * 2.2)

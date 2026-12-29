@@ -21,6 +21,8 @@ export function checkPlan({ peaks, runs, bridges, trails, links, lifts }) {
   twice(peaks, 'id', 'peak')
   twice(runs, 'n', 'run')
   twice(lifts, 'id', 'lift')
+  twice(trails, 'id', 'trail')
+  twice(links, 'id', 'traverse')
   for (const [kind, list] of Object.entries({ peak: peaks, lift: lifts, 'run, trail or traverse': [...runs, ...trails, ...links] })) twice(list, 'name', kind)
   for (const p of peaks) point([p.x, p.z], `peak ${p.name}`)
   for (const r of runs) {

@@ -119,9 +119,9 @@ async function start() {
   if (saved.weather) weather.set(saved.weather)
   weather.look = null
   weather.hurry()
-  const names = (list) => list.map((t) => t.name)
+  const ids = (list) => list.map((t) => t.id)
   caughtUp = () => {
-    keepKnown(saved, { runs: world.runs.map((r) => r.n), bells: world.bells.map((b) => b.id), trails: names(world.trails), links: names(world.links) })
+    keepKnown(saved, { runs: world.runs.map((r) => r.n), bells: world.bells.map((b) => b.id), trails: ids(world.trails), links: ids(world.links) })
     for (const b of props.bells) b.got = saved.bells.includes(b.id)
   }
   caughtUp()
@@ -178,6 +178,11 @@ async function start() {
     $('trick').className = 'on'
     trickLeft = 2.4
   }
+  const spilt = (points) => {
+    $('trick').innerHTML = `<b>${points.toLocaleString('en')} points lost</b><span>They count once you have stayed on your feet</span>`
+    $('trick').className = 'on'
+    trickLeft = 2.4
+  }
   let blackout = null
   const cut = (then) => {
     if (blackout) return
@@ -218,7 +223,7 @@ async function start() {
     // A push out of the start.
     p.vx = sin(p.yaw) * 4.5
     p.vz = -cos(p.yaw) * 4.5
-    if (s < 100) begin(run, s)
+    if (run.n && s < 100) begin(run, s)
     toast(run.n ? `${run.n}  ${run.name}` : run.name, `${metres(run.length)} long, ${metres(run.drop)} down`)
   }
   const begin = (run, s) => {
@@ -289,6 +294,7 @@ async function start() {
     } else if (what === 'fall') {
       sound.fall()
       eye.shake = 1.6
+      if (e.lost) spilt(e.lost)
       powder.burst(p.x, p.y, p.z, p.vx, p.vz, min(7, 2 + e.hit * 0.4), 80)
     } else if (what === 'hit') {
       if (e.tree && !e.tree.rock) powder.shake(e.tree)
@@ -320,8 +326,8 @@ async function start() {
           attempt.t = t
         }
       }
-      if (run.link && passages.at(run, along) && !saved.links.includes(run.name)) {
-        saved.links.push(run.name)
+      if (run.link && passages.at(run, along) && !saved.links.includes(run.id)) {
+        saved.links.push(run.id)
         toast(run.name, `Traverse ${saved.links.length} of ${world.links.length}`)
         save()
       }
@@ -329,8 +335,8 @@ async function start() {
     if (attempt) advanceAttempt(attempt, p, dt)
     if (s.trail) {
       const t = s.trail
-      if (passages.at(t, s.trailAlong) && !saved.trails.includes(t.name)) {
-        saved.trails.push(t.name)
+      if (passages.at(t, s.trailAlong) && !saved.trails.includes(t.id)) {
+        saved.trails.push(t.id)
         toast(t.name, `Forest trail ${saved.trails.length} of ${world.trails.length}`)
         sound.finish()
         save()
@@ -490,7 +496,9 @@ async function start() {
       })
     },
   }
-  const input = new Input($('view'), (name) => lost || (mapOpen && /^(time|weather|meter)$/.test(name)) || act[name]?.(), () => mode !== 'lobby' && !paused && !mapOpen)
+  // While the picture is dark nothing new opens: you are already on your way somewhere else.
+  const fading = (name) => blackout && !mapOpen && !paused && /^(map|pause|view)$/.test(name)
+  const input = new Input($('view'), (name) => lost || fading(name) || (mapOpen && /^(time|weather|meter)$/.test(name)) || act[name]?.(), () => mode !== 'lobby' && !paused && !mapOpen)
   for (const id of ['map', 'pause']) {
     $(id).addEventListener('cancel', (e) => {
       e.preventDefault()
@@ -522,6 +530,8 @@ async function start() {
     refresh()
     focus($('view'))
   })
+  // The run on which a trail or traverse begins.
+  const leaves = (t) => (t.leaves ||= world.runs.map((r) => ({ r, d: world.beside(r, t.pts[0].x, t.pts[0].z).edge })).reduce((a, b) => (b.d < a.d ? b : a)).r.name)
   function showMap() {
     ctx.drawImage(chart, 0, 0)
     for (const b of props.bells) if (b.got) {
@@ -536,9 +546,15 @@ async function start() {
       const t = saved.best[r.n], m = t && medal(r, t)
       return `<button data-run="${r.n}"><i class="disc ${r.colour}">${r.n}</i><span>${escape(r.name)}<small>${metres(r.length)}, ${metres(r.drop)} down${world.lit.has(r.n) ? ', lit at night' : ''}</small></span><b>${t ? minutes(t) : ''}${m ? `<em class="medal ${m}">${m}</em>` : ''}</b></button>`
     }
+    // Trails and traverses have no number and no time: only whether you have skied them.
+    const way = (t, kind, i) => `<button data-way="${kind} ${i}"><i class="disc ${t.colour}"></i><span>${escape(t.name)}<small>${metres(t.length)}, ${metres(t.drop)} down, from ${escape(leaves(t))}</small></span><b>${saved[kind].includes(t.id) ? 'Skied' : ''}</b></button>`
     $('list').innerHTML = world.peaks.slice().sort((a, b) => b.y - a.y).map((q) => `<h3>${escape(q.name)}</h3>` + world.runs.filter((r) => r.from === q.id).map(row).join('')).join('')
+      + '<h3>Forest trails</h3>' + world.trails.map((t, i) => way(t, 'trails', i)).join('') + '<h3>Traverses</h3>' + world.links.map((t, i) => way(t, 'links', i)).join('')
     $('tally').textContent = `${Object.keys(saved.best).length}/${world.runs.length} runs, ${saved.trails.length}/${world.trails.length} forest trails, ${saved.links.length}/${world.links.length} traverses, ${saved.bells.length}/${props.bells.length} cowbells`
-    for (const b of $('list').querySelectorAll('button')) b.onclick = () => leaveMap(() => dropIn(world.runs.find((r) => r.n === +b.dataset.run)))
+    for (const b of $('list').querySelectorAll('button')) {
+      const [kind, i] = b.dataset.way?.split(' ') || []
+      b.onclick = () => leaveMap(() => (kind ? dropIn(world[kind][i], 4) : dropIn(world.runs.find((r) => r.n === +b.dataset.run))))
+    }
   }
   function arrow(g, x, y, yaw, r) {
     g.save()
@@ -595,7 +611,7 @@ async function start() {
   const opens = (id, name) => ($(id).onclick = (e) => {
     sound.wake()
     sound.click()
-    act[name](e.detail && mode !== 'lobby' && !paused ? null : $(id))
+    if (!fading(name)) act[name](e.detail && mode !== 'lobby' && !paused ? null : $(id))
   })
   click('go', () => cut(() => {
     dropIn(world.runs.find((r) => r.from === peak.id))
@@ -749,7 +765,7 @@ async function start() {
   $('dropown').onclick = () => redraw(tier, {}, `Graphics: ${tier}`)
   opens('pausebtn', 'pause')
   opens('mapbtn', 'map')
-  click('viewbtn', act.view)
+  click('viewbtn', () => fading('view') || act.view())
   click('prompt', act.lift)
   $('full').hidden = !document.fullscreenEnabled
   click('full', () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}))
@@ -1020,7 +1036,7 @@ async function start() {
     if (paused) $('own').firstElementChild.focus()
   }
   // Handles for the tests and for tinkering in the console.
-  window.lauftal = { deform, forest, crowd, pace, terrain, backdrop, meter, measure, skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
+  window.lauftal = { emit, deform, forest, crowd, pace, terrain, backdrop, meter, measure, skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
   if (!asked.has('still')) requestAnimationFrame((t) => {
     last = t
     loop(t)
