@@ -5,6 +5,7 @@ import * as T from 'three'
 import { SNOW_DATA } from './terrain.js'
 import { paste } from './light.js'
 import { Unsettled } from './settle.js'
+import { Past, Traffic } from './tracks.js'
 import { min, max, floor } from './math.js'
 
 const LIMIT = 400
@@ -85,10 +86,12 @@ export class Map2 {
     renderer.setRenderTarget(null)
   }
 
-  // Forget the strips that have just come round to the other side.
-  centre(x, z) {
+  // Clear the strips that have just come round to the other side. `load(x0, z0, x1, z1, put)` then
+  // draws what is known to lie there, with put(ax, az, bx, bz, width, depth, heap, side, light).
+  centre(x, z, load) {
     const step = this.size / 16, cx = Math.round(x / step) * step, cz = Math.round(z / step) * step
     if (cx === this.x && cz === this.z) return
+    this.draw(0) // what is waiting goes by the old place
     const r = this.renderer, S = this.size, P = this.pixels
     r.setClearColor(0, 0)
     const wipe = (x0, z0, w, h) => {
@@ -100,6 +103,13 @@ export class Map2 {
           r.setRenderTarget(this.target)
           r.clear(true, false, false)
           this.wiped?.(a, c, b, d)
+          if (!load) continue
+          const ox = i * S, oz = j * S
+          load(ox + a, oz + c, ox + b, oz + d, (ax, az, bx, bz, ...shape) => {
+            if (this.count === LIMIT) this.draw(0)
+            this.#put(ax - ox, az - oz, bx - ox, bz - oz, ...shape)
+          })
+          this.draw(0)
         }
     }
     this.target.scissorTest = true
@@ -112,6 +122,12 @@ export class Map2 {
     this.target.scissorTest = false
     this.x = cx
     this.z = cz
+  }
+
+  #put(ax, az, bx, bz, width, depth, heap, side, light) {
+    this.ends.setXYZW(this.count, ax, az, bx, bz)
+    this.light.setX(this.count, light)
+    this.shape.setXYZW(this.count++, width, depth, heap, side)
   }
 
   // Tells whether it falls on the map.
@@ -128,9 +144,7 @@ export class Map2 {
     for (const x of xs)
       for (const z of zs) {
         if (this.count >= LIMIT) return true
-        this.ends.setXYZW(this.count, ax - ox + x, az - oz + z, bx - ox + x, bz - oz + z)
-        this.light.setX(this.count, light)
-        this.shape.setXYZW(this.count++, width, depth, heap, side)
+        this.#put(ax - ox + x, az - oz + z, bx - ox + x, bz - oz + z, width, depth, heap, side, light)
       }
     return true
   }
@@ -143,7 +157,11 @@ export class Map2 {
       r.render(this.wash, this.camera)
     }
     if (!this.count) return
-    this.light.needsUpdate = this.ends.needsUpdate = this.shape.needsUpdate = true
+    for (const a of [this.light, this.ends, this.shape]) {
+      a.clearUpdateRanges()
+      a.addUpdateRange(0, this.count * a.itemSize)
+      a.needsUpdate = true
+    }
     this.stamps.geometry.instanceCount = this.count
     r.setRenderTarget(this.target)
     r.render(this.stamps, this.camera)
@@ -239,8 +257,12 @@ class Slump {
   }
 }
 
+// How deep a track shows on the wide map: a shallow one is narrower than its pixels.
+const faint = (depth) => (depth > 0.12 ? 0.3 : min(0.3, 0.012 + depth * 3.2))
+
 export class Deform {
-  constructor(renderer, quality) {
+  // `world`: where the pistes are, for the tracks of all who ski there.
+  constructor(renderer, quality, world) {
     this.near = new Map2(renderer, NEAR, quality.dig)
     // From far away only the depth shows, and that takes a quarter of the memory.
     this.far = new Map2(renderer, 512, quality.dig, T.RedFormat)
@@ -250,23 +272,69 @@ export class Deform {
     this.old = this.turn = 0
     this.slump = new Slump(this.near)
     this.loose = 0 // seconds of settling still to do
+    // Your own tracks, those of the skiers you see, and those of everyone before.
+    this.mine = new Past(24000)
+    this.theirs = new Past(8000)
+    this.traffic = world && new Traffic(world)
+    this.clock = this.snow = 0 // s, and metres of new snow, since the start
+    this.wear = this.cover = 0 // see Traffic.within
+    this.loadNear = (x0, z0, x1, z1, put) => {
+      this.traffic?.within(x0, z0, x1, z1, this.wear, this.cover, false, put)
+      for (const past of [this.theirs, this.mine]) past.within(x0, z0, x1, z1, (d, o) => {
+        const less = this.snow - d[o + 10], light = d[o + 8]
+        let depth = d[o + 5], heap = d[o + 6]
+        // Light snow has fallen in by now: what is left of the hole, see Slump.
+        if (depth > 0.11 && light > LOOSE && this.clock - d[o + 9] > 3) {
+          const loose = min(1, (light - LOOSE) / (0.92 - LOOSE))
+          depth = min(depth, 0.055 + 0.3 * (1 - min(1, loose * loose * (3 - 2 * loose) * 1.25)))
+          heap *= 0.3
+        }
+        if (depth > less) put(d[o], d[o + 1], d[o + 2], d[o + 3], d[o + 4], depth - less, max(0, heap - less), d[o + 7], depth > 0.11 ? min(light, LOOSE) : light)
+      })
+    }
+    this.loadFar = (x0, z0, x1, z1, put) => {
+      this.traffic?.within(x0, z0, x1, z1, this.wear, this.cover, true, (ax, az, bx, bz, width, depth) => put(ax, az, bx, bz, width, faint(depth), 0, 0, 0))
+      for (const past of [this.theirs, this.mine]) past.within(x0, z0, x1, z1, (d, o) => {
+        const depth = faint(d[o + 5]) - 3 * (this.snow - d[o + 10])
+        if (depth > 0) put(d[o], d[o + 1], d[o + 2], d[o + 3], max(d[o + 4], 0.16), depth, 0, 0, 1)
+      })
+    }
   }
   centre(x, z) {
-    this.near.centre(x, z)
-    this.far.centre(x, z)
+    this.near.centre(x, z, this.loadNear)
+    this.far.centre(x, z, this.loadFar)
     SNOW_DATA.uDigAt.value.set(this.near.x, this.near.z, this.far.x, this.far.z)
   }
+  // Draw all of it again, the next time.
+  reload() {
+    this.near.x = this.far.x = null
+  }
+  // Nothing is left of the tracks where `piste(x, z)`.
+  groom(piste) {
+    for (const past of [this.mine, this.theirs]) past.drop(piste)
+    this.reload()
+  }
+  // How far the day has got (0 to 1), and under how much new snow the pistes lie (m). Little by little
+  // this shows only where you haven't been for a while.
+  day(wear, cover) {
+    if (Math.abs(wear - this.wear) > 0.1) this.reload()
+    this.wear = wear
+    this.cover = cover
+  }
   // A groove from a to b: half its width, its depth, the height of the snow thrown up, and to which side.
-  // In light snow (1) the hole falls in at once, in dense snow (0) it stays.
-  groove(ax, az, bx, bz, width, depth, heap = 0, side = 0, light = 1) {
+  // In light snow (1) the hole falls in at once, in dense snow (0) it stays. `past`: who remembers it.
+  groove(ax, az, bx, bz, width, depth, heap = 0, side = 0, light = 1, past = this.mine) {
     // A shallow one loosens nothing, nor does one in dense snow: see `soft` in the stamps.
     if (this.near.add(ax, az, bx, bz, width, depth, heap, side, light)) this.slump.active.touch(ax, az, bx, bz, width * 2.4 + RIM, depth > 0.11 && light > LOOSE)
     if (depth > 0.12) this.loose = 4
-    this.far.add(ax, az, bx, bz, max(width, 0.16), depth > 0.12 ? 0.3 : min(1, 0.25 + depth * 2.2), 0, 0, 1)
+    this.far.add(ax, az, bx, bz, max(width, 0.16), faint(depth), 0, 0, 1)
+    past.add(ax, az, bx, bz, width, depth, heap, side, light, this.clock, this.snow)
   }
   // `snow` metres of new snow have fallen: hollows fill, banks soften.
   // Then loose snow settles round (x, z), going (vx, vz).
   update(snow, dt, x, z, vx, vz) {
+    this.clock += dt
+    this.snow += snow
     this.fallen += snow
     const less = this.fallen > 0.002 ? this.fallen : 0
     if (less) this.fallen = 0

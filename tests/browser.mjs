@@ -732,6 +732,62 @@ const tests = [
     await ready()
     assert.equal(await page.evaluate(() => lauftal.saved.meter), true)
   }),
+  () => visit('tracks are still there when you come back', async (page) => {
+    const got = await page.evaluate(async () => {
+      const { Deform } = await import('./src/deform.js'), { renderer } = lauftal.stage, gl = renderer.getContext(), P = 512
+      const d = new Deform(renderer, { dig: P }), read = (map) => {
+        const out = new Float32Array(map.pixels * map.pixels * 4)
+        renderer.setRenderTarget(map.target)
+        gl.readPixels(0, 0, map.pixels, map.pixels, gl.RGBA, gl.FLOAT, out)
+        renderer.setRenderTarget(null)
+        return out
+      }
+      const compare = (a, b) => {
+        let marked = 0, worst = 0, sum = 0
+        for (let i = 0; i < a.length; i += 4) { // how deep it is
+          const e = Math.abs(a[i] - b[i])
+          if (a[i] > 0.001) marked++
+          worst = Math.max(worst, e)
+          sum += e * e
+        }
+        return { marked, worst, mean: Math.sqrt(sum / marked) }
+      }
+      const go = (x, z) => {
+        d.centre(x, z)
+        d.update(0, 1 / 60, x, z, 0, 0)
+      }
+      // A curve on a hard piste, all of it within the close map.
+      go(100, 100)
+      for (let i = 0; i < 60; i++) d.groove(92 + i / 4, 100 + 4 * Math.sin(i / 9), 92 + (i + 1) / 4, 100 + 4 * Math.sin((i + 1) / 9), 0.08, 0.02, 0.01, 1)
+      go(100, 100)
+      for (let i = 0; i < 5; i++) go(100, 100) // the wide map waits its turn
+      const near = read(d.near), far = read(d.far)
+      // Away, first bit by bit and then right across the mountain, and back.
+      for (let x = 100; x < 160; x += 1.5) go(x, 100)
+      const gone = compare(near, read(d.near))
+      for (let x = 160; x > 100; x -= 1.5) go(x, 100)
+      go(100, 100)
+      const walked = compare(near, read(d.near))
+      go(2000, -3000)
+      go(100, 100)
+      const jumped = [compare(near, read(d.near)), compare(far, read(d.far))]
+      // Snow fills them meanwhile, and a groomer clears the piste.
+      go(2000, -3000)
+      d.update(0.03, 1 / 60, 2000, -3000, 0, 0)
+      go(100, 100)
+      const snowed = read(d.near).reduce((m, v, i) => (i % 4 ? m : Math.max(m, v)), 0)
+      for (const t of [d.near.target, d.far.target, d.slump.target]) t.dispose()
+      return { gone, walked, jumped, snowed, error: gl.getError() }
+    })
+    const text = JSON.stringify(got)
+    assert.equal(got.error, 0)
+    assert.ok(got.gone.worst > 0.015, text)
+    // Straight pieces of up to a metre stand for the curve, so its edges may be a centimetre off.
+    const [near, far] = got.jumped
+    for (const back of [got.walked, near]) assert.ok(back.marked > 400 && back.mean < 0.0025 && back.worst < 0.012, text)
+    assert.ok(far.marked > 5 && far.mean < 0.01, text)
+    assert.ok(got.snowed < 0.001, text)
+  }, { draw: true }),
   () => visit('powder closes behind you', async (page) => {
     // The same trench as when all of the patch is settled, with far less to draw and to copy.
     const all = await page.evaluate(async () => {

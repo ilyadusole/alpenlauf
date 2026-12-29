@@ -18,6 +18,7 @@ const DATA = {
   uRock: { value: null },
   uNearDig: { value: null },
   uFarDig: { value: null },
+  uWear: { value: 0 }, // how much the pistes have been skied today, 0 to 1
   uDigAt: { value: new T.Vector4(0, 0, 0, 0) },
   uCentre: { value: new T.Vector2() },
   uSpin: { value: 0 },
@@ -122,7 +123,7 @@ varying vec3 vPos;
 varying vec2 vLocal;
 varying vec2 vLift;
 uniform sampler2D uRelief, uRock;
-uniform float uSpin;
+uniform float uSpin, uWear;
 #ifdef CHUNK
 uniform float uInner;
 #endif
@@ -233,11 +234,14 @@ void main() {
   float plush = powder * light, dense = powder * (1.0 - light);
   float uneven = max(smoothstep(0.12, 0.6, shade.b), smoothstep(0.72, 0.92, vSoft.y) * 0.7), rough = mix(1.0, mix(0.16, 1.0, uneven), powder);
 
+  // Through the day the middle of a piste is skied to pieces: the ridges go, and lumps of loose snow lie about.
+  float worn = on * uWear * smoothstep(0.75 - uWear, 1.35 - uWear, broad) * (0.35 + 0.65 * smoothstep(0.5, -3.5, piste.y)) * (1.0 - fresh) * (1.0 - ice);
+
   vec2 s = g;
   float lumps = 0.0, groove = 0.0, pass = 0.0;
   // Groomed snow: fine ridges left by the piste basher, in passes 5.2 m wide.
   float good = (1.0 - smoothstep(0.12, 0.3, abs(length(piste.zw) - 1.0)));
-  float groomed = on * good * (1.0 - smoothstep(0.02, 0.4, mogul)) * (1.0 - 0.85 * ice) * (1.0 - fresh * 0.94) * (1.0 - clamp(dug * 22.0 + scraped * 1.3, 0.0, 1.0)) * (1.0 - 0.6 * slush);
+  float groomed = on * good * (1.0 - smoothstep(0.02, 0.4, mogul)) * (1.0 - 0.85 * ice) * (1.0 - fresh * 0.94) * (1.0 - clamp(dug * 22.0 + scraped * 1.3, 0.0, 1.0)) * (1.0 - 0.6 * slush) * (1.0 - 0.92 * worn);
   if (groomed > 0.0) {
     float K = 6.28318 / 0.125, u = piste.x + 0.03 * sin(p.x * 0.21) + 0.02 * vnoise(p * 0.8);
     float w = max(fwidth(u), 1e-5);
@@ -266,8 +270,8 @@ void main() {
   float soft = mix(0.35, 1.0, max(powder, fresh * 0.6)) * (1.0 - 0.75 * ice);
   if (near3 > 0.0) { vec3 r = relief(p + 3.7, 41.0, (1.15 - 0.35 * plush) * off * soft * mix(0.35, 1.0, rough)); s += r.xy * near3; lumps += r.z * 0.5 * near3; }
   #ifndef FAR
-  if (near2 > 0.0) { vec3 r = relief(p.yx * vec2(1.0, -1.0), 7.3, mix(0.012, (0.15 - 0.1 * plush) * rough, off) * soft + 0.05 * slush); s += vec2(-r.y, r.x) * near2; lumps += r.z * 1.4 * near2; }
-  if (near1 > 0.0) { vec3 r = relief(p, 1.7, (0.011 + 0.022 * dense * rough + 0.03 * slush + 0.02 * bank * 6.0) * (1.0 - 0.7 * ice)); s += r.xy * near1; lumps += r.z * 5.0 * near1; }
+  if (near2 > 0.0) { vec3 r = relief(p.yx * vec2(1.0, -1.0), 7.3, mix(0.012 + 0.07 * worn, (0.15 - 0.1 * plush) * rough, off) * soft + 0.05 * slush); s += vec2(-r.y, r.x) * near2; lumps += r.z * 1.4 * near2; }
+  if (near1 > 0.0) { vec3 r = relief(p, 1.7, (0.011 + 0.022 * dense * rough + 0.03 * slush + 0.022 * worn + 0.02 * bank * 6.0) * (1.0 - 0.7 * ice)); s += r.xy * near1; lumps += r.z * 5.0 * near1; }
   if (crust > 0.0) {
     // Sastrugi: the wind carves hard ripples, steep on the side it comes from.
     float u = dot(p, W), v = p.x * W.y - p.y * W.x, warp = vnoise(vec2(u * 0.35, v * 0.9)) * 2.6 + vnoise(p * 0.11) * 5.0;

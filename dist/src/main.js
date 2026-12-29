@@ -100,7 +100,7 @@ async function start() {
   const quality = { ...TIERS[tier], most: TIERS[tier].pixels }
   // Phones and tablets have less memory to spare, and pixels too small for smoothed edges to matter.
   if (touch) Object.assign(quality, { dig: 1024, samples: min(quality.samples, tier === 'high' ? 2 : 0) })
-  const stage = new Stage($('view'), quality), fixtures = new Fixtures(new Ridges(world), quality.lite ? EDGE : 0, quality.lite ? 2.5 : 1.5), terrain = new Terrain(world, stage, fixtures), deform = new Deform(stage.renderer, quality)
+  const stage = new Stage($('view'), quality), fixtures = new Fixtures(new Ridges(world), quality.lite ? EDGE : 0, quality.lite ? 2.5 : 1.5), terrain = new Terrain(world, stage, fixtures), deform = new Deform(stage.renderer, quality, world)
   const weather = new Weather(stage, terrain)
   await wait(0.55, 'Starting the lifts')
   const forest = new Forest(world, stage, fixtures.ridges)
@@ -438,6 +438,8 @@ async function start() {
     },
     time() {
       saved.time = weather.time = cycle(Object.keys(TIMES), weather.time)
+      // A new day: the pistes have been groomed.
+      if (!TIMES[weather.time].skied) deform.groom((x, z) => world.sample(world.edge, x, z) < 0)
       if (mode === 'lobby' || backdrop) weather.light(1e3) // the panorama can't keep up with a quick change
       save()
       refresh()
@@ -772,12 +774,12 @@ async function start() {
   }
 
   // Tracks: one groove for each ski, deeper on the outside ski and in soft snow. On a groomed run
-  // they are only scratches, 1 to 3 cm deep.
+  // they are only scratches, half a centimetre to one deep, and on ice hardly that.
   function mark(v) {
     const sx = cos(v.yaw), sz = sin(v.yaw), fx = sin(v.yaw), fz = -cos(v.yaw), now = [-1, 1].map((s) => [v.x + sx * s * 0.17 + fx * 0.3, v.z + sz * s * 0.17 + fz * 0.3])
     const deck = world.deck(v.x, v.z, v.y)
     if (!v.air && !v.rail && was && v.speed > 0.15 && !deck && hypot(now[0][0] - was[0][0], now[0][1] - was[0][1]) < 4) {
-      const s = v.snow, soft = (1 - s.hard) * (s.type === 'powder' ? 0.6 + 0.4 * s.light : 1), skid = abs(sin(v.slip)), depth = 0.006 + 0.075 * soft * soft + U.uFresh.value * 0.25 + abs(v.edge) * 0.025 * (0.3 + soft), width = v.crash ? 0.34 : 0.055 + 0.05 * soft + skid * 0.42 * clamp(v.speed / 6)
+      const s = v.snow, soft = (1 - s.hard) * (s.type === 'powder' ? 0.6 + 0.4 * s.light : 1), skid = abs(sin(v.slip)), depth = (s.type === 'ice' ? 0.0015 : 0.003) + 0.075 * soft ** 3 + max(0, U.uFresh.value - 0.05) * 0.25 + abs(v.edge) * 0.025 * soft, width = v.crash ? 0.34 : 0.055 + 0.05 * soft + skid * 0.42 * clamp(v.speed / 6)
       // In powder the legs plough a trench, and the skis cut two ruts in its floor.
       const light = s.type === 'powder' ? s.light : 1, sink = v.sink || 0, mid = (q) => [(q[0][0] + q[1][0]) / 2, (q[0][1] + q[1][1]) / 2], from = mid(was), to = mid(now)
       if (sink > 0.08) deform.groove(...from, ...to, mix(0.17, 0.27, light) + 0.14 * sink + skid * 0.3, sink * 0.94, 0.05 + sink * 0.2 + (1 - light) * (0.05 + 0.12 * abs(v.edge) + 0.1 * skid), v.edge > 0.15 ? -1 : v.edge < -0.15 ? 1 : 0, light)
@@ -908,6 +910,7 @@ async function start() {
     const e = stage.camera.position, fallen = still ? 0 : weather.update(move)
     needsDraw ||= !still
     if (!still) {
+      deform.day(weather.wear, max(0, U.uFresh.value - 0.06) * 0.3)
       deform.centre(who.x, who.z)
       deform.update(fallen, move, who.x, who.z, who.vx || 0, who.vz || 0)
       filled += fallen
@@ -972,12 +975,14 @@ async function start() {
   tick(0.016, false)
   stage.warm()
   tick(0.016)
+  deform.mine.clear() // that groove was only for show
+  deform.reload()
   await wait(1, 'Ready')
   document.body.classList.add('ready')
   ready = performance.now() / 1000
   comeBack(since)
   // Handles for the tests and for tinkering in the console.
-  window.lauftal = { forest, crowd, pace, terrain, backdrop, meter, measure, skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
+  window.lauftal = { deform, forest, crowd, pace, terrain, backdrop, meter, measure, skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
   if (!asked.has('still')) requestAnimationFrame((t) => {
     last = t
     loop(t)
