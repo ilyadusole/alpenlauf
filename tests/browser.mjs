@@ -917,6 +917,51 @@ const tests = [
       await page.evaluate(() => lauftal.act.pause())
     }
   }),
+  () => visit('shadows of the lifts', async (page) => {
+    await dropIn(page)
+    const all = await page.evaluate(async () => {
+      const { Vector3, Matrix4 } = await import('three'), { lifts, stage, weather, world } = lauftal, cam = stage.near.camera, v = new Vector3(), m = new Matrix4(), out = { batches: 0, aside: 0, casting: 0, lost: 0, drawn: 0 }
+      const corners = new Map(lifts.groups.map(({ parts }) => {
+        // Each corner of the shape once.
+        const p = parts.near.geometry.attributes.position, seen = new Map()
+        for (let i = 0; i < p.count; i++) seen.set([p.getX(i), p.getY(i), p.getZ(i)].map((n) => n.toFixed(1)).join(), new Vector3().fromBufferAttribute(p, i))
+        return [parts.near, [...seen.values()]]
+      }))
+      // What goes into the map of sharp shadows?
+      const render = stage.render
+      let list = []
+      stage.render = function (meshes, camera) {
+        if (camera === cam) list = [...meshes]
+        return render.call(this, meshes, camera)
+      }
+      for (const time of ['morning', 'midday', 'golden']) {
+        weather.time = time
+        weather.hurry()
+        for (const n of [0, 10, 11]) for (let s = 40; s < world.runs[n].length - 60; s += 90) {
+          lauftal.dropIn(world.runs[n], s)
+          lauftal.tick(1 / 30, true)
+          for (const { parts: { near } } of lifts.groups) {
+            if (!near.visible) continue
+            out.batches++
+            const falls = Array.from({ length: near.count }, (_, i) => i).some((i) => {
+              near.getMatrixAt(i, m)
+              return corners.get(near).some((c) => (v.copy(c).applyMatrix4(m).project(cam), Math.abs(v.x) < 1 && Math.abs(v.y) < 1))
+            })
+            out.casting += falls
+            out.aside += near.userData.aside
+            out.lost += falls && !list.includes(near)
+            out.drawn += list.includes(near)
+          }
+        }
+      }
+      stage.render = render
+      return out
+    })
+    const say = JSON.stringify(all)
+    assert.equal(all.lost, 0, 'a shadow is missing: ' + say)
+    assert.ok(all.casting > 5 && all.batches > 100 && all.drawn < all.batches / 2 && all.drawn === all.batches - all.aside, say)
+    console.log('     lifts ' + say)
+  }),
   () => visit('a panorama without ground in it', async (page) => {
     await dropIn(page)
     const all = await page.evaluate(async () => {

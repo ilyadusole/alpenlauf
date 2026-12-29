@@ -924,7 +924,7 @@ async function start() {
     // What there is to see from here, also when the window changes its shape during a pause.
     if (!still || (draw && needsDraw)) {
       stage.camera.updateMatrixWorld()
-      lifts.update(move, stage.camera, ride)
+      lifts.update(move, stage.camera, ride, f)
       crowd.update(move, e, deform, lifts.frustum)
       props.update(move, stage.camera, clock)
       fixtures.update(e, U.uPixel.value)

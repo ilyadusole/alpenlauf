@@ -220,4 +220,29 @@ assert.equal(interrupted.steady, false)
   for (let i = 0; i < 9000; i++) menus.frame(i % 14 ? EVEN : 50, 8, i % 150 < 120)
   assert.equal(menus.level, 0)
 }
+// A long easy stretch at an even 30, then ground on which every other picture is missed: a coarser one
+// has to be tried at once, however long it had been put off.
+for (const slow of [2 * TICK * 2, 50])
+  for (const jitter of [0, 0.2])
+    for (const again of [false, true])
+      for (const before of [0, 2700, 4800]) {
+        // `enough`: how many pixels are few enough. With 0 it never helps.
+        const descent = (enough) => {
+          const q = phone()
+          for (let i = 0; i < before; i++) q.frame(1000 / 30 + (((i * 7) % 5) - 2) * jitter, 8)
+          if (again) q.again()
+          let first = Infinity, missed = 0, sizes = 0
+          for (let t = 0; t < 140000;) {
+            const ms = q.pixels > enough ? slow : 1000 / 30
+            missed += ms > 40
+            t += ms
+            if (q.frame(ms, 8)) (first = Math.min(first, t)), sizes++
+          }
+          return { first, missed, sizes, level: q.level }
+        }
+        const say = `${slow} ms after ${before} frames, ${jitter}, ${again}: `
+        const good = descent(4e5), bad = descent(0)
+        assert.ok(good.first < 3500 && good.missed < 110 && good.level === 0, say + JSON.stringify(good))
+        assert.ok(bad.first < 3500 && bad.sizes <= 3, say + JSON.stringify(bad))
+      }
 console.log('Sharpness and feature pacing: all checks passed')

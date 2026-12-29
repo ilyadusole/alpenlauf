@@ -4,6 +4,8 @@
 import * as T from 'three'
 import { cablePoint, carrierAt, loopPoint } from './lift-lines.js'
 import { min, max, abs, hypot, clamp } from './math.js'
+import { shades } from './cull.js'
+import { U } from './light.js'
 import { SolidCells, Solids, solidMaterial, depthMaterial } from './solids.js'
 import { seatedSkier } from './people.js'
 
@@ -323,6 +325,7 @@ function station(s, line, end, ground) {
 export class Lifts {
   constructor(world, stage, fixtures) {
     this.reach = stage.quality.lite ? 1000 : 2600
+    this.sharp = stage.quality.close[1] // half the width of the map of sharp shadows (m)
     this.lines = world.lines
     const fixed = new SolidCells(300), stations = new SolidCells(60), ropes = new SolidCells(300), p = new T.Vector3()
     for (const line of world.lines) {
@@ -358,6 +361,7 @@ export class Lifts {
       }
       const parts = line.kind === 'gondola' ? { near: make(cabin(livery), shiny), far: make(cabinFar(livery), plain) } : chairs ? { near: make(chair(line.seats, livery), shiny), far: make(chairFar(line.seats, livery), plain) } : { near: make(drag(line.kind), plain) }
       stage.cast(parts.near, instanced, null)
+      parts.near.geometry.computeBoundingBox()
       if (chairs && line.seats > 4) parts.bubble = make(bubble(line.seats), glass)
       if (chairs) {
         const g = seatedSkier(), count = n * line.seats, tint = new Float32Array(count * 3), c = new T.Color()
@@ -388,13 +392,14 @@ export class Lifts {
     }
     return best
   }
-  // `keep`: { line, i } a carrier whose seats belong to the player.
-  update(dt, camera, keep) {
+  // `keep`: { line, i } a carrier whose seats belong to the player. `focus`: the middle of the sharp shadows.
+  update(dt, camera, keep, focus) {
     this.time += dt
     const { at, seat } = this, look = camera.getWorldDirection((this.look ||= new T.Vector3()))
     this.frustum.setFromProjectionMatrix(this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     for (const { line, n, parts, chairs } of this.groups) {
-      let near = 0, far = 0, sat = 0
+      let near = 0, far = 0, sat = 0, casts = false
+      const { min: low, max: high } = parts.near.geometry.boundingBox, wide = this.sharp + 1 + hypot(max(-low.x, high.x), max(-low.z, high.z))
       // Seen from above a line is straight, so this tells quickly what is too far away or behind you.
       const L = line.length, reach = line.drag ? 260 : this.reach, ex = line.towers[0].x - camera.position.x, ez = line.towers[0].z - camera.position.z, s0 = -clamp(-(ex * line.dx + ez * line.dz), 0, L)
       const none = hypot(ex - s0 * line.dx, ez - s0 * line.dz) > reach + 10
@@ -409,6 +414,7 @@ export class Lifts {
         at.rotation.set(0, heading, 0.018 * Math.sin(this.time * 0.9 + i * 2.1))
         at.updateMatrix()
         if (away < NEAR || !parts.far) {
+          casts ||= shades(U.uSunDir.value, wide, at.position.x - focus.x, at.position.y + low.y - focus.y, at.position.z - focus.z, high.y - low.y)
           parts.near.setMatrixAt(near, at.matrix)
           parts.bubble?.setMatrixAt(near++, at.matrix)
           if (!parts.bubble) near++
@@ -419,6 +425,8 @@ export class Lifts {
             }
         } else parts.far.setMatrixAt(far++, at.matrix)
       }
+      // One draws all of them, so only when no shadow comes near is there something to save.
+      parts.near.userData.aside = !casts
       for (const [m, c] of [[parts.near, near], [parts.far, far], [parts.bubble, near], [parts.riders, sat]]) {
         if (!m) continue
         m.count = c

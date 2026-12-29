@@ -26,6 +26,9 @@ export class Pace {
     // helped, and how long not to try again (ms).
     Object.assign(this, { ease: null, eased: false, tired: 0, holding: SOON })
     Object.assign(this, { pixels, least, most, steady: false, sum: 0, n: 0, code: 0, rest: 0, good: 0, late: 0, patience: 4000, hold: 0, tried: null, since: 0, wait: SOON, trial: null, fails: 0, thrifty: false })
+    // Is the wait before the next coarser picture the long one of an even 30, and for how long has
+    // it been much slower than that (ms)?
+    Object.assign(this, { even: false, slump: 0 })
     this.fit(least, most)
   }
   // The page has another size: other limits, and what was tried before no longer compares.
@@ -52,7 +55,7 @@ export class Pace {
   // Menus and fades separate two stretches of skiing. Ignore the first few
   // frames after a cut too, when the panoramas and shadows may need rebuilding.
   #skip() {
-    this.sum = this.n = this.code = this.good = this.late = this.over = this.spareTime = this.missed = 0
+    this.sum = this.n = this.code = this.good = this.late = this.over = this.spareTime = this.missed = this.slump = 0
     this.block = { time: 0, frames: 0, missed: 0, windows: 0, bad: 0 }
     this.rest = max(3, this.rest)
     this.tried = null
@@ -171,6 +174,10 @@ export class Pace {
       this.wait = SOON
       return false
     }
+    // Even frames are left alone for longer and longer. That was found out on easier ground, so it
+    // doesn't hold once they come much later than that.
+    this.slump = this.even && this.hold && mean > EVEN * 1.2 ? this.slump + time : 0
+    if (this.slump > 1300) this.hold = this.slump = 0
     const stalled = tried?.down && mean > slow && mean > tried.mean * 0.95
     if (this.lite && this.#features(mean, work, time, slow, stalled)) return false
     if (this.lite && !tried && this.#misses(mean, slow, time, n, missed)) return false
@@ -183,7 +190,8 @@ export class Pace {
       }
       // Exactly 30 frames a second: the phone saves power, and may as well look good.
       this.hold = SOON
-      if (abs(mean - EVEN) <= 1.5) {
+      this.even = abs(mean - EVEN) <= 1.5
+      if (this.even) {
         // Longer each time, or the picture would go coarse and sharp again all the way down.
         this.hold = this.holding
         this.holding = min(SELDOM, this.holding * 2)

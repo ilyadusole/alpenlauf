@@ -496,7 +496,8 @@ export class Stage {
       list.length = back.length = 0
       for (let k = 0; k < this.casters.length; k++) {
         const c = this.casters[k], { mesh } = c
-        if (!c[key] || !mesh.visible) continue
+        // `aside`: its shadow falls somewhere else (see lifts.js).
+        if (!c[key] || !mesh.visible || (key === 'near' && mesh.userData.aside && !this.warming)) continue
         list.push(mesh)
         back.push(mesh.material, mesh.geometry.drawRange.count)
         mesh.material = c[key]
