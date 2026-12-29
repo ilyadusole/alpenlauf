@@ -17,7 +17,8 @@ import { Input } from './input.js'
 import { readSave } from './save.js'
 import { Meter } from './meter.js'
 import { drawMap, toMap, MAP_W, MAP_H, COLOURS } from './map.js'
-import { Pace } from './pace.js'
+import { Pace, limits } from './pace.js'
+import { CardTime } from './gputime.js'
 import { Backdrop, EDGE } from './backdrop.js'
 import { Ridges, Fixtures } from './cull.js'
 import { cablePoint, carrierAt, loopPoint } from './lift-lines.js'
@@ -25,7 +26,7 @@ import { clamp, mix, smooth, turnTo, hypot, sin, cos, atan2, abs, min, max, floo
 
 const $ = (id) => document.getElementById(id)
 const TIERS = {
-  low: { lite: true, shadow: 1024, close: [768, 31], ratio: 1.5, pixels: 0.8e6, first: 5.5e5, least: 3e5, samples: 0, grid: 64, cell: 0.24, levels: 11, woods: [700, 1300], dig: 1024, trees: [26, 64, 500, 1400], powder: 2200, drift: 34, flakes: 5000, crowd: 60 },
+  low: { lite: true, shadow: 1024, close: [512, 26], ratio: 1.5, pixels: 0.8e6, first: 5.5e5, least: 3e5, samples: 0, panorama: [768, 512], grid: 64, cell: 0.31, levels: 11, woods: [700, 1300], dig: 1024, trees: [20, 48, 440, 1400], powder: 2200, drift: 34, flakes: 5000, crowd: 60 },
   medium: { shadow: 2048, close: [2048, 42], ratio: 1.5, pixels: 2.1e6, first: 2.1e6, least: 4.5e5, samples: 2, grid: 160, cell: 0.14, levels: 11, woods: [1100, 2000], dig: 2048, trees: [52, 140, 1300, 3000], powder: 3800, drift: 60, flakes: 11000, crowd: 110 },
   high: { shadow: 2048, close: [2048, 42], ratio: 2, pixels: 4.2e6, first: 4.2e6, least: 9e5, samples: 4, grid: 192, cell: 0.12, levels: 11, woods: [1500, 2600], dig: 2048, trees: [66, 180, 2000, 4500], powder: 5000, drift: 90, flakes: 20000, crowd: 160 },
 }
@@ -72,7 +73,6 @@ async function start() {
   ])
   await wait(0.4, 'Planting the forest')
   const quality = { ...TIERS[tier], most: TIERS[tier].pixels }
-  quality.pixels = min(quality.pixels, innerWidth * innerHeight * min(devicePixelRatio || 1, quality.ratio) ** 2, quality.first)
   const stage = new Stage($('view'), quality), fixtures = new Fixtures(new Ridges(world), quality.lite ? EDGE : 0), terrain = new Terrain(world, stage, fixtures), deform = new Deform(stage.renderer, quality)
   const weather = new Weather(stage, terrain)
   await wait(0.55, 'Starting the lifts')
@@ -103,8 +103,13 @@ async function start() {
   let peak = world.peaks.find((q) => q.id === 'silber')
 
   const meter = new Meter()
-  let sharp = 1 // how much of the full picture is drawn: see pace()
+  // Keep it smooth: fewer pixels when frames take too long.
+  const bounds = () => limits(innerWidth, innerHeight, devicePixelRatio, { least: quality.least, most: quality.most, ratio: quality.ratio })
+  const pace = new Pace(quality.first, ...bounds())
+  let sharp = 1 // how much of the full picture is drawn: see pace.js
   const size = () => {
+    pace.fit(...bounds())
+    quality.pixels = pace.pixels
     stage.size(innerWidth, innerHeight)
     sharp = stage.sharpen(innerWidth, innerHeight, quality.pixels)
     $('mini').width = $('mini').height = 2 * $('mini').clientWidth || 260
@@ -540,8 +545,8 @@ async function start() {
   })
   click('meter', act.meter)
   click('copy', async () => {
-    const lines = meter.summary().map((r) => `${r.name}: ${words(r).join(', ')} (${Math.round(r.seconds)} s)`)
-    const text = [`Alpenlauf ${$('build').textContent}, ${tier}, ${innerWidth}x${innerHeight} at ${devicePixelRatio}`, ...lines].join('\n')
+    const lines = meter.summary().map((r) => `${r.name}: ${[...words(r), ...load(r)].join(', ')} (${Math.round(r.seconds)} s)`)
+    const text = [`Alpenlauf ${$('build').textContent}, ${tier}, ${innerWidth}x${innerHeight} at ${devicePixelRatio}, drawn at ${stage.drawn.join('x')}`, ...lines].join('\n')
     try {
       await navigator.clipboard.writeText(text)
       $('copy').textContent = 'Copied'
@@ -696,11 +701,10 @@ async function start() {
     return p
   }
 
-  // Keep it smooth: fewer pixels when frames take too long.
-  const pace = new Pace(quality.pixels, TIERS[tier].least, TIERS[tier].pixels)
-
   // ---- Frame times ----
   const words = (r) => [`${Math.round(r.fps)} fps`, `slowest ${r.slowest} ms`, `game ${r.code.toFixed(1)} ms`, `sharpness ${Math.round(r.picture * 100)}%`]
+  const load = (r) => [...(r.gpu === null ? [] : [`graphics ${r.gpu.toFixed(1)} ms (most ${r.mostGpu.toFixed(1)})`]), `${Math.round(r.triangles / 1e3)}k triangles (most ${Math.round(r.mostTriangles / 1e3)}k)`, `${Math.round(r.draws)} draws (most ${r.mostDraws})`, ...(r.capped > 0.005 ? [`held at 30 fps ${Math.round(r.capped * 100)}% of the time`] : [])]
+  const card = new CardTime(stage.renderer.getContext())
   function report() {
     const rows = meter.summary()
     $('sums').innerHTML = rows.map((r) => `<tr><th>${r.name}</th>${[Math.round(r.fps), r.slowest + ' ms', r.code.toFixed(1) + ' ms', Math.round(r.picture * 100) + '%'].map((w) => `<td>${w}</td>`).join('')}</tr>`).join('')
@@ -708,17 +712,21 @@ async function start() {
     $('nosums').hidden = !!rows.length
   }
   function measure(ms, code) {
-    if (paused || mapOpen || mode === 'lobby') return meter.skip()
+    if (paused || mapOpen || mode === 'lobby') return meter.skip(), card.end([])
     const names = [mode === 'ride' ? 'Lifts' : p.snow.type === 'powder' ? 'Powder' : 'Pistes']
     if (p.y > 800) names.push('Near the tops')
-    if (!meter.frame(ms, code, sharp, names) || !saved.meter) return
-    const [fps, slowest, game, picture] = words(meter.now), { triangles, calls } = stage.renderer.info.render
-    $('now').textContent = `${fps}, ${slowest}\n${picture}, ${game}\n${(triangles / 1e6).toFixed(2)}M triangles, ${calls} draws`
+    const { triangles, calls } = stage.renderer.info.render
+    card.end(names)
+    card.read((ms, names) => meter.card(ms, names))
+    if (!meter.frame(ms, code, sharp, names, { triangles, draws: calls, capped: pace.steady }) || !saved.meter) return
+    const [fps, slowest, game, picture] = words(meter.now), { gpu } = meter.now
+    $('now').textContent = `${fps}, ${slowest}\n${picture}, ${game}${gpu === null ? '' : `, graphics ${gpu.toFixed(1)} ms`}\n${(meter.now.triangles / 1e6).toFixed(2)}M triangles, ${Math.round(meter.now.draws)} draws${pace.steady ? '\nheld at 30 fps' : ''}`
   }
 
   let last = 0
   const look = new T.Vector3()
   function tick(dt, draw = true) {
+    stage.renderer.info.reset()
     clock += dt
     const still = paused || (mapOpen && mode !== 'lobby'), move = still ? 0 : dt
     let who = p
@@ -772,14 +780,16 @@ async function start() {
   function loop(now) {
     requestAnimationFrame(loop)
     // An even 30 frames a second looks smoother than an uneven 45.
-    if (pace.steady && now - last < 29) return
+    if (!pace.due(now, last)) return
     const ms = now - last, dt = clamp(ms / 1000, 0.001, 0.05)
     last = now
     if (document.hidden) return
     const from = performance.now()
+    if (saved.meter) card.begin()
     tick(dt)
-    measure(ms, performance.now() - from)
-    if (!paused && !mapOpen && pace.frame(ms)) {
+    const code = performance.now() - from
+    measure(ms, code)
+    if (!paused && !mapOpen && pace.frame(ms, code, mode !== 'lobby' && !blackout)) {
       quality.pixels = pace.pixels
       sharp = stage.sharpen(innerWidth, innerHeight, quality.pixels)
     }
@@ -805,7 +815,7 @@ async function start() {
     }
   } catch {}
   // Handles for the tests and for tinkering in the console.
-  window.lauftal = { terrain, backdrop, meter, measure, skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
+  window.lauftal = { pace, terrain, backdrop, meter, measure, skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
   if (!asked.has('still')) requestAnimationFrame((t) => {
     last = t
     loop(t)

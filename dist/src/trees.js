@@ -405,6 +405,8 @@ void main() {
 
 const DEPTH_VERTEX = COMMON + PLACE + 'varying vec2 vUv; flat varying float vKind; void main() { mat2 t; vUv = uv; vKind = iLook.w; gl_Position = projectionMatrix * viewMatrix * vec4(standing(position, t), 1.0); }'
 
+const CASTING = 34 // m, how far off a tree may stand and still cast a sharp shadow on Low
+
 export class Forest {
   constructor(world, stage, ridges) {
     this.world = world
@@ -438,10 +440,14 @@ export class Forest {
     const base = { ...U, uSoft: { value: soft }, uBough: { value: bough }, uTreeEye: this.eye }
     const full = KINDS.map((_, k) => buildTree(k, false)), simple = KINDS.map((_, k) => buildTree(k, true))
     const [near, middle, far] = this.reach
+    // On Low the simple trees stand in for the full ones in the sharp shadow map: that costs less, and so
+    // they can cast shadows from further off than the full trees reach.
+    const swap = !!stage.quality.lite
+    this.casters = []
     this.models = [full, simple].flatMap((set, few) => {
       const uniforms = { ...base, uFade: { value: few ? new T.Vector2(near - soft, middle) : new T.Vector2(0, near) } }
       const material = new T.ShaderMaterial({ uniforms, vertexShader: TREE_VERTEX, fragmentShader: TREE_FRAGMENT, side: T.DoubleSide })
-      const depth = few ? null : new T.ShaderMaterial({ uniforms, vertexShader: DEPTH_VERTEX, fragmentShader: COMMON + 'uniform sampler2D uBough; varying vec2 vUv; flat varying float vKind; void main() { bool l = vKind > 2.5 && vKind < 3.5; if (vUv.x < 2.0 && texture2D(uBough, vec2((vUv.x + (l ? 1.0 : 0.0)) * 0.5, vUv.y)).a < 0.4) discard; gl_FragColor = vec4(1.0); }', side: T.DoubleSide })
+      const depth = few !== +swap ? null : new T.ShaderMaterial({ uniforms, vertexShader: DEPTH_VERTEX, fragmentShader: COMMON + 'uniform sampler2D uBough; varying vec2 vUv; flat varying float vKind; void main() { bool l = vKind > 2.5 && vKind < 3.5; if (vUv.x < 2.0 && texture2D(uBough, vec2((vUv.x + (l ? 1.0 : 0.0)) * 0.5, vUv.y)).a < 0.4) discard; gl_FragColor = vec4(1.0); }', side: T.DoubleSide })
       return set.map((geometry, kind) => {
         const room = few ? 2200 : 700, at = new T.InstancedBufferAttribute(new Float32Array(room * 4), 4), look = new T.InstancedBufferAttribute(new Float32Array(room * 4), 4)
         geometry.setAttribute('iAt', at)
@@ -451,7 +457,19 @@ export class Forest {
         mesh.frustumCulled = false
         mesh.renderOrder = few ? 0.9 : 0.8
         stage.scene.add(mesh)
-        if (depth) stage.cast(mesh, depth, null)
+        if (depth && !swap) stage.cast(mesh, depth, null)
+        if (depth && swap) {
+          const g = new T.InstancedBufferGeometry(), at = new T.InstancedBufferAttribute(new Float32Array(300 * 4), 4), look = new T.InstancedBufferAttribute(new Float32Array(300 * 4), 4)
+          g.index = geometry.index
+          for (const n of ['position', 'uv']) g.setAttribute(n, geometry.attributes[n])
+          g.setAttribute('iAt', at)
+          g.setAttribute('iLook', look)
+          g.instanceCount = 0
+          const m = new T.Mesh(g, depth) // not in the scene: it is only a shadow
+          m.frustumCulled = false
+          stage.cast(m, depth, null)
+          this.casters.push({ mesh: m, at, look, kind, room: 300 })
+        }
         const m = { mesh, at, look, room, few, kind, list: [], seen: 0, all: 0 }
         // Trees behind you only cast shadows: they come last in the list.
         mesh.onBeforeRender = (r, s, camera) => (geometry.instanceCount = max(stage.warming ? 1 : 0, camera === stage.camera ? m.seen : m.all))
@@ -623,7 +641,7 @@ export class Forest {
         s.ball.center.set(t.x, t.y + t.h * 0.5, t.z)
         s.ball.radius = t.h * 0.6 + 4 + 0.08 * hypot(t.x - eye.x, t.z - eye.z)
         if (s.frustum.intersectsSphere(s.ball)) this.#write(m.at.array, m.look.array, n++, t)
-        else if (!m.few) late.push(t)
+        else if (!m.few && !this.casters.length) late.push(t)
       }
       m.seen = n
       for (const t of late) this.#write(m.at.array, m.look.array, n++, t)
@@ -646,6 +664,17 @@ export class Forest {
         const m = this.models[few * KINDS.length + t.kind]
         if (m.list.length < m.room) m.list.push(t)
       }
+    }
+    for (const c of this.casters) {
+      let n = 0
+      for (const [d, t] of all) {
+        if (d > CASTING || n === c.room) break
+        if (t.kind === c.kind) this.#write(c.at.array, c.look.array, n++, t)
+      }
+      c.mesh.geometry.instanceCount = n
+      c.mesh.visible = n > 0
+      upload(c.at, n)
+      upload(c.look, n)
     }
   }
 }

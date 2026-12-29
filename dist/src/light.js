@@ -76,10 +76,10 @@ vec3 haze(vec3 col, vec3 pos) { vec3 through, air; hazeAt(pos, through, air); re
 `
 export const SHADOW = /* glsl */ `
 vec2 worldUv(vec2 p) { return (p - vec2(-4096.0, -6400.0)) / 8192.0 + 0.5 / 1024.0; }
-float sunMap(sampler2DShadow map, mat4 m, vec3 p, float soft, out float inside) {
+float sunMap(sampler2DShadow map, mat4 m, vec3 p, float soft, float rim, out float inside) {
   vec3 q = (m * vec4(p, 1.0)).xyz;
   vec2 e = abs(q.xy - 0.5);
-  inside = 1.0 - smoothstep(0.42, 0.495, max(e.x, e.y));
+  inside = 1.0 - smoothstep(rim, 0.495, max(e.x, e.y));
   if (inside <= 0.0 || q.z > 1.0) return 1.0;
   float a = hash21(gl_FragCoord.xy) * 6.283, s = 0.0;
   mat2 r = mat2(cos(a), sin(a), -sin(a), cos(a));
@@ -101,10 +101,15 @@ float sunlight(vec3 p, vec3 n) {
   #ifdef FAR
     float a = 1.0; near = 0.0;
   #else
-    float a = sunMap(uShadowNear, uNear, p + n * 0.035, 0.00085, near);
+    #ifdef LITE
+      // The map is coarser: blur as many of its dots, and keep clear of the ground by as many.
+      float dot1 = 1.0 / float(textureSize(uShadowNear, 0).x), a = sunMap(uShadowNear, uNear, p + n * 20.0 * dot1, 0.65 * dot1, 0.42, near);
+    #else
+      float a = sunMap(uShadowNear, uNear, p + n * 0.035, 0.00085, 0.42, near);
+    #endif
   #endif
   if (near >= 1.0) return a * shade;
-  float b = sunMap(uShadowFar, uFar, p + n * 0.6, 0.0013, far);
+  float b = sunMap(uShadowFar, uFar, p + n * 0.6, 0.0013, 0.42, far);
   float s = mix(1.0, mix(b, a, near), max(far, near));
   if (far <= 0.0) s = 1.0;
   return s * shade;
@@ -179,7 +184,8 @@ class ShadowMap {
     this.half = half
     this.camera = new T.OrthographicCamera(-half, half, half, -half, 1, depth)
     this.depth = depth
-    this.target = new T.WebGLRenderTarget(size, size, { depthBuffer: true })
+    // Only the depth counts, but there has to be a colour too: the smallest there is.
+    this.target = new T.WebGLRenderTarget(size, size, { depthBuffer: true, format: T.RedFormat, magFilter: T.NearestFilter, minFilter: T.NearestFilter })
     this.target.depthTexture = new T.DepthTexture(size, size, T.UnsignedIntType)
     this.target.depthTexture.compareFunction = T.LessEqualCompare
     this.target.depthTexture.magFilter = this.target.depthTexture.minFilter = T.LinearFilter
@@ -342,32 +348,40 @@ export class Stage {
   // Register something that casts shadows, with the materials to use in each map.
   cast(mesh, near, far) {
     this.casters.push({ mesh, near, far })
+    for (const m of [near, far]) if (m) m.colorWrite = false
     return mesh
   }
 
   #post() {
-    this.scenePass = { tScene: { value: null }, tBloom: { value: null }, tRays: { value: null }, uSun: { value: new T.Vector3() }, uSpeed: { value: 0 }, uExposure: { value: 1 }, uPart: { value: new T.Vector2(1, 1) }, uTime: U.uTime, uFlash: { value: 0 }, uWarm: { value: new T.Vector3(1, 1, 1) }, uTint: { value: new T.Vector3(1, 1, 1) } }
+    this.scenePass = { tScene: { value: null }, tBloom: { value: null }, tRays: { value: null }, uSun: { value: new T.Vector3() }, uSpeed: { value: 0 }, uExposure: { value: 1 }, uPart: { value: new T.Vector2(1, 1) }, uGlow: { value: new T.Vector2(1, 1) }, uShaft: { value: new T.Vector2(1, 1) }, uTime: U.uTime, uFlash: { value: 0 }, uWarm: { value: new T.Vector3(1, 1, 1) }, uTint: { value: new T.Vector3(1, 1, 1) } }
     this.bright = screenMaterial(`uniform sampler2D tScene; uniform float uExposure; uniform vec2 uPart;
       void main() { vec2 e = 1.0 / vec2(textureSize(tScene, 0)), at = min(vUv * uPart, uPart - 1.5 * e); vec3 c = vec3(0.0);
         for (int i = 0; i < 4; i++) { vec3 s = min(texture2D(tScene, at + e * (vec2(i % 2, i / 2) * 2.0 - 1.0)).rgb * uExposure, vec3(14.0)); c += s / (1.0 + 0.22 * max(s.r, max(s.g, s.b))); }
         c *= 0.25; float l = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(c * smoothstep(0.92, 1.9, l), 1.0); }`, { tScene: this.scenePass.tScene, uExposure: this.scenePass.uExposure, uPart: this.scenePass.uPart })
-    this.down = screenMaterial(`uniform sampler2D tIn; void main() { vec2 e = 1.0 / vec2(textureSize(tIn, 0)); vec3 c = texture2D(tIn, vUv).rgb * 4.0;
-        c += texture2D(tIn, vUv + e).rgb + texture2D(tIn, vUv - e).rgb + texture2D(tIn, vUv + vec2(e.x, -e.y)).rgb + texture2D(tIn, vUv + vec2(-e.x, e.y)).rgb; gl_FragColor = vec4(c / 8.0, 1.0); }`, { tIn: { value: null } })
-    this.up = screenMaterial(`uniform sampler2D tIn; void main() { vec2 e = 1.0 / vec2(textureSize(tIn, 0)); vec3 c = vec3(0.0);
-        c += texture2D(tIn, vUv + vec2(-2.0, 0.0) * e).rgb + texture2D(tIn, vUv + vec2(2.0, 0.0) * e).rgb + texture2D(tIn, vUv + vec2(0.0, 2.0) * e).rgb + texture2D(tIn, vUv + vec2(0.0, -2.0) * e).rgb;
-        c += 2.0 * (texture2D(tIn, vUv + e).rgb + texture2D(tIn, vUv - e).rgb + texture2D(tIn, vUv + vec2(e.x, -e.y)).rgb + texture2D(tIn, vUv + vec2(-e.x, e.y)).rgb); gl_FragColor = vec4(c / 12.0, 1.0); }`, { tIn: { value: null } }, { blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor, transparent: true })
-    this.rays = screenMaterial(`uniform sampler2D tIn; uniform vec3 uSun; void main() { vec3 c = vec3(0.0); vec2 p = vUv, s = (uSun.xy - vUv) / 26.0; float w = 1.0;
-        for (int i = 0; i < 26; i++) { p += s; c += texture2D(tIn, p).rgb * w; w *= 0.945; } gl_FragColor = vec4(c / 16.0 * uSun.z, 1.0); }`, { tIn: { value: null }, uSun: this.scenePass.uSun })
-    this.final = screenMaterial(`uniform sampler2D tScene, tBloom, tRays; uniform float uSpeed, uExposure, uTime, uFlash; uniform vec3 uSun, uTint; uniform vec2 uPart;
+    // Only the part of a picture that is in use may be read (uIn): what lies beyond it is old.
+    const READ = 'uniform sampler2D tIn; uniform vec2 uIn; vec2 e; vec3 at(vec2 p) { return texture2D(tIn, min(p, uIn - 0.5 * e)).rgb; } '
+    this.down = screenMaterial(READ + `void main() { e = 1.0 / vec2(textureSize(tIn, 0)); vec2 p = vUv * uIn; vec3 c = at(p) * 4.0;
+        c += at(p + e) + at(p - e) + at(p + vec2(e.x, -e.y)) + at(p + vec2(-e.x, e.y)); gl_FragColor = vec4(c / 8.0, 1.0); }`, { tIn: { value: null }, uIn: { value: null } })
+    this.up = screenMaterial(READ + `void main() { e = 1.0 / vec2(textureSize(tIn, 0)); vec2 p = vUv * uIn; vec3 c = vec3(0.0);
+        c += at(p + vec2(-2.0, 0.0) * e) + at(p + vec2(2.0, 0.0) * e) + at(p + vec2(0.0, 2.0) * e) + at(p + vec2(0.0, -2.0) * e);
+        c += 2.0 * (at(p + e) + at(p - e) + at(p + vec2(e.x, -e.y)) + at(p + vec2(-e.x, e.y))); gl_FragColor = vec4(c / 12.0, 1.0); }`, { tIn: { value: null }, uIn: { value: null } }, { blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor, transparent: true })
+    this.rays = screenMaterial(READ + `uniform vec3 uSun; void main() { vec3 c = vec3(0.0); vec2 p = vUv, s = (uSun.xy - vUv) / 26.0; float w = 1.0; e = 1.0 / vec2(textureSize(tIn, 0));
+        for (int i = 0; i < 26; i++) { p += s; c += at(p * uIn) * w; w *= 0.945; } gl_FragColor = vec4(c / 16.0 * uSun.z, 1.0); }`, { tIn: { value: null }, uIn: { value: null }, uSun: this.scenePass.uSun })
+    this.final = screenMaterial(`uniform sampler2D tScene, tBloom, tRays; uniform float uSpeed, uExposure, uTime, uFlash; uniform vec3 uSun, uTint; uniform vec2 uPart, uGlow, uShaft;
+      vec3 soft(sampler2D t, vec2 part) { return texture2D(t, min(vUv * part, part - 0.5 / vec2(textureSize(t, 0)))).rgb; }
       vec3 scene(vec2 uv) { return texture2D(tScene, min(uv * uPart, uPart - 0.5 / vec2(textureSize(tScene, 0)))).rgb; }
       float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       vec3 film(vec3 x) { x = max(x, 0.0); vec3 a = x * (x * 2.35 + 0.08), b = x * (x * 2.18 + 0.62) + 0.16; return clamp(a / b, 0.0, 1.0); }
       void main() {
         vec2 c = vUv - 0.5; vec3 col;
+        #ifdef LITE
+        col = scene(vUv) * uExposure + soft(tBloom, uGlow) * 0.11;
+        #else
         float blur = uSpeed * dot(c, c);
         if (blur > 0.0004) { col = vec3(0.0); for (int i = 0; i < 6; i++) col += scene(vUv - c * blur * (float(i) + h(gl_FragCoord.xy)) / 6.0); col /= 6.0; }
         else col = scene(vUv);
-        col = col * uExposure + texture2D(tBloom, vUv).rgb * 0.11 + texture2D(tRays, vUv).rgb * 0.26;
+        col = col * uExposure + soft(tBloom, uGlow) * 0.11 + soft(tRays, uShaft) * 0.26;
+        #endif
         col *= uTint;
         col = film(col);
         float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -376,7 +390,7 @@ export class Stage {
         col = mix(col, vec3(0.96, 0.98, 1.0), uFlash);
         col = mix(col * 12.92, 1.055 * pow(max(col, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, col));
         gl_FragColor = vec4(col + (h(gl_FragCoord.xy + fract(uTime)) - 0.5) / 255.0, 1.0);
-      }`, this.scenePass)
+      }`, this.scenePass, this.quality.lite ? { defines: { LITE: 1 } } : {})
   }
 
   // How many pixels are drawn for each one of the page, if a picture may have so many in all.
@@ -388,14 +402,13 @@ export class Stage {
     this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
-    this.main?.dispose()
-    for (const t of this.chain || []) t.dispose()
+    for (const t of [this.main, this.shaft, ...(this.chain || [])]) t?.dispose()
     const W = Math.round(w * ratio), H = Math.round(h * ratio), half = { type: T.HalfFloatType, depthBuffer: false }
     this.main = new T.WebGLRenderTarget(W, H, { type: T.HalfFloatType, samples: q.samples })
     // The glow starts from a picture half the size, or a quarter where every pixel counts.
     const from = q.lite ? 2 : 1
     this.chain = Array.from({ length: q.lite ? 3 : 6 }, (_, i) => new T.WebGLRenderTarget(Math.max(2, W >> (i + from)), Math.max(2, H >> (i + from)), half))
-    this.shaft = new T.WebGLRenderTarget(Math.max(2, W >> 2), Math.max(2, H >> 2), half)
+    this.shaft = q.lite ? null : new T.WebGLRenderTarget(Math.max(2, W >> 2), Math.max(2, H >> 2), half)
     this.sharpen(w, h, q.pixels)
   }
   // Draw only so many pixels, in a corner of the picture that is there already: making a new one
@@ -404,12 +417,34 @@ export class Stage {
     const { width, height } = this.main, k = Math.min(1, this.ratio(w, h, pixels) / this.ratio(w, h, this.quality.most)), W = Math.round(width * k), H = Math.round(height * k)
     this.main.viewport.set(0, 0, W, H)
     this.scenePass.uPart.value.set(W / width, H / height)
+    // The glow uses the same part of its pictures.
+    for (const t of [this.shaft, ...this.chain]) {
+      if (!t) continue
+      const a = Math.max(1, Math.round(t.width * k)), b = Math.max(1, Math.round(t.height * k))
+      t.viewport.set(0, 0, a, b)
+      t.used = new T.Vector2(a / t.width, b / t.height)
+    }
+    this.scenePass.uGlow.value = this.chain[0].used
+    if (this.shaft) this.scenePass.uShaft.value = this.shaft.used
+    // On Low the last pass is no larger either: it fills a corner of the canvas, and the browser
+    // stretches that to the size of the page, which costs next to nothing.
+    if (this.quality.lite) {
+      const r = this.renderer, q = r.getPixelRatio()
+      r.setViewport(0, 0, W / q, H / q)
+      r.domElement.style.transform = k < 1 ? `scale(${width / W}, ${height / H})` : ''
+    }
     this.pixels = H
-    return k * k
+    this.drawn = [W, H]
+    return (W * H) / (width * height)
   }
 
+  #forget() {
+    const gl = this.renderer.getContext()
+    gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0])
+  }
   #shadows(focus) {
     const r = this.renderer, move = this.farAt.distanceTo(focus) > (this.quality.lite ? 60 : 30) || this.staleSun
+    this.busy = move // enough to do in this frame
     const maps = [[this.near, 'near']]
     this.near.aim(focus)
     if (move) {
@@ -433,15 +468,16 @@ export class Stage {
           if (this.warming || Math.hypot(center.x - focus.x, center.z - focus.z) < radius + wide) list.push(m)
         }
       r.setRenderTarget(map.target)
-      r.clear()
+      this.#forget() // no need to fetch the old colour, nor to keep the new one
+      r.clear(false, true, false)
       this.render(list, map.camera)
+      this.#forget()
       back.forEach((m, k) => (list[k].material = m))
     }
   }
 
   draw(focus, speed) {
     const r = this.renderer, cam = this.camera
-    r.info.reset()
     cam.updateMatrixWorld()
     this.#sift()
     U.uPixel.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / this.pixels
@@ -455,22 +491,19 @@ export class Stage {
     s.uSun.value.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5, Math.max(0, Math.min(1, facing * 2 - 0.5)) * (1 - U.uCloud.value))
     s.tScene.value = this.main.texture
     s.uSpeed.value = speed
-    pass(r, this.bright, this.chain[0])
     const { chain } = this, last = chain.length - 1
-    for (let i = 1; i <= last; i++) {
-      this.down.uniforms.tIn.value = this.chain[i - 1].texture
-      pass(r, this.down, this.chain[i])
+    // What a picture held before is of no use, except where the glow is added up.
+    const from = (material, source, target, fresh) => {
+      material.uniforms.tIn.value = source.texture
+      material.uniforms.uIn.value = source.used
+      pass(r, material, target, fresh)
     }
-    if (!this.quality.lite) {
-      this.rays.uniforms.tIn.value = chain[2].texture
-      pass(r, this.rays, this.shaft)
-    }
-    for (let i = last; i > 0; i--) {
-      this.up.uniforms.tIn.value = this.chain[i].texture
-      pass(r, this.up, this.chain[i - 1])
-    }
-    s.tBloom.value = this.chain[0].texture
-    s.tRays.value = this.shaft.texture
+    pass(r, this.bright, chain[0], true)
+    for (let i = 1; i <= last; i++) from(this.down, chain[i - 1], chain[i], true)
+    if (this.shaft) from(this.rays, chain[2], this.shaft, true)
+    for (let i = last; i > 0; i--) from(this.up, chain[i], chain[i - 1], false)
+    s.tBloom.value = chain[0].texture
+    if (this.shaft) s.tRays.value = this.shaft.texture
     pass(r, this.final, null)
   }
 }

@@ -5,26 +5,24 @@
 // them is, so they can be shifted to fit as you move on.
 import * as T from 'three'
 import { U, COMMON, SKY } from './light.js'
-import { min, max, floor, abs } from './math.js'
+import { min, max, floor, PI } from './math.js'
+import { SIDES, WIDE, NEAR, BEYOND as OUTSIDE, drift, inView, need } from './renew.js'
 
 export const EDGE = 1000 // m, where the panorama takes over
 export const LIVE = 0, FAR_OFF = 1, BEYOND = 2 // layers: drawn every frame, and what goes into which panorama
 const FADE = 0.5 // s, for a new picture to take over
-const SIZE = 768, PARTS = 2, WIDE = 1.06 // a little more than a quarter turn, to have some to spare
-// Which way each picture faces, and which way is up in it.
-const SIDES = [[[1, 0, 0], [0, 1, 0]], [[-1, 0, 0], [0, 1, 0]], [[0, 0, 1], [0, 1, 0]], [[0, 0, -1], [0, 1, 0]], [[0, 1, 0], [0, 0, 1]]]
+const PARTS = 2 // a side is drawn in quarters, over several frames
 
 // What the light is like, as a list of numbers.
-const light = () => [...U.uSunColor.value, ...U.uSkyTop.value, ...U.uSkyLow.value, U.uCloud.value, U.uNight.value, Math.log(U.uFog.value) * 0.3, ...U.uSunDir.value]
-const drift = (a, b) => a.reduce((m, v, i) => max(m, abs(v - b[i])), 0)
+const light = () => [...U.uSunColor.value, ...U.uSkyTop.value, ...U.uSkyLow.value, U.uCloud.value, U.uNight.value, Math.log(U.uFog.value) * 0.3, U.uFresh.value * 0.3, ...U.uSunDir.value]
 
 class Dome {
-  // `layer`: what it shows. `sky`: draw the sky afresh wherever nothing else is. `rows` of three
+  // `layer`: what it shows. `size`: pixels across one side. `sky`: draw the sky afresh wherever nothing else is. `rows` of three
   // places: one for each side, one for the side that is being renewed, and the rest for pictures
   // that are fading out.
-  constructor(stage, layer, near, prepare, rows, sky) {
-    Object.assign(this, { stage, layer, prepare, rows })
-    this.target = new T.WebGLRenderTarget(SIZE * 3, SIZE * rows, { type: T.HalfFloatType, generateMipmaps: false })
+  constructor(stage, layer, size, near, prepare, rows, sky) {
+    Object.assign(this, { stage, layer, size, prepare, rows })
+    this.target = new T.WebGLRenderTarget(size * 3, size * rows, { type: T.HalfFloatType, generateMipmaps: false })
     this.target.scissorTest = true
     this.camera = new T.PerspectiveCamera((Math.atan(WIDE) * 360) / Math.PI, 1, near, 42000)
     this.camera.layers.set(layer)
@@ -41,7 +39,7 @@ class Dome {
       vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0); gl_Position.z = gl_Position.w; }',
       fragmentShader: (sky ? SKY : COMMON) + /* glsl */ `
         ${sky ? '' : 'varying vec3 vDir;'} uniform sampler2D uPano; uniform vec3 uFrom[5], uWas[5]; uniform vec2 uSlot[5], uOld[5]; uniform float uFade[5];
-        const float RIM = ${(0.5 / SIZE).toFixed(6)};
+        const float RIM = ${(0.5 / size).toFixed(6)};
         // Where was this seen from there? That depends on how far off it is, so look three times.
         vec4 seen(vec3 d, vec3 f, vec3 r, vec3 u, vec3 from, vec2 slot) {
           vec3 moved = cameraPosition - from, p = d; vec4 c;
@@ -72,19 +70,19 @@ class Dome {
   #place(slot) {
     return new T.Vector2((slot % 3) / 3, floor(slot / 3) / this.rows)
   }
-  // One quarter of a side, seen from `from`.
-  part(side, slot, from, part) {
-    const { camera, target, frustum, stage } = this, r = stage.renderer, n = SIZE / PARTS, i = part % PARTS, j = floor(part / PARTS)
+  // One quarter of a side, seen from `from`, or all of it: after a jump that takes far fewer draws.
+  part(side, slot, from, part = -1) {
+    const { camera, target, frustum, stage, size } = this, r = stage.renderer, parts = part < 0 ? 1 : PARTS, n = size / parts, i = max(part, 0) % parts, j = floor(max(part, 0) / parts)
     camera.position.copy(from)
     camera.up.copy(side.up)
     camera.lookAt(from.x + side.to.x, from.y + side.to.y, from.z + side.to.z)
-    camera.setViewOffset(SIZE, SIZE, i * n, (PARTS - 1 - j) * n, n, n)
+    camera.setViewOffset(size, size, i * n, (parts - 1 - j) * n, n, n)
     camera.updateMatrixWorld()
     frustum.setFromProjectionMatrix(this.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
-    const x = (slot % 3) * SIZE + i * n, y = floor(slot / 3) * SIZE + j * n, pixel = U.uPixel.value
+    const x = (slot % 3) * size + i * n, y = floor(slot / 3) * size + j * n, pixel = U.uPixel.value
     target.viewport.set(x, y, n, n)
     target.scissor.set(x, y, n, n)
-    U.uPixel.value = (2 * WIDE) / SIZE
+    U.uPixel.value = (2 * WIDE) / size
     this.prepare(from, frustum)
     r.setRenderTarget(target)
     r.clear()
@@ -99,7 +97,7 @@ class Dome {
       s.from.copy(eye)
       s.at = clock
       s.light = now
-      for (let k = 0; k < PARTS * PARTS; k++) this.part(s, s.slot, s.from, k)
+      this.part(s, s.slot, s.from)
     }
   }
   // Show the new picture of this side, slowly.
@@ -136,10 +134,10 @@ class Dome {
 export class Backdrop {
   constructor(stage, terrain, forest) {
     Object.assign(this, { stage, job: null, wait: 0, clock: 0 })
-    const trees = (from) => forest.panorama(from)
-    this.beyond = new Dome(stage, BEYOND, 100, trees, 2, true)
+    const trees = (from) => forest.panorama(from), sizes = stage.quality.panorama
+    this.beyond = new Dome(stage, BEYOND, sizes[1], 100, trees, 2, true)
     this.beyond.mesh.layers.set(FAR_OFF) // the background of the other
-    this.near = new Dome(stage, FAR_OFF, 450, (from, frustum) => {
+    this.near = new Dome(stage, FAR_OFF, sizes[0], 450, (from, frustum) => {
       trees(from)
       if (from) terrain.distant(from, frustum)
     }, 3)
@@ -156,22 +154,28 @@ export class Backdrop {
     const eye = view.position, now = light(), { near, beyond } = this
     this.clock += dt
     near.fade(dt)
-    if (near.jumped(eye, 220, now) || beyond.jumped(eye, 900, now)) return this.fill(eye, now)
+    if (near.jumped(eye, NEAR.jump, now) || beyond.jumped(eye, OUTSIDE.jump, now)) return this.fill(eye, now)
     if (!this.job) {
       // The side that is most out of date, above all those in view.
-      const look = view.getWorldDirection(this.look ||= new T.Vector3())
+      const look = (this.look ||= { right: new T.Vector3(), up: new T.Vector3(), ahead: new T.Vector3() })
+      view.matrixWorld.extractBasis(look.right, look.up, look.ahead)
+      look.ahead.negate()
+      look.h = Math.tan((view.fov * PI) / 360)
+      look.w = look.h * view.aspect
+      const seen = SIDES.map((_, k) => inView(k, look))
       let best = null, dome = null, most = 1
-      for (const [d, far, aside] of [[beyond, 5, 220], [near, 1, 90]])
-        for (const s of d.sides) {
-          const seen = s.to.dot(look) > -0.2, need = max(s.from.distanceTo(eye) / (seen ? far * 22 : aside), d === near ? (this.clock - s.at) / (seen ? 2.5 : 12) : 0, drift(s.light, now) / (seen ? 0.012 : 0.06))
-          if (need > most) [best, dome, most] = [s, d, need]
+      for (const [d, limit] of [[beyond, OUTSIDE], [near, NEAR]])
+        for (const [k, s] of d.sides.entries()) {
+          const much = need(limit, seen[k], s.from.distanceTo(eye), drift(s.light, now), this.clock - s.at, d === near)
+          if (much > most) [best, dome, most] = [s, d, much]
         }
       if (!best || !dome.free.length) return
       this.job = { slot: dome.free.pop(), dome, side: best, from: eye.clone(), light: now, part: 0 }
       this.wait = 0
     }
-    // A piece every other frame, or every frame while the light changes.
-    if (this.wait-- > 0) return
+    // A piece every other frame, or every frame while the light changes, but never together with the
+    // wide shadow map.
+    if (this.wait-- > 0 || this.stage.busy) return
     const { job } = this
     this.wait = drift(job.side.light, now) > 0.012 ? 0 : 1
     job.dome.part(job.side, job.slot, job.from, job.part++)

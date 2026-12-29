@@ -156,15 +156,39 @@ const tests = [
     assert.equal(await page.textContent('#now'), '', 'hidden until you ask for it')
     await page.keyboard.press('KeyF')
     await second(20)
-    assert.match(await page.textContent('#now'), /^50 fps, slowest 20 ms\nsharpness 100%, game 4\.0 ms\n[\d.]+M triangles, \d+ draws$/)
+    assert.match(await page.textContent('#now'), /^50 fps, slowest 20 ms\nsharpness 100%, game 4\.0 ms(, graphics [\d.]+ ms)?\n[\d.]+M triangles, \d+ draws$/)
     await page.keyboard.press('KeyP')
     assert.match(await page.textContent('#sums'), /5020 ms4\.0 ms100%/)
     const before = await page.evaluate(() => lauftal.meter.summary())
+    assert.ok(before[0].draws > 3 && before[0].mostDraws > before[0].draws * 2, 'the snow counts in every frame, the picture in the last')
     await second(200)
     assert.deepEqual(await page.evaluate(() => lauftal.meter.summary()), before, 'a pause does not count')
     await page.reload()
     await ready()
     assert.equal(await page.evaluate(() => lauftal.saved.meter), true)
+  }),
+  () => visit('turning the phone', async (page) => {
+    await dropIn(page)
+    const look = () => page.evaluate(() => {
+      const c = document.getElementById('view'), b = c.getBoundingClientRect(), { drawn, main, chain } = lauftal.stage
+      return { drawn, all: [main.width, main.height], shown: [(b.width * drawn[0]) / main.width, (b.height * drawn[1]) / main.height].map(Math.round), bottom: Math.round(b.bottom), glow: chain.every((t) => t.viewport.z <= t.width && t.viewport.w <= t.height && t.viewport.z >= 1), pace: [lauftal.pace.pixels, lauftal.pace.least, lauftal.pace.most], size: [innerWidth, innerHeight] }
+    })
+    // The page is small: all of it fits into what Low may draw, so there is nothing to make coarser.
+    let v = await look()
+    assert.deepEqual(v.pace, [129600, 129600, 129600])
+    assert.deepEqual(v.drawn, [480, 270])
+    // A coarser picture fills a corner of the canvas, which is stretched to cover the whole page.
+    for (const [width, height] of [[900, 700], [700, 900], [480, 270]]) {
+      await page.setViewportSize({ width, height })
+      await page.waitForFunction(([w, h]) => lauftal.stage.main.width === w && lauftal.stage.main.height === h, [width, height], { timeout: 5000 })
+      for (const pixels of [2e5, 3e5, 1e9]) {
+        await page.evaluate((n) => (lauftal.stage.sharpen(innerWidth, innerHeight, n), lauftal.tick(1 / 60)), pixels)
+        v = await look()
+        assert.ok(v.drawn[0] * v.drawn[1] <= Math.min(pixels, width * height) * 1.01 && v.glow, JSON.stringify(v))
+        assert.deepEqual(v.shown, v.size)
+        assert.equal(v.bottom, height)
+      }
+    }
   }),
   ...['{"bells":null,"best":null,"score":"abc","outfit":"constructor"}', '{oops'].map((save) => () => visit('damaged save ' + save, async (page) => {
     await page.click('#openmap')
