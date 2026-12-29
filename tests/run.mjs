@@ -50,6 +50,44 @@ const skied = Promise.all(
 
 // The world.
 assert.equal(world.runs.length, 12)
+// Nowhere is a trap: from the bottom of every half bowl you get out under your own steam.
+{
+  const bowls = world.shapes.filter((s) => s.kind === 'bowl')
+  assert.ok(bowls.length)
+  for (const b of bowls) {
+    let low = null
+    for (let u = -14; u <= 14; u++) for (let v = -14; v <= 14; v++) {
+      const x = b.x + u, z = b.z + v, y = world.height(x, z), rim = [0, 1, 2, 3, 4, 5, 6, 7].every((k) => world.height(x + 3 * Math.sin((k * PI) / 4), z + 3 * Math.cos((k * PI) / 4)) > y)
+      if (rim && (!low || y < low.y)) low = { x, y, z }
+    }
+    if (!low) continue
+    // Not over its steep wall, but every other way.
+    const ways = Array.from({ length: 12 }, (_, k) => {
+      const p = spawn(world, low.x, low.z, (k * PI) / 6)
+      for (let t = 0; t < 30; t += FIXED) step(p, { ...idle, tuck: 1 }, world, FIXED, () => {})
+      return hypot(p.x - low.x, p.z - low.z) > 25
+    })
+    assert.ok(ways.filter(Boolean).length >= 6, `ways out of the half bowl at ${low.x.toFixed()}, ${low.z.toFixed()}`)
+  }
+}
+// Landing on a rock or a roof: off it, but never with a leap. And whatever you do, the numbers hold.
+{
+  let seed = 7
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const on = [...world.rocks.slice(0, 40), ...world.solids.filter((s) => s.l > 3).slice(0, 40)]
+  for (const o of on) {
+    const p = spawn(world, o.x + 0.2, o.z + 0.2, random() * 6), keys = { ...idle }
+    p.vx = random() * 30 - 15
+    p.vz = random() * 30 - 15
+    for (let i = 0; i < 1200; i++) {
+      if (i % 60 === 0) Object.assign(keys, { steer: random() * 2 - 1, tuck: +(random() < 0.6), brake: +(random() < 0.1), jump: random() < 0.3, sharp: random() < 0.2 })
+      const { x, z } = p
+      step(p, keys, world, FIXED, () => {})
+      assert.ok(Number.isFinite(p.x + p.y + p.z + p.vx + p.vy + p.vz + p.yaw))
+      assert.ok(hypot(p.x - x, p.z - z) < 1.3, `a leap of ${hypot(p.x - x, p.z - z).toFixed(1)} m at ${x.toFixed()}, ${z.toFixed()}`)
+    }
+  }
+}
 for (const run of world.runs) {
   const end = run.pts.at(-1)
   assert.ok(hypot(end.x - HOME.x, end.z - HOME.z) < 20, run.name + ' ends in the village')

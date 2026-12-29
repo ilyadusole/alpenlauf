@@ -666,8 +666,8 @@ async function start() {
   click('prompt', act.lift)
   $('full').hidden = !document.fullscreenEnabled
   click('full', () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}))
-  addEventListener('pointerdown', () => sound.wake(), { once: true })
-  addEventListener('keydown', () => sound.wake(), { once: true })
+  // Every time, not only the first: after a phone call, say, the browser waits for a touch before it goes on.
+  for (const e of ['pointerdown', 'pointerup', 'keydown']) addEventListener(e, () => sound.wake())
   document.addEventListener('visibilitychange', () => {
     if (lost) return restart()
     sound.away(document.hidden)

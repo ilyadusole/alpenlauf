@@ -61,6 +61,21 @@ const run = (page, frames) => page.evaluate((n) => {
 }, frames)
 
 const tests = [
+  () => visit('sound comes back after an interruption', async (page) => {
+    await page.click('#openmap')
+    const state = () => page.evaluate(() => lauftal.sound.ac?.state)
+    await page.waitForFunction(() => lauftal.sound.ac?.state === 'running', null, { timeout: 5000 })
+    // As after a phone call: stopped from outside, and the page is told nothing.
+    await page.evaluate(() => lauftal.sound.ac.suspend())
+    assert.equal(await state(), 'suspended')
+    await page.mouse.click(5, 5)
+    await page.waitForFunction(() => lauftal.sound.ac.state === 'running', null, { timeout: 5000 })
+    // Switched off, it stays off.
+    await page.evaluate(() => (lauftal.sound.toggle(), new Promise((done) => setTimeout(done, 500))))
+    await page.mouse.click(5, 5)
+    await page.waitForTimeout(200)
+    assert.equal(await state(), 'suspended')
+  }),
   () => visit('eight minutes: nothing piles up', async (page) => {
     // Loading draws for real; without it, the driver keeps every upload waiting for its first use.
     await page.evaluate(() => {

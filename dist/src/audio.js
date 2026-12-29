@@ -8,7 +8,7 @@ export class Sound {
   // Browsers allow sound only after a click or a key press.
   wake() {
     if (!this.on) return
-    if (this.ac) return void this.ac.resume().catch(() => {})
+    if (this.ac) return void (this.ac.state !== 'running' && this.ac.resume().catch(() => {}))
     try {
       const ac = (this.ac = new AudioContext()), n = 3 * ac.sampleRate, buffer = ac.createBuffer(1, n, ac.sampleRate), d = buffer.getChannelData(0)
       for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1
