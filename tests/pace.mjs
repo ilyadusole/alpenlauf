@@ -174,4 +174,50 @@ const interrupted = new Pace(3e5, 3e5, 3e5, true)
 for (let i = 0; i < 600; i++) interrupted.frame(45, 8, i % 30 < 20)
 assert.equal(interrupted.level, 0)
 assert.equal(interrupted.steady, false)
+// About 30 frames a second, but one in 14 comes a whole picture later. The average hides it.
+{
+  const EVEN = 1000 / 30
+  // `helps`: from which level on the late frames are gone.
+  const minutes = (q, { every = 14, from = 0, helps = 9, long = 300000, jitter = 0, only = Infinity } = {}) => {
+    const levels = []
+    let late = 0, sizes = 0, n = from
+    for (let t = 0; t < long; n++) {
+      const level = q.level, hit = every && n % every === 0 && level < helps && n - from < only, ms = (hit ? 50 : EVEN) + (((n * 7) % 5) - 2) * jitter
+      sizes += q.frame(ms, 8)
+      late += hit && t > 60000
+      t += ms
+      if (q.level !== level) levels.push(q.level)
+    }
+    return { levels, late, sizes }
+  }
+  for (let from = 0; from < 14; from++) {
+    assert.deepEqual(minutes(phone(), { from, helps: 1 }), { levels: [1], late: 0, sizes: 8 }, `from ${from}`)
+    assert.deepEqual(minutes(phone(), { from, helps: 2, jitter: 0.3 }).levels, [1, 2])
+  }
+  // No help: everything back, and no further tries on this run.
+  assert.deepEqual(minutes(phone()).levels, [1, 2, 0])
+  // Evenly, a restless clock, a single hitch or one bad moment: all the effects stay. The picture
+  // doesn't keep going coarse and sharp again either.
+  for (const calm of [{ every: 0 }, { every: 0, jitter: 0.7 }, { every: 1000, jitter: 0.3 }, { every: 1, only: 8 }]) {
+    const q = phone(), { levels, sizes } = minutes(q, calm)
+    assert.deepEqual(levels, [], JSON.stringify(calm))
+    assert.ok(sizes <= 10 && (calm.only || q.pixels >= 5.4e5), `${JSON.stringify(calm)}: ${sizes} changes, ${q.pixels} pixels`)
+  }
+  // The next run starts with all of them, and finds out again.
+  const next = phone()
+  minutes(next, { helps: 1, long: 60000 })
+  next.again()
+  assert.equal(next.level, 0)
+  assert.deepEqual(minutes(next, { helps: 1, long: 60000 }).levels, [1])
+  // Held at 30 to save power: the same, and it stays at 30.
+  const thrifty = phone()
+  thrifty.spare(true)
+  assert.deepEqual(minutes(thrifty, { helps: 1 }).levels, [1])
+  assert.ok(thrifty.thrifty && thrifty.steady)
+  // Only on Low, and only while skiing.
+  assert.deepEqual(minutes(fresh()).levels, [])
+  const menus = phone()
+  for (let i = 0; i < 9000; i++) menus.frame(i % 14 ? EVEN : 50, 8, i % 150 < 120)
+  assert.equal(menus.level, 0)
+}
 console.log('Sharpness and feature pacing: all checks passed')
