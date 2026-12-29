@@ -4,6 +4,10 @@ import { U, COMMON, SHADOW } from './light.js'
 import { SNOW_DATA } from './terrain.js'
 import { clamp, mix, min, max, hypot, sin, cos, abs, PI } from './math.js'
 
+// Puts a point outside the picture on every side. vec4(2.0) would not do: that is its top right corner,
+// where a quarter of a big point still shows.
+export const HIDE = 'gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0;'
+
 const R = (a = 1) => (Math.random() - 0.5) * 2 * a
 
 // Clouds of snow are lit like clouds: bright where the sun shines through, blue in the shade.
@@ -36,14 +40,16 @@ export class Powder {
     g.setAttribute('aLook', this.attr)
     this.mesh = new T.Points(g, new T.ShaderMaterial({
       uniforms: { ...U, uWho: this.who }, transparent: true, depthWrite: false,
-      vertexShader: COMMON + `uniform vec3 uWho; attribute vec4 aLook; varying vec4 vLook; varying vec3 vPos; varying vec3 vRight, vUpper, vThrough, vAir; void main() { hazeAt(position, vThrough, vAir);
+      vertexShader: COMMON + `uniform vec3 uWho; attribute vec4 aLook; varying vec4 vLook; varying vec3 vPos; varying vec3 vRight, vUpper, vThrough, vAir; void main() {
+        float least = aLook.z > 0.5 ? 0.004 : 0.022; if (aLook.y <= least) { ${HIDE} return; } // most of them are over
         vec4 q = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * q; float d = max(-q.z, 0.05), s = aLook.x / (uPixel * d); vPos = position; vLook = aLook;
         vRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); vUpper = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
         vLook.y *= (aLook.z > 0.5 ? smoothstep(0.25, 1.6, d) : smoothstep(2.6, 8.0, d)) * min(1.0, s * s); gl_PointSize = clamp(s, 1.2, 420.0);
         // The air may be full of snow, but you can always make out the skier through it.
         vec3 see = uWho - cameraPosition, off = position - cameraPosition; float far = length(see); see /= far; float t = dot(off, see);
         if (aLook.z < 0.5) vLook.y *= mix(0.3, 1.0, max(smoothstep(0.35, 1.7, length(off - see * t)), smoothstep(far - 0.5, far + 0.4, t)));
-        if (vLook.y <= (aLook.z > 0.5 ? 0.004 : 0.022)) gl_Position = vec4(2.0); }`,
+        if (vLook.y <= least) { ${HIDE} return; }
+        hazeAt(position, vThrough, vAir); }`,
       fragmentShader: COMMON + SHADOW + CLOUD_LIGHT + `varying vec4 vLook; varying vec3 vPos, vRight, vUpper, vThrough, vAir; void main() {
         vec2 c = gl_PointCoord * 2.0 - 1.0; c.y = -c.y; float r = dot(c, c); if (r > 1.0) discard; float a, lump = 0.8; vec3 n;
         if (vLook.z > 0.5) { r *= 1.0 + 0.9 * vnoise(c * 1.6 + vLook.w * 90.0); a = 1.0 - smoothstep(0.6, 1.0, r); n = normalize(vRight * c.x + vUpper * c.y + vec3(0.0, 0.3, 0.0)); lump = 0.45 + 0.45 * dot(n, uSunDir); }
@@ -235,7 +241,7 @@ export class Snowfall {
     this.mesh = new T.Points(g, new T.ShaderMaterial({
       uniforms: { ...U, uDrift: { value: this.drift } }, transparent: true, depthWrite: false,
       vertexShader: COMMON + SHADOW.replaceAll('gl_FragCoord', 'vec4(0.0)') + `attribute vec4 seed; uniform vec3 uDrift; varying float vAlpha; varying vec3 vLit; void main() {
-        if (seed.w > 0.12 + uSnowfall) { gl_Position = vec4(2.0); gl_PointSize = 0.0; vAlpha = 0.0; vLit = vec3(0.0); return; }
+        if (seed.w > 0.12 + uSnowfall) { ${HIDE} return; }
         vec3 p = seed.xyz * ${BOX}.0 + uDrift * vec3(1.0, 0.8 + 0.4 * seed.w, 1.0); float ph = seed.w * 61.0;
         p.x += 0.35 * sin(uTime * (1.1 + seed.y) + ph); p.z += 0.35 * cos(uTime * (0.9 + seed.x) + ph * 1.3);
         vec3 rel = mod(p - cameraPosition + ${BOX / 2}.0, ${BOX}.0) - ${BOX / 2}.0, w = cameraPosition + rel; vec4 mv = viewMatrix * vec4(w, 1.0); gl_Position = projectionMatrix * mv;
@@ -271,7 +277,8 @@ export class Smoke {
     const m = new T.Points(g, new T.ShaderMaterial({
       uniforms: U, transparent: true, depthWrite: false,
       vertexShader: COMMON + `attribute vec2 aSeed; varying float vA, vS; varying vec3 vPos; void main() { float t = fract(aSeed.x + uTime * 0.055); vec3 p = position + vec3(uWind.x, 0.0, uWind.z) * t * t * 2.4 + vec3(sin(aSeed.y * 3.0 + t * 5.0), 0.0, cos(aSeed.y * 5.0 + t * 4.0)) * t * 0.9; p.y += 9.0 * sqrt(t) * (1.0 - 0.03 * length(uWind.xz));
-        vPos = p; vec4 q = viewMatrix * vec4(p, 1.0); float d = max(-q.z, 0.1); gl_PointSize = min((0.6 + 4.2 * t) / (uPixel * d), 300.0); vA = (1.0 - t) * smoothstep(0.0, 0.06, t) * 0.34 * (1.0 - smoothstep(700.0, 1400.0, d)); vS = aSeed.y; gl_Position = vA < 0.002 ? vec4(2.0) : projectionMatrix * q; }`,
+        vPos = p; vec4 q = viewMatrix * vec4(p, 1.0); float d = max(-q.z, 0.1); vA = (1.0 - t) * smoothstep(0.0, 0.06, t) * 0.34 * (1.0 - smoothstep(700.0, 1400.0, d)); if (vA < 0.002) { ${HIDE} return; }
+        gl_PointSize = min((0.6 + 4.2 * t) / (uPixel * d), 300.0); vS = aSeed.y; gl_Position = projectionMatrix * q; }`,
       fragmentShader: COMMON + `varying float vA, vS; varying vec3 vPos; void main() { vec2 c = gl_PointCoord * 2.0 - 1.0; float f = 1.0 - dot(c, c); if (f < 0.0) discard; float a = f * f * smoothstep(0.2, 0.8, vnoise(c * 1.8 + vS * 9.0 + uTime * 0.2) + f * 0.3) * vA; gl_FragColor = vec4(haze((uFill + uSunColor * 0.45 * (1.0 - uCloud)) * vec3(0.8, 0.82, 0.86), vPos), a); }`,
     }))
     m.frustumCulled = false
