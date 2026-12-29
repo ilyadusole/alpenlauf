@@ -19,6 +19,7 @@ export class Powder {
   constructor(stage, count) {
     this.n = count
     this.next = 0
+    this.turn = 0
     this.p = new Float32Array(count * 3)
     this.v = new Float32Array(count * 3)
     this.look = new Float32Array(count * 4) // size, opacity, kind (0 cloud, 1 grain), seed
@@ -122,7 +123,9 @@ export class Powder {
       this.puff(t.x + cos(a) * r, t.y + t.h * h, t.z + sin(a) * r, cos(a) * 0.6, -0.5 - Math.random(), sin(a) * 0.6, 0.5 + 0.8 * Math.random(), 1.6 + 1.6 * Math.random(), 0.42)
     }
   }
+  // `ground(x, z)`: the height of the snow.
   update(dt, ground) {
+    const turn = (this.turn = (this.turn + 1) & 7)
     const { p, v, look } = this, wx = U.uWind.value.x, wz = U.uWind.value.z
     let live = 0
     for (let i = 0; i < this.n; i++) {
@@ -147,7 +150,7 @@ export class Powder {
       p[q + 2] += v[q + 2] * dt
       look[o] = grain ? this.size[i] : this.size[i] * (1 + 3.4 * Math.sqrt(t))
       look[o + 1] = this.thick[i] * (grain ? 1 - t ** 4 : (1 - t) ** 1.5 * min(1, t * 12 + 0.3))
-      if (grain && (i & 3) === 0 && p[q + 1] < ground) this.age[i] = L
+      if (grain && (i & 7) === turn && p[q + 1] < ground(p[q], p[q + 2])) this.age[i] = L // an eighth of them each frame is enough
     }
     this.mesh.visible = live > 0
     if (live) this.at.needsUpdate = this.attr.needsUpdate = true

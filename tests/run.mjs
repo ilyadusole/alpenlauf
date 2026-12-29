@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
 import { loadWorld, HOME, SNOW } from '../dist/src/world.js'
 import { spawn, step, FIXED } from '../dist/src/sim.js'
-import { hypot, atan2, turnTo, clamp, PI } from '../dist/src/math.js'
+import { hypot, atan2, turnTo, clamp, minutes, PI } from '../dist/src/math.js'
+import { loopPoint } from '../dist/src/lift-lines.js'
 
 const world = await loadWorld(async (name) => {
   const b = await readFile(new URL('../dist/world/' + name, import.meta.url))
@@ -104,6 +105,19 @@ for (const line of world.lines) {
   for (const t of line.towers) if (!t.end && hypot(t.x, t.z) > 700) assert.ok(world.sample(world.edge, t.x, t.z) > 0, line.name + ' has a tower on a piste')
 }
 for (const line of world.lines) for (const t of line.towers) assert.ok(t.top > t.base + (line.drag ? 3 : 4))
+// Nothing on a rope goes through the snow, round the wheels either, and the stations stand level.
+for (const line of world.lines) {
+  const q = { set(x, y, z) { Object.assign(this, { x, y, z }) } }, drop = { gondola: 2.35, chair_lift: 3.4, button: 2.1 }[line.kind]
+  for (let d = 0; d < line.loop; d += 2) {
+    loopPoint(q, line, d)
+    assert.ok(q.y - drop > world.ground(q.x, q.z), `${line.name} is under the snow ${Math.round(d)} m along`)
+  }
+  for (const end of [0, 1]) for (const [a, b] of [[-6, 0], [6, 0], [0, -4], [0, 4]]) {
+    const t = line.towers.at(-end), y = world.ground(t.x + line.dx * a + line.dz * b, t.z + line.dz * a - line.dx * b)
+    assert.ok(Math.abs(y - t.base) < 3, `${line.name}: the ground at the ${end ? 'top' : 'bottom'} station is ${(y - t.base).toFixed(1)} m off`)
+  }
+}
+assert.deepEqual([59.94, 59.96, 119.97, 0, 61.2].map(minutes), ['0:59.9', '1:00.0', '2:00.0', '0:00.0', '1:01.2'])
 
 // Snow types feel different.
 const glide = (type) => {

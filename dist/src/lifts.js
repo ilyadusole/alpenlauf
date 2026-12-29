@@ -239,7 +239,7 @@ function wheel(s, [x, y, z], r, hub = true) {
 }
 
 /** A station: the wheel, and for the big lifts the long smooth roof over it on its legs, deck and cabin. */
-function station(s, line, end) {
+function station(s, line, end, ground) {
   const glass = { box: (...a) => { s.as = 1; s.box(...a); s.as = 0; } };
   const t = end ? line.towers.at(-1) : line.towers[0];
   const o = new T.Object3D();
@@ -270,8 +270,10 @@ function station(s, line, end) {
   s.bar([0, -0.5, 0], [0, 0.9, 0], 0.4, steel, 12);
   // Legs, front and back.
   for (const [x, z] of [[-1.1, -4.2], [1.1, -4.2], [0, 6]]) {
-    s.bar([x, g - 0.8, z], [x, 0.9, z], z > 0 ? 0.5 : 0.36, '#d5d8da', 12);
-    s.box(x, g + 0.05, z, 1.5, 0.5, 1.5, '#8f908b');
+    const [wx, , wz] = new T.Vector3(x, 0, z).applyMatrix4(o.matrix).toArray();
+    const foot = Math.min(0, ground(wx, wz) - t.top);
+    s.bar([x, foot - 0.8, z], [x, 0.9, z], z > 0 ? 0.5 : 0.36, '#d5d8da', 12);
+    s.box(x, foot + 0.05, z, 1.5, 0.5, 1.5, '#8f908b');
   }
   // The roof: a long smooth shell, glazed along its sides.
   const L = 9.6;
@@ -325,7 +327,7 @@ export class Lifts {
     const fixed = new SolidCells(300), stations = new SolidCells(60), ropes = new SolidCells(300), p = new T.Vector3()
     for (const line of world.lines) {
       for (let i = 1; i < line.towers.length - 1; i++) tower(fixed.at(line.towers[i].x, line.towers[i].z), line, i)
-      for (const end of [0, 1]) station(stations.at(line.towers.at(-end).x, line.towers.at(-end).z), line, end)
+      for (const end of [0, 1]) station(stations.at(line.towers.at(-end).x, line.towers.at(-end).z), line, end, (x, z) => world.ground(x, z))
       // The rope: a chain of thin bars, closer together where it curves most.
       for (const side of [-1, 1]) {
         let last = null

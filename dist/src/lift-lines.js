@@ -35,13 +35,16 @@ export function liftLines(lifts, heightAt, clear = () => 9) {
       }
       return at;
     };
-    const towers = path.map(([a, b], i) => {
-      const s = i === 0 ? 0 : i === last ? length : free((a - x0) * dx + (b - z0) * dz);
+    const stops = path.map(([a, b], i) => (i === 0 ? 0 : i === last ? length : free((a - x0) * dx + (b - z0) * dz)));
+    // One more just outside each station, where the hill often bulges. Not on a piste.
+    const low = new Set();
+    if (!K.drag) for (const s of [22, length - 22]) if (clear(x0 + s * dx, z0 + s * dz) > 2.5 && stops.every((q) => Math.abs(q - s) > 12)) low.add(s);
+    const towers = [...stops, ...low].sort((a, b) => a - b).map((s, i, all) => {
       const x = x0 + s * dx;
       const z = z0 + s * dz;
       const base = heightAt(x, z);
-      const end = i === 0 || i === last;
-      return { x, z, s, base, end, top: base + (end ? K.station : K.tower) };
+      const end = i === 0 || i === all.length - 1;
+      return { x, z, s, base, end, top: base + (end ? K.station : low.has(s) ? K.station + 3.4 : K.tower) };
     }).filter((t, i, all) => t.end || (t.s > 6 && t.s < length - 6 && t.s - all[i - 1].s > 3));
     const line = { ...lift, length, dx, dz, half: K.half, drag: !!K.drag, sag: K.sag, towers };
     // Raise the towers either side of any span that comes too near the ground.

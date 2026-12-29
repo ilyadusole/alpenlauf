@@ -23,7 +23,7 @@ import { CardTime } from './gputime.js'
 import { Backdrop, EDGE } from './backdrop.js'
 import { Ridges, Fixtures } from './cull.js'
 import { cablePoint, carrierAt, loopPoint } from './lift-lines.js'
-import { clamp, mix, smooth, turnTo, hypot, sin, cos, atan2, abs, min, max, floor, PI } from './math.js'
+import { clamp, mix, smooth, turnTo, hypot, minutes, sin, cos, atan2, abs, min, max, floor, PI } from './math.js'
 
 const $ = (id) => document.getElementById(id)
 const TIERS = {
@@ -64,7 +64,6 @@ const cameBack = () => {
   } catch {}
 }
 
-const time = (t) => `${floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`
 const metres = (m) => (m >= 10000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m).toLocaleString('en') + ' m')
 const escape = (s) => s.replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`)
 
@@ -348,7 +347,7 @@ async function start() {
       const old = saved.best[a.run.n], best = !old || a.t < old, m = medal(a.run, a.t)
       if (best) saved.best[a.run.n] = Math.round(a.t * 10) / 10
       const n = Object.keys(saved.best).length
-      html = `<h2><i class="disc ${a.run.colour}">${a.run.n}</i>${escape(a.run.name)}</h2><p class="big">${time(a.t)}${m ? `<em class="medal ${m}">${m}</em>` : ''}</p><p>${best ? (old ? `${time(old - a.t)} faster than before` : 'First time down') : `Best ${time(old)}`}</p><p>${Math.round(a.top * 3.6)} km/h top speed, ${session.points - a.points} points</p><p>${n} of ${world.runs.length} runs skied</p>`
+      html = `<h2><i class="disc ${a.run.colour}">${a.run.n}</i>${escape(a.run.name)}</h2><p class="big">${minutes(a.t)}${m ? `<em class="medal ${m}">${m}</em>` : ''}</p><p>${best ? (old ? `${time(old - a.t)} faster than before` : 'First time down') : `Best ${time(old)}`}</p><p>${Math.round(a.top * 3.6)} km/h top speed, ${session.points - a.points} points</p><p>${n} of ${world.runs.length} runs skied</p>`
     } else html = `<h2>Back at the base</h2><p class="big">${metres(p.descent)} down</p><p>${metres(p.distance)} skied, ${Math.round(p.top * 3.6)} km/h top speed</p><p>Stay on one run from top to bottom to set a time.</p>`
     $('result').innerHTML = html
     $('result').classList.add('on')
@@ -481,7 +480,7 @@ async function start() {
     if (mode !== 'lobby') arrow(ctx, ...toMap(p.x, p.z), p.yaw, 13)
     const row = (r) => {
       const t = saved.best[r.n], m = t && medal(r, t)
-      return `<button data-run="${r.n}"><i class="disc ${r.colour}">${r.n}</i><span>${escape(r.name)}<small>${metres(r.length)}, ${metres(r.drop)} down${world.lit.has(r.n) ? ', lit at night' : ''}</small></span><b>${t ? time(t) : ''}${m ? `<em class="medal ${m}">${m}</em>` : ''}</b></button>`
+      return `<button data-run="${r.n}"><i class="disc ${r.colour}">${r.n}</i><span>${escape(r.name)}<small>${metres(r.length)}, ${metres(r.drop)} down${world.lit.has(r.n) ? ', lit at night' : ''}</small></span><b>${t ? minutes(t) : ''}${m ? `<em class="medal ${m}">${m}</em>` : ''}</b></button>`
     }
     $('list').innerHTML = world.peaks.slice().sort((a, b) => b.y - a.y).map((q) => `<h3>${escape(q.name)}</h3>` + world.runs.filter((r) => r.from === q.id).map(row).join('')).join('')
     $('tally').textContent = `${Object.keys(saved.best).length}/${world.runs.length} runs, ${saved.trails.length}/${world.trails.length} forest trails, ${saved.links.length}/${world.links.length} traverses, ${saved.bells.length}/${props.bells.length} cowbells`
@@ -685,7 +684,7 @@ async function start() {
       text('disc', mode === 'ski' && run?.n ? run.n + '' : '')
       $('disc').className = 'disc ' + (mode === 'ski' && run ? run.colour : 'none')
       text('snow', mode === 'ride' ? metres(ride.line.length) : s.type !== 'powder' ? s.name : s.light > 0.72 ? 'Light, deep powder' : s.light < 0.3 ? 'Firm powder' : s.name)
-      text('clock', mode === 'ski' && attempt?.going ? time(attempt.t) : '')
+      text('clock', mode === 'ski' && attempt?.going ? minutes(attempt.t) : '')
       const sum = session.points + (p.chain || 0)
       text('points', sum ? sum.toLocaleString('en') + ' points' : '')
       text('note', mode === 'ride' ? `Up ${metres(ride.line.towers.at(-1).base - ride.line.towers[0].base)}` : s.note)
@@ -848,7 +847,7 @@ async function start() {
       stage.camera.updateMatrixWorld()
       lifts.update(dt, stage.camera, ride)
       crowd.update(dt, e, deform, lifts.frustum)
-      powder.update(dt, p.y - 0.3)
+      powder.update(dt, (x, z) => world.ground(x, z))
       drift.update(dt, e, stage.camera.getWorldDirection(look))
       flakes.update(dt)
       props.update(dt, e, clock)

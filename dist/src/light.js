@@ -427,6 +427,7 @@ export class Stage {
     this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
+    this.camera.updateProjectionMatrix()
     for (const t of [this.main, this.shaft, ...(this.chain || [])]) t?.dispose()
     const W = Math.round(w * ratio), H = Math.round(h * ratio), half = { type: T.HalfFloatType, depthBuffer: false }
     this.main = new T.WebGLRenderTarget(W, H, { type: T.HalfFloatType, samples: q.samples })

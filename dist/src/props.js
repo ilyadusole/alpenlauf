@@ -409,7 +409,6 @@ export class Props {
         const y = w.ground(x, z)
         cells.at(x, z).bar([x, y - 0.5, z], [x, y + 3.1, z], 0.07, '#5d4330', 6)
         signs.board(plate('p' + run.name, (run.n ? run.n + '  ' : '') + run.name, colour, run.link ? 'Traverse' : `${(run.length / 1000).toFixed(1)} km · ${Math.round(run.drop)} m`), x + ux * 0.1, y + 2.6, z + uz * 0.1, ux, uz, 2.3, 0.53)
-        break
       }
     }
     // Forest trails: carved wooden boards.
@@ -429,9 +428,9 @@ export class Props {
         g.fillText(t.name, W / 2, H / 2 + 3)
       }), x - dx * 0.12, y + 1.85, z - dz * 0.12, -dx, -dz, 2.4, 0.58)
     }
-    // Lift names over the way in, both ends.
-    for (const line of w.lines) for (const end of [0, 1]) {
-      const t = line.towers.at(-end), f = end ? 1 : -1, x = t.x + line.dx * f * (line.drag ? 2 : 10.2), z = t.z + line.dz * f * (line.drag ? 2 : 10.2)
+    // Lift names on the roof of each station: outside, and at the top also towards the people coming up.
+    for (const line of w.lines) for (const [end, f] of line.drag ? [[0, -1], [1, 1]] : [[0, -1], [1, 1], [1, -1]]) {
+      const t = line.towers.at(-end), out = f * (line.drag ? 1.29 : 10.2), x = t.x + line.dx * out, z = t.z + line.dz * out
       signs.board(signs.picture('l' + line.name, 420, 92, (g, W, H) => {
         g.fillStyle = line.kind === 'gondola' ? '#b3161f' : '#1d3e5c'
         g.fillRect(0, 0, W, H)
@@ -440,7 +439,7 @@ export class Props {
         g.textAlign = 'center'
         g.textBaseline = 'middle'
         g.fillText(line.name, W / 2, H / 2 + 4)
-      }), x, t.top + (line.drag ? 1.4 : 1.6), z, line.dx * f, line.dz * f, line.drag ? 2 : 6, line.drag ? 0.44 : 1.3)
+      }), x, t.top + (line.drag ? 0.35 : 1.6), z, line.dx * f, line.dz * f, line.drag ? 2 : 6, line.drag ? 0.44 : 1.3)
     }
     // The finish.
     signs.board(signs.picture('ziel', 420, 110, (g, W, H) => {

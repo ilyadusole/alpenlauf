@@ -631,6 +631,51 @@ for (const [n, plan] of [...linkPlans, ...trailPlans].entries()) {
   ;(link ? links : trails).push({ name: plan.name, path })
 }
 
+// ---- Room for the lifts ------------------------------------------------------------------------
+// A station beside a run moves along it, or to its other side, to where the ground is gentlest.
+// Then the snow round every station outside the village is levelled.
+const pads = []
+for (const lift of lifts) {
+  const flat = lift.kind === 'button' ? 9 : 17
+  for (const end of ['from', 'to']) {
+    const p = lift[end]
+    if (typeof p === 'string') continue
+    let spot
+    if (Array.isArray(p)) spot = [0, ...p, at(...p)]
+    else {
+      const run = runs.find((r) => r.n === p.run), last = run.path.length - 1
+      for (let k = -20; k <= 20; k++) for (const side of [1, -1]) {
+        const where = p.at + k * 0.005, i = clamp(Math.round(where * last), 3, last - 3), [ax, az] = run.path[i - 3], [bx, bz] = run.path[i + 3], l = hypot(bx - ax, bz - az), off = (run.width[i] + p.off) * side
+        const x = run.path[i][0] - ((bz - az) / l) * off, z = run.path[i][1] + ((bx - ax) / l) * off, y = at(...run.path[i]), u = Math.round((x - X0) / CELL) + Math.round((z - Z0) / CELL) * N
+        // Not on or beside another run, a trail or another station.
+        if (runs.some((r) => r.best[u] < p.off - 5) || [...links, ...trails].some((t) => t.path.some((q) => hypot(q[0] - x, q[1] - z) < flat + 8)) || pads.some((q) => hypot(q.x - x, q.z - z) < 70)) continue
+        let rough = 0, n = 0
+        for (let a = -flat - 24; a <= flat + 24; a += 8) for (let b = -flat - 24; b <= flat + 24; b += 8) if (hypot(a, b) < flat + 24) {
+          rough += abs(at(x + a, z + b) - y)
+          n++
+        }
+        const cost = rough / n + abs(k) * 0.12 + (side === p.side ? 0 : 1)
+        if (!spot || cost < spot[0]) spot = [cost, x, z, y, where, side]
+      }
+      if (!spot) throw new Error(`${lift.name}: no room for a station beside ${run.name}`)
+      p.at = Math.round(spot[4] * 1000) / 1000
+      p.side = spot[5]
+      console.log('station', lift.name, end, 'at', p.at, 'side', p.side, 'uneven', spot[0].toFixed(1) + ' m')
+    }
+    pads.push({ x: spot[1], z: spot[2], y: spot[3], flat })
+  }
+}
+for (const s of pads) {
+  if (hypot(s.x, s.z) < 60) continue // the square is level
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const d = hypot(X0 + i * CELL - s.x, Z0 + j * CELL - s.z), k = j * N + i
+    if (d > s.flat + 60) continue
+    let run = 1e9
+    for (const r of runs) run = min(run, r.best[k])
+    h[k] = mix(h[k], s.y, smooth(s.flat + 58, s.flat, d) * smooth(1, 10, run))
+  }
+}
+
 // One light smoothing pass removes single-cell spikes.
 {
   const src = h.slice()

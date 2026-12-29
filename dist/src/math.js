@@ -5,6 +5,11 @@ export const hypot = (x, y, z = 0) => sqrt(x * x + y * y + z * z)
 export const TAU = PI * 2
 export const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x)
 export const mix = (a, b, t) => a + (b - a) * t
+// A time as minutes, seconds and tenths.
+export const minutes = (t) => {
+  const n = Math.round(t * 10)
+  return `${Math.floor(n / 600)}:${((n % 600) / 10).toFixed(1).padStart(4, '0')}`
+}
 export const smooth = (a, b, x) => {
   const t = clamp((x - a) / (b - a))
   return t * t * (3 - 2 * t)
