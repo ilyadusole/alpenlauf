@@ -4,6 +4,7 @@ import * as T from 'three'
 import { U, COMMON, SHADOW } from './light.js'
 import { Solids, SolidCells, solidMaterial, depthMaterial, snowMaterial } from './solids.js'
 import { HIDE } from './effects.js'
+import { Nearby } from './cull.js'
 import { railY } from './sim.js'
 import { HOME } from './world.js'
 import { random, clamp, mix, smooth, hash, noise, min, max, abs, hypot, sin, cos, sqrt, atan2, floor, PI } from './math.js'
@@ -12,6 +13,8 @@ const TIMBER = ['#6b4a30', '#7d5a3a', '#523824', '#8a6a48']
 const RENDER = ['#efe5d0', '#e6d9c0', '#f1ece0']
 const SHUTTER = ['#3f6b46', '#7a2f24', '#2f5170']
 const PISTE = { blue: '#1c6fc4', red: '#d3222a', black: '#1d2126', trail: '#2f7d4a', link: '#1c6fc4' }
+// Before it gets this dark, lamps are only drawn up to so many metres away.
+const DUSK = 0.02, BY_DAY = 90
 
 // Blankets of snow, each a grid of points with soft edges. aLift says where new snow adds up.
 class Blankets {
@@ -492,11 +495,13 @@ export class Props {
     const g = new T.BufferGeometry()
     g.setAttribute('position', new T.Float32BufferAttribute(at, 3))
     g.setAttribute('aLook', new T.Float32BufferAttribute(look, 4))
+    this.lit = new Nearby(g.attributes.position.array)
+    g.setIndex(new T.BufferAttribute(this.lit.list, 1).setUsage(T.DynamicDrawUsage))
     // A bulb with its halo; far away it is still a spark.
     this.lights = new T.Points(g, new T.ShaderMaterial({
       uniforms: U, transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor,
       vertexShader: COMMON + `attribute vec4 aLook; varying vec4 vC; varying float vCore; void main() { vec4 p = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; float d = max(-p.z, 0.1);
-        if (uNight < 0.02 && d > 90.0) { ${HIDE} return; }
+        if (uNight < ${DUSK} && d > ${BY_DAY}.0) { ${HIDE} return; }
         float halo = mix(1.0, 9.0, uNight), want = aLook.w * halo / (uPixel * d), size = max(want, mix(0.0, 2.2, uNight));
         gl_PointSize = clamp(size, 0.0, 420.0); vC = vec4(aLook.rgb, min(1.0, want * want / (size * size) * 6.0) * exp(-d * (uFog * 0.35 + uSnowfall * 0.004)) * (1.0 - smoothstep(1500.0, 5200.0, d) * 0.75));
         vCore = halo; }`,
@@ -572,7 +577,17 @@ export class Props {
     })
   }
 
-  update(dt, eye, time) {
+  update(dt, camera, time) {
+    const eye = camera.position, e = camera.projectionMatrix.elements, { lit, lights } = this
+    // By day only the lamps close by show. That is a depth, so towards the corners they are further off.
+    if (lit.look(eye, U.uNight.value < DUSK ? BY_DAY * hypot(1, 1 / e[0], 1 / e[5]) + 10 : Infinity)) {
+      const { index } = lights.geometry
+      index.clearUpdateRanges()
+      index.addUpdateRange(0, lit.n)
+      index.needsUpdate = true
+    }
+    lights.geometry.setDrawRange(0, lit.n)
+    lights.visible = lit.n > 0
     for (const b of this.bells) {
       b.mesh.visible = !b.got && hypot(b.x - eye.x, b.z - eye.z) < 700
       b.mesh.rotation.y = time * 1.6 + b.id

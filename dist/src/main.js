@@ -926,7 +926,7 @@ async function start() {
       stage.camera.updateMatrixWorld()
       lifts.update(move, stage.camera, ride)
       crowd.update(move, e, deform, lifts.frustum)
-      props.update(move, e, clock)
+      props.update(move, stage.camera, clock)
       fixtures.update(e, U.uPixel.value)
       forest.update(stage.camera, f)
       terrain.update(e.x, e.z, lifts.frustum)

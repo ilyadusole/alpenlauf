@@ -561,6 +561,50 @@ const tests = [
     })
     assert.ok(jumps[0] > 90 && jumps[1] > 0 && jumps[2] < 1, 'each frame a little: ' + jumps)
   }),
+  () => visit('lamps far off by day are left out', async (page) => {
+    await dropIn(page)
+    const all = await page.evaluate(() => {
+      const { stage, world, weather, tick, dropIn } = lauftal, r = stage.renderer, { camera } = stage, gl = r.getContext(), out = []
+      let lights
+      stage.scene.traverse((o) => { if (o.isPoints && o.geometry.attributes.aLook && !o.material.uniforms.uWho) lights = o })
+      const g = lights.geometry, some = g.index, every = some.clone(), N = g.attributes.position.count
+      every.array = Uint16Array.from({ length: N }, (_, i) => i)
+      const T = stage.main.constructor, target = new T(480, 270), look = (index, n) => {
+        const was = lights.visible, px = new Uint8Array(480 * 270 * 4)
+        g.setIndex(index)
+        g.setDrawRange(0, n)
+        lights.visible = n > 0
+        r.setRenderTarget(target)
+        r.setClearColor(0, 0)
+        r.clear()
+        if (n) r.render(lights, camera)
+        gl.readPixels(0, 0, 480, 270, gl.RGBA, gl.UNSIGNED_BYTE, px)
+        r.setRenderTarget(null)
+        lights.visible = was
+        return px
+      }
+      const check = (time, run, d) => {
+        weather.time = time
+        weather.hurry()
+        dropIn(run, d)
+        for (let i = 0; i < 20; i++) tick(1 / 60, false)
+        const n = g.drawRange.count, a = look(some, n), b = look(every, N)
+        g.setIndex(some)
+        g.setDrawRange(0, n)
+        out.push({ time, run: run.name, d: Math.round(d), n, N, shown: lights.visible, lit: b.reduce((s, v) => s + (v > 0), 0), wrong: a.reduce((s, v, i) => s + (v !== b[i]), 0) })
+      }
+      for (const run of world.runs.slice(0, 6)) for (const part of [0.05, 0.5, 0.97]) check('midday', run, run.length * part)
+      check('moon', world.runs[0], 900)
+      check('midday', world.runs[0], 900)
+      target.dispose()
+      return out
+    })
+    const say = JSON.stringify(all), day = all.filter((v) => v.time === 'midday'), [night] = all.filter((v) => v.time === 'moon')
+    assert.ok(all.every((v) => v.wrong === 0 && v.shown === v.n > 0), 'a lamp is missing: ' + say)
+    assert.ok(day.some((v) => v.lit > 0) && day.reduce((s, v) => s + v.n, 0) < day.length * night.N * 0.3, say)
+    assert.ok(night.n === night.N && night.lit > 0, say)
+    console.log(`     by day ${Math.round(day.reduce((s, v) => s + v.n, 0) / day.length)} of ${night.N} lamps, at most ${Math.max(...day.map((v) => v.n))}`)
+  }, { draw: true }),
   () => visit('hidden points draw nothing', async (page) => {
     // The game's own vertex shaders, with every pixel they cover white: a big point that is to be
     // hidden (the 1st, 2nd, ...) and one in plain sight (the last), alone and together.

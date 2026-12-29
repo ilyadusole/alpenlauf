@@ -50,6 +50,35 @@ export function shades(sun, half, x, y, z, h) {
   return low < half + wide && low + h * flat > -half - wide
 }
 
+// Which of many points are close enough to show? They are gone through again only after a move of
+// `slack` metres, so each list holds a few that are further off, and never misses one.
+export class Nearby {
+  constructor(at, slack = 20) {
+    Object.assign(this, { at, slack, x: 0, y: 0, z: 0, reach: -1, n: 0 })
+    this.list = new Uint16Array(at.length / 3)
+  }
+  // All those within `reach` of the eye, first in `list`, `n` of them. True if the list has changed.
+  look(eye, reach) {
+    const { at, list, slack } = this
+    if (reach <= this.reach && (this.reach === Infinity ? reach === Infinity : hypot(eye.x - this.x, eye.y - this.y, eye.z - this.z) <= slack)) return false
+    // In bands, as the view keeps getting a little wider and narrower with the speed.
+    this.reach = ceil(reach / 16) * 16
+    this.x = eye.x
+    this.y = eye.y
+    this.z = eye.z
+    const far = (this.reach + slack) ** 2
+    let n = 0, changed = false
+    for (let i = 0, k = 0; k < at.length; i++, k += 3) {
+      if ((at[k] - eye.x) ** 2 + (at[k + 1] - eye.y) ** 2 + (at[k + 2] - eye.z) ** 2 > far) continue
+      if (list[n] !== i) (list[n] = i), (changed = true)
+      n++
+    }
+    changed ||= n !== this.n
+    this.n = n
+    return changed
+  }
+}
+
 // Parts sorted from big to small, as [size (m), corners so far]. How many corners to draw when
 // everything smaller than `least` metres would be lost anyway?
 export function enough(parts, least) {
