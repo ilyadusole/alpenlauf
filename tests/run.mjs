@@ -119,6 +119,17 @@ for (let i = 0; i < 9000; i++) {
 assert.deepEqual([...seen].sort(), Object.keys(SNOW).sort())
 assert.equal(world.bells.length, 24)
 assert.ok(world.crossings.length >= 6, 'runs cross each other')
+// Runs keep to hollows and slopes, not to ridges, and few places have a sharp drop beside them.
+for (const run of world.runs) {
+  let ridge = 0, sharp = 0, n = 0
+  for (let s = 40; s < run.length - 300; s += 16, n++) {
+    const q = world.onRun(run, s), w = world.onRun(run, s).w ?? run.pts.reduce((a, b) => (hypot(b.x - q.x, b.z - q.z) < hypot(a.x - q.x, a.z - q.z) ? b : a)).w
+    const l = hypot(q.dx, q.dz), beside = [1, -1].map((side) => world.ground(q.x - (q.dz / l) * side * (w + 25), q.z + (q.dx / l) * side * (w + 25)) - world.ground(q.x, q.z))
+    ridge += Math.max(...beside) < -6
+    sharp += Math.min(...beside) < -16
+  }
+  assert.ok(ridge / n < 0.2 && sharp / n < 0.25, `${run.name}: ${Math.round((100 * ridge) / n)}% along a ridge, ${Math.round((100 * sharp) / n)}% beside a sharp drop`)
+}
 for (const t of world.trails) {
   let woods = 0
   for (const q of t.pts) {

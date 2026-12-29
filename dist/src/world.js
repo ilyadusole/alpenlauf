@@ -178,11 +178,12 @@ export class World {
             this.trailEdge[q] = min(this.trailEdge[q], hypot(px - f * dx, pz - f * dz) - a.w)
           }
       }
-    // The streets and the square of the village are trodden too.
+    // The streets and the square of the village are trodden too, and the snow in front of its chairlift.
+    const chairAt = this.lifts.find((l) => l.id === 'alm').path[0]
     for (let j = floor((-70 - Z0) / CELL); j <= (290 - Z0) / CELL; j++)
       for (let k = floor((-330 - X0) / CELL); k <= (420 - X0) / CELL; k++) {
         const x = X0 + k * CELL, z = Z0 + j * CELL, q = j * GRID + k
-        const street = abs(z - (72 + 10 * sin(x / 60))) - 5 + max(0, abs(x) - 250), lane = abs(x) - 5 + max(0, z - 210), square = hypot(x / 1.7, z - 24) - 38, chair = hypot(x - 210, z + 60) - 24
+        const street = abs(z - (72 + 10 * sin(x / 60))) - 5 + max(0, abs(x) - 250), lane = abs(x) - 5 + max(0, z - 210), square = hypot(x / 1.7, z - 24) - 38, chair = hypot(x - chairAt[0], z - chairAt[1]) - 24
         this.trailEdge[q] = min(this.trailEdge[q], street, lane, square, chair)
       }
     const reach = 64
@@ -290,6 +291,13 @@ export class World {
           add[j * n + i] += 0.95 * smooth(r, r - 9, d) * (0.45 + 0.55 * side) * smooth(1, 7, this.edge[j * n + i]) * smooth(-2, 6, this.trailEdge[j * n + i])
         }
     }
+    // The lift stations are kept clear.
+    for (const l of this.lifts)
+      for (const [x, z] of l.path) {
+        const i0 = Math.round((x - X0) / CELL), j0 = Math.round((z - Z0) / CELL)
+        for (let j = max(0, j0 - 5); j <= min(n - 1, j0 + 5); j++)
+          for (let i = max(0, i0 - 5); i <= min(n - 1, i0 + 5); i++) add[j * n + i] *= smooth(14, 36, hypot(X0 + i * CELL - x, Z0 + j * CELL - z))
+      }
     for (let k = 0; k < count; k++) base[k] += add[k]
   }
 

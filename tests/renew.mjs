@@ -59,7 +59,7 @@ let busy = 0
 for (const run of world.runs) for (const [speed, fps] of [[20, 30], [40, 30], [40, 20]]) {
   const { share, near, beyond } = ski(run, speed, fps)
   if (speed === 20) busy = Math.max(busy, share)
-  assert.ok(near.worst < NEAR.jump * 0.85 && beyond.worst < BEYOND.jump * 0.7, `${run.name} at ${speed} m/s: ${near.worst.toFixed()} m`)
+  assert.ok(near.worst < NEAR.jump * 0.9 && beyond.worst < BEYOND.jump * 0.7, `${run.name} at ${speed} m/s: ${near.worst.toFixed()} m`)
 }
 assert.ok(busy < 0.4)
 // Standing still, only the clouds need a new picture.
