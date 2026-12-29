@@ -86,6 +86,12 @@
           <div><dt>Frames</dt><dd><button id="spare" class="quiet"></button></dd></div>
           <div class="broad"><dt>Graphics (lower runs smoother)</dt><dd><div class="tiers" role="group" aria-label="Graphics"><button data-tier="low">Low</button><button data-tier="medium">Medium</button><button data-tier="high">High</button></div></dd></div>
         </dl>
+        <details id="own">
+          <summary>Graphics settings one by one <span id="changed"></span></summary>
+          <div id="parts"></div>
+          <div class="row"><button id="useown" class="sign" hidden>Use these settings</button><button id="dropown" class="plain" hidden>Undo my changes</button></div>
+          <p class="fine">The game loads again and brings you back to where you were.</p>
+        </details>
         <div id="frames" hidden>
           <table><caption>How smoothly it runs</caption><thead><tr><td></td><td>fps</td><td>Slowest</td><td>Game</td><td>Sharp</td></tr></thead><tbody id="sums"></tbody></table>
           <p id="nosums">Ski for a few seconds, then pause again to see the numbers here.</p>

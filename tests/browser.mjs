@@ -38,7 +38,12 @@ async function visit(name, test, { save, expect, draw, ...options } = {}) {
   page.on('pageerror', (e) => wrong.push(e.message))
   page.on('console', (m) => (m.type() === 'error' || /GL_INVALID/.test(m.text())) && !/favicon/.test(m.location().url) && !expect?.test(m.text()) && wrong.push(m.text()))
   if (!draw) await page.addInitScript(() => {
-    for (const n of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'clear']) WebGL2RenderingContext.prototype[n] = () => {}
+    const gl = WebGL2RenderingContext.prototype, real = {}
+    for (const n of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'clear']) {
+      real[n] = gl[n]
+      gl[n] = () => {}
+    }
+    window.drawFromNowOn = () => Object.assign(gl, real) // when loading needn't be drawn
   })
   if (save !== undefined) await page.addInitScript((s) => sessionStorage.seen || ((sessionStorage.seen = 1), localStorage.setItem('lauftal', s)), save)
   const ready = async () => {
@@ -142,6 +147,12 @@ const tests = [
     assert.match(page.url(), /graphics=medium/)
     await ready()
     assert.equal(await page.getAttribute('#pause [data-tier=medium]', 'aria-pressed'), 'true')
+    await page.click('#own summary')
+    await page.click('[data-part=air][data-level=low]')
+    await Promise.all([page.waitForNavigation({ timeout: 20000 }), page.click('#useown')])
+    await ready()
+    assert.match(page.url(), /graphics=medium&own=air\.low/)
+    assert.equal(await page.evaluate(() => lauftal.stage.quality.flakes), 5000)
   }),
   () => visit('a run to the bottom, twice', async (page) => {
     await dropIn(page)
@@ -486,6 +497,56 @@ const tests = [
     await page.evaluate(() => lauftal.board(lauftal.world.lines[0]))
     await page.keyboard.press('KeyP')
     assert.ok(await page.isHidden('#again'), 'safe-spot reset is unavailable on the lift')
+  }),
+  () => visit('graphics settings one by one', async (page, ready) => {
+    const pressed = () => page.$$eval('#parts [aria-pressed=true]', (all) => Object.fromEntries(all.map((b) => [b.dataset.part, b.dataset.level])))
+    const again = async (id) => {
+      await Promise.all([page.waitForEvent('domcontentloaded'), page.click(id)])
+      await ready()
+    }
+    const parts = ['sharp', 'smooth', 'shadows', 'ground', 'trees', 'air']
+    await dropIn(page)
+    await run(page, 40)
+    await page.keyboard.press('KeyP')
+    const x = await page.evaluate(() => lauftal.p.x)
+    assert.ok(await page.isHidden('#parts'))
+    await page.click('#own summary')
+    assert.deepEqual(await pressed(), Object.fromEntries(parts.map((k) => [k, 'low'])))
+    assert.ok(await page.isHidden('#useown') && await page.isHidden('#dropown'))
+    // Picked and put back: nothing to use.
+    await page.click('[data-part=trees][data-level=high]')
+    assert.ok(await page.isVisible('#useown'))
+    await page.click('[data-part=trees][data-level=low]')
+    assert.ok(await page.isHidden('#useown'))
+    // Everything on High, on top of Low.
+    for (const k of parts) await page.click(`[data-part=${k}][data-level=high]`)
+    await again('#useown')
+    assert.ok(await page.isVisible('#parts') && await page.isVisible('#dropown') && await page.isHidden('#useown'))
+    assert.deepEqual(await pressed(), Object.fromEntries(parts.map((k) => [k, 'high'])))
+    assert.equal(await page.textContent('#changed'), '6 changed')
+    assert.equal(await page.getAttribute('#pause [data-tier=low]', 'aria-pressed'), 'true')
+    const now = await page.evaluate(() => {
+      const { stage, p } = lauftal, { quality: q } = stage
+      return { x: p.x, lite: q.lite, samples: stage.main.samples, grid: q.grid, trees: q.trees, flakes: q.flakes, shadow: q.close[0] }
+    })
+    assert.deepEqual(now, { x, lite: true, samples: 4, grid: 192, trees: [66, 180, 440, 1400], flakes: 20000, shadow: 2048 })
+    await page.click('#resume')
+    await run(page, 60)
+    await page.keyboard.press('KeyP')
+    // Another level starts afresh.
+    await again('#pause [data-tier=high]')
+    assert.equal(await page.textContent('#changed'), '')
+    // Everything on Low, on top of High.
+    if (await page.isHidden('#parts')) await page.click('#own summary')
+    for (const k of parts) await page.click(`[data-part=${k}][data-level=low]`)
+    await again('#useown')
+    await page.click('#resume')
+    await run(page, 60)
+    assert.deepEqual(await page.evaluate(() => [lauftal.stage.quality.grid, lauftal.stage.main.samples, !!lauftal.stage.quality.lite]), [64, 0, false])
+    await page.keyboard.press('KeyP')
+    await again('#dropown')
+    assert.equal(await page.evaluate(() => lauftal.stage.quality.grid), 192)
+    assert.equal(await page.evaluate(() => lauftal.stage.renderer.getContext().getError()), 0)
   }),
   () => visit('graphics changes preserve an active run and lift ride', async (page, ready) => {
     const changeGraphics = async (tier) => {
@@ -1020,57 +1081,56 @@ const tests = [
   }),
   () => visit('shadows of poles and towers', async (page) => {
     await dropIn(page)
-    const got = await page.evaluate(() => {
-      const { stage, weather, world } = lauftal, gl = stage.renderer.getContext(), r = stage.renderer, out = { places: 0, differ: 0, drawn: 0, before: 0 }
-      const wide = stage.casters.map((c) => c.mesh).filter((m) => m.userData.patches), boxes = wide.map((m) => m.userData.patches), render = stage.render
-      let n = 0
-      stage.render = function (meshes, camera) {
-        if (camera === stage.near.camera) n = meshes.filter((m) => m.userData.wide).length
-        return render.call(this, meshes, camera)
+    // What is left out is drawn into the map of sharp shadows all the same, by itself: not one dot may appear.
+    const got = await page.evaluate(async () => {
+      const { stage, weather, world } = lauftal, gl = stage.renderer.getContext(), wide = stage.casters.filter((c) => c.near && c.mesh.userData.patches), render = stage.render, out = { places: 0, lost: 0, seen: 0, drawn: 0, before: 0 }
+      drawFromNowOn()
+      let queries = []
+      const count = (list, camera) => {
+        const q = gl.createQuery(), was = list.map((c) => c.mesh.material)
+        for (const c of list) c.mesh.material = c.near
+        gl.beginQuery(gl.ANY_SAMPLES_PASSED, q)
+        render.call(stage, list.map((c) => c.mesh), camera)
+        gl.endQuery(gl.ANY_SAMPLES_PASSED)
+        list.forEach((c, i) => (c.mesh.material = was[i]))
+        return q
       }
-      for (const m of wide) m.userData.wide = true
-      const { draw } = stage
-      let focus = null
-      stage.draw = function (at, speed) {
-        focus = at.clone()
-        return draw.call(this, at, speed)
+      // Nothing else has to be drawn.
+      stage.render = (meshes, camera) => {
+        if (camera !== stage.near.camera) return
+        const all = wide.filter((c) => c.mesh.visible), kept = all.filter((c) => meshes.includes(c.mesh))
+        out.before += all.length
+        out.drawn += kept.length
+        queries = [count(all.filter((c) => !kept.includes(c)), camera), count(kept, camera)]
       }
-      const picture = () => {
-        draw.call(stage, focus.clone(), 0)
-        const { width: w, height: h } = stage.main, a = new Float32Array(w * h * 4)
-        r.setRenderTarget(stage.main)
-        gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, a)
-        r.setRenderTarget(null)
-        return [a, n]
+      const answer = async (q) => {
+        while (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) await new Promise((r) => setTimeout(r))
+        return gl.getQueryParameter(q, gl.QUERY_RESULT)
       }
-      stage.panorama = null // it would go on changing
       for (const time of ['morning', 'golden']) {
         weather.time = time
         weather.hurry()
-        for (const k of [0, 9, 11]) for (let s = 120; s < world.runs[k].length - 60; s += 500) {
+        for (const k of [0, 9, 11]) for (let s = 120; s < world.runs[k].length - 60; s += 250) {
           lauftal.dropIn(world.runs[k], s)
           lauftal.tick(1 / 30, true)
-          const [a, some] = picture()
-          for (const m of wide) m.userData.patches = null
-          const [b, all] = picture()
-          wide.forEach((m, i) => (m.userData.patches = boxes[i]))
+          gl.flush()
           out.places++
-          out.drawn += some
-          out.before += all
-          out.differ += a.some((v, i) => v !== b[i])
+          out.lost += await answer(queries[0])
+          out.seen += await answer(queries[1])
         }
       }
       stage.render = render
       return out
     })
     const say = JSON.stringify(got)
-    assert.ok(got.differ === 0 && got.places > 15, say)
-    assert.ok(got.drawn < got.before * 0.7 && got.drawn > 0, say)
+    assert.ok(got.lost === 0 && got.places > 30 && got.seen > 10, say)
+    assert.ok(got.drawn < got.before * 0.7, say)
     console.log('     poles and towers ' + say)
-  }, { draw: true }),
+  }),
   () => visit('only the powder in the air is sent', async (page) => {
     const got = await page.evaluate(async () => {
       const { Powder } = await import('./src/effects.js'), T = await import('three'), { stage } = lauftal, r = stage.renderer, gl = r.getContext(), N = 600
+      drawFromNowOn()
       const d = new Powder({ scene: new T.Scene() }, N), full = d.mesh.geometry.clone(), cam = new T.PerspectiveCamera(60, 1, 0.1, 100), target = new T.WebGLRenderTarget(128, 128, { type: T.HalfFloatType })
       cam.position.set(0, 1, 9)
       cam.updateMatrixWorld()
@@ -1125,7 +1185,7 @@ const tests = [
     assert.ok(got.error === 0 && got.differ === 0 && got.wrong === 0 && got.shots > 60 && got.lit > 50 && got.spans > 20, say)
     assert.ok(got.bytes < got.whole * 0.8, say)
     console.log('     powder ' + say)
-  }, { draw: true }),
+  }),
   () => visit('what only the loading needed is let go', async (page) => {
     const kept = await page.evaluate(() => ['glow', 'across', 'occlusion'].filter((k) => lauftal.world[k]))
     assert.deepEqual(kept, [])

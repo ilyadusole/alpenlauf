@@ -128,6 +128,13 @@ kbd { font: inherit; font-size: 14px; display: inline-block; min-width: 26px; pa
 .pick { display: flex; align-items: center; gap: 10px; background: #ffffffd9; padding-left: 14px }
 .pick .tiers { background: none }
 .options .broad { grid-column: span 2 }
+#own { margin: 0 0 14px }
+#own summary { cursor: pointer; padding: 11px 0; font-size: 17px }
+#changed { color: var(--soft); margin-left: 6px }
+#parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin-bottom: 14px }
+#parts span { display: block; font-size: 14px; color: var(--soft); margin-bottom: 3px }
+#parts button { padding: 8px 4px }
+#own .row { margin: 0 }
 .options dd > button { width: 100%; text-align: left; background: #fff }
 table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 16px }
 caption { text-align: left; font-size: 19px; padding-bottom: 6px }
@@ -165,5 +172,5 @@ tr + tr { border-top: 1.5px solid #d3e1ec }
   .touch #score { top: calc(var(--t) + 52px); right: calc(var(--r) + 104px) }
   #trick { top: 18% }
 }
-@media (max-width: 480px) { #place { max-width: calc(100vw - 206px) } #place b { font-size: 16px } #pads button { width: 62px; height: 62px } #thumb { bottom: calc(var(--b) + 96px) } }
+@media (max-width: 480px) { #parts { grid-template-columns: minmax(0, 1fr) } #place { max-width: calc(100vw - 206px) } #place b { font-size: 16px } #pads button { width: 62px; height: 62px } #thumb { bottom: calc(var(--b) + 96px) } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important } }

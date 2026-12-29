@@ -1,6 +1,6 @@
 // What is kept between visits. The stored text may come from an older version, or be damaged, so
 // every field is checked by itself: a bad one goes back to its default and the rest is kept.
-const FRESH = { best: {}, bells: [], trails: [], links: [], score: 0, top: 0, down: 0, view: 'chase', time: 'morning', weather: '', sound: true, meter: false, spare: false, tier: '', outfit: 'classic' }
+const FRESH = { best: {}, bells: [], trails: [], links: [], score: 0, top: 0, down: 0, view: 'chase', time: 'morning', weather: '', sound: true, meter: false, spare: false, tier: '', own: {}, outfit: 'classic' }
 
 const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const amount = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0
@@ -24,7 +24,7 @@ export function merge(mine, base, theirs) {
   for (const k of ['score', 'down']) out[k] += Math.max(0, mine[k] - base[k])
   if (mine.top > base.top) out.top = Math.max(out.top, mine.top)
   // Settings: the last one to change something is right.
-  for (const k of Object.keys(mine)) if (!PROGRESS.includes(k) && mine[k] !== base[k]) out[k] = mine[k]
+  for (const k of Object.keys(mine)) if (!PROGRESS.includes(k) && JSON.stringify(mine[k]) !== JSON.stringify(base[k])) out[k] = mine[k]
   return out
 }
 
@@ -48,6 +48,8 @@ export function readSave(text, choices) {
     sound: yes,
     meter: yes,
     spare: yes,
+    // Graphics settings picked by themselves; graphics.js knows which exist.
+    own: (v) => (plain(v) ? Object.fromEntries(Object.entries(v).filter(([, l]) => typeof l === 'string')) : undefined),
   }
   for (const [k, names] of Object.entries(choices)) checks[k] = (v) => (names.includes(v) ? v : undefined)
   for (const [k, check] of Object.entries(checks)) out[k] = check(from[k]) ?? out[k]
