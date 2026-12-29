@@ -171,7 +171,13 @@ float crystals(vec2 p, float px, vec3 n, vec3 view, out vec3 tilt, out float gra
   tilt = vec3(0.0);
   float level = log2(max(px * 2.4, 0.0045)), f = fract(level), s = exp2(floor(level));
   vec3 a = vec3(0.0), b = vec3(0.0);
-  float x = crystalLayer(p, s, n, h, 0.42, a), y = crystalLayer(p + 13.7, s * 2.0, n, h, 0.42, b);
+  #ifdef LITE
+    // Two sizes of crystals only where one gives way to the other.
+    f = smoothstep(0.3, 0.7, f);
+    float x = f < 1.0 ? crystalLayer(p, s, n, h, 0.42, a) : 0.0, y = f > 0.0 ? crystalLayer(p + 13.7, s * 2.0, n, h, 0.42, b) : 0.0;
+  #else
+    float x = crystalLayer(p, s, n, h, 0.42, a), y = crystalLayer(p + 13.7, s * 2.0, n, h, 0.42, b);
+  #endif
   tilt = mix(a, b, f);
   grain = tilt.x + tilt.z;
   return mix(x, y, f);
@@ -271,7 +277,7 @@ const _a = new T.Vector3(), _b = new T.Vector3()
 
 export class Stage {
   constructor(canvas, quality) {
-    const ask = { antialias: false, alpha: false, depth: false, stencil: false }, gl = canvas.getContext('webgl2', { ...ask, powerPreference: quality.lite ? 'default' : 'high-performance' }) || canvas.getContext('webgl2', ask)
+    const ask = { antialias: false, alpha: false, depth: false, stencil: false }, gl = canvas.getContext('webgl2', { ...ask, powerPreference: 'high-performance' }) || canvas.getContext('webgl2', ask)
     if (!gl) throw new Error('WebGL 2 is unavailable')
     // Without these there is no way to draw light brighter than white.
     if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('WebGL cannot draw into float pictures here')

@@ -216,7 +216,8 @@ assert.ok(feel.ice.slip > feel.corduroy.slip * 1.5)
     for (let t = 0; t < 8; t += FIXED) step(p, idle, w, FIXED, () => {})
     return p
   })
-  assert.ok(deep[1].sink > deep[0].sink * 2 && deep[0].speed > deep[1].speed)
+  // Even dense powder takes a deep track, light powder swallows you.
+  assert.ok(deep[0].sink > 0.2 && deep[1].sink > deep[0].sink * 1.4 && deep[0].speed > deep[1].speed)
 }
 
 // Jumps, spins and hard landings.

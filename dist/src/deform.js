@@ -1,5 +1,5 @@
 // Snow that keeps the shape of whatever went through it. Skis, falls and landings are stamped into
-// two maps: a fine one around the player (3 cm) that really moves the surface, and a wide one for the
+// two maps: a fine one around the player (2 to 3 cm) that really moves the surface, and a wide one for the
 // tracks you see from the lift. Both wrap round, so nothing has to be copied as you move.
 import * as T from 'three'
 import { SNOW_DATA } from './terrain.js'
@@ -7,6 +7,7 @@ import { paste } from './light.js'
 import { min, max, floor } from './math.js'
 
 const LIMIT = 400
+export const NEAR = 32 // m across; has to divide 64, see vLocal in terrain.js
 class Map2 {
   constructor(renderer, size, pixels) {
     this.renderer = renderer
@@ -43,16 +44,23 @@ class Map2 {
         float lumps(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + 1.0), f.x), f.y); }
         void main() {
           float w = vShape.x, along = clamp(vP.x, 0.0, vLen), d = length(vec2(vP.x - along, vP.y)), side = sign(vP.y) * sign(vShape.w + 1e-6);
-          // Hard snow keeps a clean edge. In powder the hole is a soft funnel from the start.
-          float soft = smoothstep(0.1, 0.25, vShape.y) * (0.08 + 0.92 * smoothstep(0.1, 0.65, vLight));
-          float dug = vShape.y * (1.0 - smoothstep(w * mix(0.62, 0.15, soft), w * mix(1.15, 1.75, soft), d));
+          // Most snow keeps an almost upright edge. Only in light powder the hole is a funnel that falls in.
+          float deep = smoothstep(0.06, 0.14, vShape.y), soft = deep * smoothstep(0.66, 0.92, vLight), firm = deep * (1.0 - soft);
+          float ragged = w * (1.0 + firm * 0.3 * (lumps(vAt * 5.0) - 0.5)); // a cut through snow is never quite straight
+          float dug = vShape.y * (1.0 - smoothstep(mix(w * 0.62, max(ragged - 0.035, 0.0), firm) * (1.0 - 0.76 * soft), mix(w * 1.15, ragged + 0.015, firm) * (1.0 + 0.5 * soft), d));
           // A ski on its edge cuts a steep wall on the inside of the turn. The floor climbs towards the
           // outside, where the snow is thrown up in crumbs.
           float turn = min(abs(vShape.w), 1.0), out1 = vP.y * sign(vShape.w + 1e-6) / w;
-          dug *= 1.0 - 0.55 * turn * (1.0 - soft) * smoothstep(-0.5, 1.0, out1);
+          dug *= 1.0 - mix(0.55, 0.25, firm) * turn * (1.0 - soft) * smoothstep(-0.5, 1.0, out1);
           float crumbs = lumps(vAt * 8.0) * 0.55 + lumps(vAt * 19.0) * 0.45;
           float on = step(0.0, vP.x) * step(vP.x, vLen);
           float heap = abs(vShape.z) * on * smoothstep(w * 0.9, w * 1.35, d) * (1.0 - smoothstep(w * 1.4, w * 2.5 + 0.1, d)) * (abs(vShape.w) > 0.01 ? 0.2 + 0.8 * step(0.0, side) : 1.0) * (0.3 + 1.7 * crumbs * crumbs * (1.0 + turn));
+          // Along both top edges of a deep cut lie the crumbs and broken lumps that were pushed out of it.
+          if (firm > 0.0) {
+            float from = d - ragged, clod = smoothstep(0.38, 0.7, lumps(vAt * 6.5 + 3.0)) * 0.6 + smoothstep(0.45, 0.72, lumps(vAt * 15.0)) * 0.4;
+            float rim = smoothstep(-0.01, 0.025, from) * (1.0 - smoothstep(0.05, 0.16 + 0.22 * clod + 0.2 * turn * step(0.0, side), from));
+            heap = max(heap * (1.0 - firm), firm * on * rim * (0.02 + 0.13 * clod) * (0.75 + 0.6 * turn * side));
+          }
           gl_FragColor = vec4(dug, heap, (1.0 - smoothstep(w * 0.7, w * 1.3, d)) * min(1.0, 0.35 + abs(vShape.w)), soft * step(d, w * 2.4));
         }`,
     }))
@@ -138,7 +146,7 @@ class Map2 {
 
 // Loose powder can't stand up in walls. Behind the skier the sides slide in and the trench closes until
 // little more than a dimpled line is left. Only a patch round and behind them is worked on: copied out, settled, and put back.
-const PATCH = 26, REACH = 0.0625
+const PATCH = 14, REACH = 0.03125
 class Slump {
   constructor(map) {
     this.map = map
@@ -201,7 +209,7 @@ class Slump {
 
 export class Deform {
   constructor(renderer, quality) {
-    this.near = new Map2(renderer, 64, quality.dig)
+    this.near = new Map2(renderer, NEAR, quality.dig)
     this.far = new Map2(renderer, 512, quality.dig)
     SNOW_DATA.uNearDig.value = this.near.target.texture
     SNOW_DATA.uFarDig.value = this.far.target.texture

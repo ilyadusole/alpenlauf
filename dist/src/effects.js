@@ -86,7 +86,7 @@ export class Powder {
   // Deep snow flies: a splash off the shins to both sides, handfuls of it over the shoulders,
   // and a plume that hangs in the air behind.
   deep(p, dt) {
-    const v = p.speed, fast = min(1, v / 10), sink = min(1, (p.sink || 0) / 0.5), turn = abs(p.edge) * min(1, v / 9), light = p.snow.light ?? 1, dust = mix(0.1, 1.12, light ** 1.4), much = fast * (0.35 + 0.65 * sink) * dust
+    const v = p.speed, fast = min(1, v / 10), sink = min(1, (p.sink || 0) / 0.5), turn = abs(p.edge) * min(1, v / 9), light = p.snow.light ?? 1, dust = mix(0.05, 1.12, clamp((light - 0.3) / 0.65)), much = fast * (0.35 + 0.65 * sink) * dust
     if (fast < 0.05) return
     const fx = sin(p.yaw), fz = -cos(p.yaw), rx = -fz, rz = fx, some = (n) => Math.floor(n * this.rate * dt + Math.random()), big = 1.35 - 0.35 * this.rate, out = p.edge > 0 ? -1 : 1
     for (let k = some(320 * much); k > 0; k--) {

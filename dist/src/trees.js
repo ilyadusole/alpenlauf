@@ -99,7 +99,7 @@ function boughs(c, seed) {
 const rise = ({ len, slope }, t) => len * ((slope - 0.22) * t + 0.22 * t * t * t)
 
 // `few`: 0 for the full tree, 1 for a simple one, 2 for the outline alone, which is all a soft shadow needs.
-function buildTree(kind, few) {
+function buildTree(kind, few, thrifty) {
   const c = KINDS[kind], rnd = random(11 + kind * 24), tall = (1 - c.base) / c.wide
   const pos = [], nor = [], uv = [], over = [], tone = [], index = []
   const vertex = (x, y, z, n, u, v, o, k) => {
@@ -149,7 +149,7 @@ function buildTree(kind, few) {
     }
     if (!few && !c.larch && b.len > 0.16 && b.y < 0.93) {
       const from = 0.15 + rnd() * 0.2, to = 0.86 + rnd() * 0.12, cut = from + (to - from) * (0.4 + rnd() * 0.2)
-      if (rnd() < 0.45) pad(b, bx, bz, from, to)
+      if (rnd() < (thrifty ? 0.85 : 0.45)) pad(b, bx, bz, from, to)
       else {
         if (rnd() < 0.75) pad(b, bx, bz, from, cut - 0.03)
         pad(b, bx, bz, cut + 0.03, to)
@@ -161,7 +161,7 @@ function buildTree(kind, few) {
   // Snow lying on a bough: a long, lumpy cushion that sags with it. Marked by a texture coordinate
   // further out still, which runs across it (9 to 10) and along it; the tone says how thick it is there.
   function pad(b, bx, bz, from, to) {
-    const base = pos.length / 3, wide = min(0.1, 0.03 + b.len * 0.085) * (0.75 + rnd() * 0.5), high = wide * (0.75 + rnd() * 0.45), n = to - from > 0.4 && b.len > 0.4 ? 3 : 2, off = (rnd() - 0.5) * 0.1, bend = (rnd() - 0.5) * 0.1, mark = rnd() * 40
+    const base = pos.length / 3, wide = min(0.1, 0.03 + b.len * 0.085) * (0.75 + rnd() * 0.5), high = wide * (0.75 + rnd() * 0.45), n = !thrifty && to - from > 0.4 && b.len > 0.4 ? 3 : 2, off = (rnd() - 0.5) * 0.1, bend = (rnd() - 0.5) * 0.1, mark = rnd() * 40
     for (let i = 0; i <= n; i++) {
       const k = i / n, t = from + (to - from) * k, full = i % n ? 0.85 + rnd() * 0.4 : 0.4, side = off * b.len + bend * sin(PI * k), w = wide * full, h = high * full
       for (const [j, up] of [[-1, 0], [0, 1], [1, 0]]) {
@@ -484,7 +484,7 @@ export class Forest {
     const soft = (this.soft = stage.quality.lite ? 3 : 14)
     this.spread = stage.quality.lite ? 0.05 : 0.2
     const base = { ...U, uSoft: { value: soft }, uBough: { value: bough }, uTreeEye: this.eye }
-    const full = KINDS.map((_, k) => buildTree(k, 0)), simple = KINDS.map((_, k) => buildTree(k, 1))
+    const full = KINDS.map((_, k) => buildTree(k, 0, q.lite)), simple = KINDS.map((_, k) => buildTree(k, 1))
     const [near, middle, far] = this.reach
     // Trees for the sharp shadow map alone: all those whose shadow falls into it, however far off they
     // stand and however they are drawn themselves. Simple ones will do, except on High.
