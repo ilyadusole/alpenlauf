@@ -1018,6 +1018,114 @@ const tests = [
     assert.ok(all.casting > 5 && all.batches > 100 && all.drawn < all.batches / 2 && all.drawn === all.batches - all.aside, say)
     console.log('     lifts ' + say)
   }),
+  () => visit('shadows of poles and towers', async (page) => {
+    await dropIn(page)
+    const got = await page.evaluate(() => {
+      const { stage, weather, world } = lauftal, gl = stage.renderer.getContext(), r = stage.renderer, out = { places: 0, differ: 0, drawn: 0, before: 0 }
+      const wide = stage.casters.map((c) => c.mesh).filter((m) => m.userData.patches), boxes = wide.map((m) => m.userData.patches), render = stage.render
+      let n = 0
+      stage.render = function (meshes, camera) {
+        if (camera === stage.near.camera) n = meshes.filter((m) => m.userData.wide).length
+        return render.call(this, meshes, camera)
+      }
+      for (const m of wide) m.userData.wide = true
+      const { draw } = stage
+      let focus = null
+      stage.draw = function (at, speed) {
+        focus = at.clone()
+        return draw.call(this, at, speed)
+      }
+      const picture = () => {
+        draw.call(stage, focus.clone(), 0)
+        const { width: w, height: h } = stage.main, a = new Float32Array(w * h * 4)
+        r.setRenderTarget(stage.main)
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, a)
+        r.setRenderTarget(null)
+        return [a, n]
+      }
+      stage.panorama = null // it would go on changing
+      for (const time of ['morning', 'golden']) {
+        weather.time = time
+        weather.hurry()
+        for (const k of [0, 9, 11]) for (let s = 120; s < world.runs[k].length - 60; s += 500) {
+          lauftal.dropIn(world.runs[k], s)
+          lauftal.tick(1 / 30, true)
+          const [a, some] = picture()
+          for (const m of wide) m.userData.patches = null
+          const [b, all] = picture()
+          wide.forEach((m, i) => (m.userData.patches = boxes[i]))
+          out.places++
+          out.drawn += some
+          out.before += all
+          out.differ += a.some((v, i) => v !== b[i])
+        }
+      }
+      stage.render = render
+      return out
+    })
+    const say = JSON.stringify(got)
+    assert.ok(got.differ === 0 && got.places > 15, say)
+    assert.ok(got.drawn < got.before * 0.7 && got.drawn > 0, say)
+    console.log('     poles and towers ' + say)
+  }, { draw: true }),
+  () => visit('only the powder in the air is sent', async (page) => {
+    const got = await page.evaluate(async () => {
+      const { Powder } = await import('./src/effects.js'), T = await import('three'), { stage } = lauftal, r = stage.renderer, gl = r.getContext(), N = 600
+      const d = new Powder({ scene: new T.Scene() }, N), full = d.mesh.geometry.clone(), cam = new T.PerspectiveCamera(60, 1, 0.1, 100), target = new T.WebGLRenderTarget(128, 128, { type: T.HalfFloatType })
+      cam.position.set(0, 1, 9)
+      cam.updateMatrixWorld()
+      let bytes = 0
+      gl.bufferSubData = (...a) => {
+        bytes += (a[4] || a[2].length) * a[2].BYTES_PER_ELEMENT
+        return WebGL2RenderingContext.prototype.bufferSubData.apply(gl, a)
+      }
+      const shot = (geometry) => {
+        const own = d.mesh.geometry, a = new Float32Array(128 * 128 * 4)
+        d.mesh.geometry = geometry
+        r.setRenderTarget(target)
+        r.clear()
+        r.render(d.mesh, cam)
+        gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.FLOAT, a)
+        r.setRenderTarget(null)
+        d.mesh.geometry = own
+        return a
+      }
+      const out = { shots: 0, differ: 0, wrong: 0, lit: 0, bytes: 0, whole: 0, spans: 0 }
+      let seed = 7
+      const random = Math.random
+      Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+      for (let i = 0; i < 400; i++) {
+        // Bursts with pauses, so that it goes round, runs dry and starts again.
+        if (i % 90 < 50) for (let k = 0; k < (i % 180 < 90 ? 2 : 7); k++) d.puff(Math.random() * 6 - 3, 1, Math.random() * 3, 0, 1, 0, 0.6, 0.5 + Math.random(), 0.5, k % 2)
+        d.update(1 / 30, () => -9)
+        if (i % 3 || !d.mesh.visible) continue // some steps aren't drawn
+        bytes = 0
+        const a = shot(d.mesh.geometry)
+        out.bytes += bytes
+        out.whole += N * 28
+        const { start, count } = d.mesh.geometry.drawRange
+        out.wrong += start < 0 || start + count > N
+        out.spans += count < N
+        for (const n of ['position', 'aLook']) {
+          full.attributes[n].array.set(d.mesh.geometry.attributes[n].array)
+          full.attributes[n].clearUpdateRanges()
+          full.attributes[n].needsUpdate = true
+        }
+        full.setDrawRange(0, N)
+        const b = shot(full)
+        out.shots++
+        out.lit += b.some((v) => v > 0.01)
+        out.differ += a.some((v, i) => v !== b[i])
+      }
+      Math.random = random
+      delete gl.bufferSubData
+      return { ...out, error: gl.getError() }
+    })
+    const say = JSON.stringify(got)
+    assert.ok(got.error === 0 && got.differ === 0 && got.wrong === 0 && got.shots > 60 && got.lit > 50 && got.spans > 20, say)
+    assert.ok(got.bytes < got.whole * 0.8, say)
+    console.log('     powder ' + say)
+  }, { draw: true }),
   () => visit('what only the loading needed is let go', async (page) => {
     const kept = await page.evaluate(() => ['glow', 'across', 'occlusion'].filter((k) => lauftal.world[k]))
     assert.deepEqual(kept, [])

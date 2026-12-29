@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { loadWorld } from '../dist/src/world.js'
-import { Ridges, Fixtures, Nearby, crown, enough, shades } from '../dist/src/cull.js'
+import { Ridges, Fixtures, Nearby, crown, enough, shades, patches, touches } from '../dist/src/cull.js'
 
 // How many corners of parts sorted by size.
 const parts = [[9, 36], [4, 72], [4, 90], [0.5, 120]]
@@ -76,5 +76,32 @@ for (const up of [11, 19, 38]) {
   }
   assert.ok(hit > 20 && far > 34, 'some of them stand far off')
   assert.ok(!shades(sun, half, -sun.x * 300, 0, -sun.z * 300, 20), 'its shadow falls the other way')
+}
+// Poles far apart in one mesh: left out of the shadows only if none of their corners is in the picture.
+{
+  const pos = [], index = []
+  for (let i = 0; i < 60; i++) {
+    const x = Math.sin(i * 12.9) * 120, z = Math.cos(i * 7.7) * 120, y = Math.sin(i) * 20
+    for (const [a, b, c] of [[0, 0, 0], [0.2, 0, 0], [0, 9, 0], [0, 0, 0.2], [7, 9, 0]]) pos.push(x + a, y + b, z + c)
+    for (const k of [0, 1, 2, 0, 3, 4]) index.push(i * 5 + k)
+  }
+  const boxes = patches(pos, index), half = 26
+  let out = 0, spare = 0
+  for (let k = 0; k < 600; k++) {
+    // A camera that looks along the light, at some place.
+    const yaw = k * 1.7, up = 0.2 + (k % 7) * 0.15, s = Math.sin(yaw), c = Math.cos(yaw), t = Math.sin(up), q = Math.cos(up)
+    const right = [c, 0, -s], top = [-s * t, q, -c * t], back = [s * q, t, c * q], at = [Math.sin(k * 3.1) * 170, 0, Math.cos(k * 5.3) * 170], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    const m = [right[0], top[0], back[0], 0, right[1], top[1], back[1], 0, right[2], top[2], back[2], 0, -dot(right, at), -dot(top, at), -dot(back, at), 1]
+    let seen = false
+    for (let i = 0; i < pos.length; i += 3) {
+      const p = [pos[i] - at[0], pos[i + 1] - at[1], pos[i + 2] - at[2]]
+      seen ||= Math.abs(dot(p, right)) < half && Math.abs(dot(p, top)) < half
+    }
+    const drawn = touches(boxes, m, half)
+    assert.ok(!seen || drawn, `view ${k}`)
+    if (!drawn) out++
+    else if (!seen) spare++
+  }
+  assert.ok(out > 100 && spare < out, `${out} left out, ${spare} drawn for nothing`)
 }
 console.log(`Culling: all checks passed (${Math.round((hidden / all) * 100)}% of buildings and pylons are behind a mountain)`)

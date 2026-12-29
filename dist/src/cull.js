@@ -50,6 +50,32 @@ export function shades(sun, half, x, y, z, h) {
   return low < half + wide && low + h * flat > -half - wide
 }
 
+// Poles and towers of a wide area share one mesh, most of which is empty. These boxes tell where in it
+// there is something: for each square of `size` metres the middle of a box and half its size.
+export function patches(pos, index, size = 32) {
+  const found = new Map()
+  for (let i = 0; i < index.length; i += 3) {
+    const at = index[i] * 3, key = floor(pos[at] / size) * 65536 + floor(pos[at + 2] / size)
+    let b = found.get(key)
+    if (!b) found.set(key, (b = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9]))
+    for (let j = i; j < i + 3; j++) for (let k = 0; k < 3; k++) {
+      const v = pos[index[j] * 3 + k]
+      b[k] = min(b[k], v)
+      b[k + 3] = max(b[k + 3], v)
+    }
+  }
+  return Float32Array.from([...found.values()].flatMap((b) => [0, 1, 2, 3, 4, 5].map((k) => (k < 3 ? (b[k] + b[k + 3]) / 2 : (b[k] - b[k - 3]) / 2 + 0.05))))
+}
+// Is any of those boxes within `half` metres of the middle of the picture of a camera without
+// perspective? `m`: its matrixWorldInverse. The depth is left out: a shadow can come from far off.
+export function touches(boxes, m, half) {
+  for (let i = 0; i < boxes.length; i += 6) {
+    const x = boxes[i], y = boxes[i + 1], z = boxes[i + 2], a = boxes[i + 3], b = boxes[i + 4], c = boxes[i + 5]
+    if (abs(m[0] * x + m[4] * y + m[8] * z + m[12]) < half + abs(m[0]) * a + abs(m[4]) * b + abs(m[8]) * c && abs(m[1] * x + m[5] * y + m[9] * z + m[13]) < half + abs(m[1]) * a + abs(m[5]) * b + abs(m[9]) * c) return true
+  }
+  return false
+}
+
 // Which of many points are close enough to show? They are gone through again only after a move of
 // `slack` metres, so each list holds a few that are further off, and never misses one.
 export class Nearby {

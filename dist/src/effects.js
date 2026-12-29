@@ -140,14 +140,15 @@ export class Powder {
   update(dt, ground) {
     const turn = (this.turn = (this.turn + 1) & 7)
     const { p, v, look } = this, wx = U.uWind.value.x, wz = U.uWind.value.z
-    let live = 0
+    let first = -1, last = 0
     for (let i = 0; i < this.n; i++) {
       const L = this.life[i], o = i * 4
       if (this.age[i] >= L) {
         look[o + 1] = 0
         continue
       }
-      live++
+      if (first < 0) first = i
+      last = i
       this.age[i] += dt
       const q = i * 3, t = min(1, this.age[i] / L), grain = look[o + 2]
       if (grain) v[q + 1] -= 9.2 * dt
@@ -165,8 +166,17 @@ export class Powder {
       look[o + 1] = this.thick[i] * (grain ? 1 - t ** 4 : (1 - t) ** 1.5 * min(1, t * 12 + 0.3))
       if (grain && (i & 7) === turn && p[q + 1] < ground(p[q], p[q + 2])) this.age[i] = L // an eighth of them each frame is enough
     }
-    this.mesh.visible = live > 0
-    if (live) this.at.needsUpdate = this.attr.needsUpdate = true
+    this.mesh.visible = first >= 0
+    if (first < 0) return
+    // Only from the first to the last that is still in the air. All of these go to the graphics chip each
+    // time, so it never draws what it was told of one that has been out of this range in between.
+    const n = last - first + 1
+    this.mesh.geometry.setDrawRange(first, n)
+    for (const a of [this.at, this.attr]) {
+      a.clearUpdateRanges()
+      a.addUpdateRange(first * a.itemSize, n * a.itemSize)
+      a.needsUpdate = true
+    }
   }
 }
 

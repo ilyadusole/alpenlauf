@@ -2,7 +2,7 @@
 // Adapted from RC Flight Sim (src/world/solids.js).
 import * as T from 'three'
 import { U, COMMON, SHADOW } from './light.js'
-import { enough } from './cull.js'
+import { enough, patches } from './cull.js'
 
 // The graphics card has its own copy of a shape that never changes, so ours can go.
 export function release(g) {
@@ -153,6 +153,7 @@ export class SolidCells {
       const sizes = s.sort(), m = new T.Mesh(s.geometry(), material)
       m.geometry.computeBoundingSphere()
       release(m.geometry)
+      m.userData.patches = patches(s.pos, s.index) // for its shadow, see light.js
       m.matrixAutoUpdate = false
       return { m, range: (least) => [0, enough(sizes, least)], broad: enough(sizes, 0.35) }
     })

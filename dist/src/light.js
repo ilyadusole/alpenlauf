@@ -1,5 +1,6 @@
 // The light everything shares: sun, blue skylight, haze, shadows and the way snow scatters light.
 import * as T from 'three'
+import { touches } from './cull.js'
 
 const v3 = () => ({ value: new T.Vector3() })
 // Every material points at these same objects, so changing one changes the whole scene.
@@ -480,6 +481,11 @@ export class Stage {
     const gl = this.renderer.getContext()
     gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0])
   }
+  #within({ geometry: { boundingSphere: s }, userData }, { right, matrixWorldInverse: { elements: m } }) {
+    const { x, y, z } = s.center
+    if (Math.abs(m[0] * x + m[4] * y + m[8] * z + m[12]) > right + s.radius || Math.abs(m[1] * x + m[5] * y + m[9] * z + m[13]) > right + s.radius) return false
+    return touches(userData.patches, m, right)
+  }
   #shadows(focus) {
     const r = this.renderer, move = this.farAt.distanceTo(focus) > (this.quality.lite ? 60 : 30) || this.staleSun
     this.busy = move // enough to do in this frame
@@ -498,6 +504,8 @@ export class Stage {
         const c = this.casters[k], { mesh } = c
         // `aside`: its shadow falls somewhere else (see lifts.js).
         if (!c[key] || !mesh.visible || (key === 'near' && mesh.userData.aside && !this.warming)) continue
+        // Nor does that of what stands far apart in a wide area.
+        if (key === 'near' && mesh.userData.patches && !this.warming && !this.#within(mesh, map.camera)) continue
         list.push(mesh)
         back.push(mesh.material, mesh.geometry.drawRange.count)
         mesh.material = c[key]
