@@ -293,6 +293,7 @@ function photograph(renderer, geometries, bough, spent, { size, across, metres =
   })
   const clear = new T.Color()
   renderer.getClearColor(clear)
+  const alpha = renderer.getClearAlpha()
   const copy = screenMaterial('uniform sampler2D tIn; void main() { gl_FragColor = texelFetch(tIn, ivec2(gl_FragCoord.xy), 0); }', { tIn: { value: t.texture } }, { blending: T.NoBlending })
   for (const [what, to] of [colour, shape].entries()) {
     renderer.setRenderTarget(t)
@@ -323,7 +324,7 @@ function photograph(renderer, geometries, bough, spent, { size, across, metres =
     pass(renderer, copy, to)
   }
   renderer.setRenderTarget(null)
-  renderer.setClearColor(clear, 0)
+  renderer.setClearColor(clear, alpha)
   t.dispose()
   spent.push(copy, ...mats.flat(), ...plain)
   return { uColour: { value: colour.texture }, uShape: { value: shape.texture }, uCells: { value: list.length } }
@@ -638,11 +639,12 @@ export class Forest {
   // Which of the trees close by are in view? Looked at again when you have turned a little.
   #sort(camera) {
     const eye = camera.position, s = (this.seen ||= { at: new T.Vector3(1e9, 0, 0), turn: new T.Quaternion(), fov: 0, frustum: new T.Frustum(), m: new T.Matrix4(), ball: new T.Sphere() })
-    if (!this.fresh && s.at.distanceTo(eye) < 3 && s.turn.angleTo(camera.quaternion) < 0.06 && abs(s.fov - camera.fov) < 1.5) return
+    if (!this.fresh && s.at.distanceTo(eye) < 3 && s.turn.angleTo(camera.quaternion) < 0.06 && abs(s.fov - camera.fov) < 1.5 && s.aspect === camera.aspect) return
     this.fresh = false
     s.at.copy(eye)
     s.turn.copy(camera.quaternion)
     s.fov = camera.fov
+    s.aspect = camera.aspect
     s.frustum.setFromProjectionMatrix(s.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     for (const m of this.models) {
       const late = []
