@@ -252,10 +252,28 @@ export function pass(renderer, material, target, clear = false) {
 }
 export const screenMaterial = (fragmentShader, uniforms, more = {}) => new T.ShaderMaterial({ vertexShader: FULL, fragmentShader: 'precision highp float; varying vec2 vUv;\n' + fragmentShader, uniforms, depthTest: false, depthWrite: false, ...more })
 
+// Copy what was just drawn into `from` to a spot in another picture. Drawing straight into a corner of
+// a large picture costs a phone far more: it fetches and stores all of it, each time.
+export function paste(renderer, from, to, x, y, w = from.width, h = from.height, x0 = 0, y0 = 0) {
+  const gl = renderer.getContext()
+  renderer.setRenderTarget(from)
+  renderer.state.bindTexture(gl.TEXTURE_2D, renderer.properties.get(to.texture).__webglTexture)
+  gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, x, y, x0, y0, w, h)
+}
+// What is in the depth buffer won't be needed again, so it need not be stored.
+export function forgetDepth(renderer) {
+  const gl = renderer.getContext()
+  gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT])
+}
+
+const _a = new T.Vector3(), _b = new T.Vector3()
+
 export class Stage {
   constructor(canvas, quality) {
-    const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' })
+    const ask = { antialias: false, alpha: false, depth: false, stencil: false }, gl = canvas.getContext('webgl2', { ...ask, powerPreference: quality.lite ? 'default' : 'high-performance' }) || canvas.getContext('webgl2', ask)
     if (!gl) throw new Error('WebGL 2 is unavailable')
+    // Without these there is no way to draw light brighter than white.
+    if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('WebGL cannot draw into float pictures here')
     this.quality = quality
     this.renderer = new T.WebGLRenderer({ canvas, context: gl })
     this.renderer.info.autoReset = false
@@ -287,6 +305,8 @@ export class Stage {
     this.moving = [] // things with a position that changes
     this.known = 0
     this.casters = [] // { mesh, near: material, far: material }
+    this.casting = []
+    this.before = []
     this.farAt = new T.Vector3(1e9, 0, 0)
     this.#post()
   }
@@ -305,7 +325,9 @@ export class Stage {
     const { scene, distant, renderer } = this, back = []
     this.warming = true
     this.camera.layers.enableAll()
-    for (const s of [scene, distant]) s.traverse((o) => {
+    // Some shadows are cast by simpler stand-ins, which are in no scene.
+    const apart = this.casters.map((c) => c.mesh).filter((m) => !m.parent)
+    for (const s of [scene, distant, ...apart]) s.traverse((o) => {
       if (!o.isMesh && !o.isPoints) return
       const g = o.geometry, was = [o.visible, o.frustumCulled, o.count, g.instanceCount, g.drawRange.count]
       back.push(() => ([o.visible, o.frustumCulled] = was, o.isInstancedMesh && (o.count = was[2]), g.isInstancedBufferGeometry && (g.instanceCount = was[3]), (g.drawRange.count = was[4])))
@@ -328,7 +350,7 @@ export class Stage {
   #sift() {
     const { scene, lists, warming } = this, all = scene.children
     if (all.length !== this.known) scene.updateMatrixWorld(true)
-    else for (const o of this.moving) o.updateMatrixWorld()
+    else for (const o of this.moving) if (o.visible) o.updateMatrixWorld()
     this.known = all.length
     for (const l of lists) l.length = 0
     for (const o of all) {
@@ -398,7 +420,9 @@ export class Stage {
     return Math.min(devicePixelRatio || 1, this.quality.ratio, Math.sqrt(pixels / (w * h)))
   }
   size(w, h) {
-    const q = this.quality, ratio = this.ratio(w, h, q.most)
+    const q = this.quality, ratio = this.ratio(w, h, q.most), now = [w, h, ratio].join()
+    if (now === this.sized) return
+    this.sized = now
     this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
@@ -454,10 +478,11 @@ export class Stage {
       maps.push([this.far, 'far'])
     }
     for (const [map, key] of maps) {
-      const list = [], back = [], wide = map.camera.right * 1.5
-      for (const c of this.casters) {
-        const { mesh } = c
-        if (!mesh.visible || !c[key]) continue
+      const list = this.casting, back = this.before, wide = map.camera.right * 1.5
+      list.length = back.length = 0
+      for (let k = 0; k < this.casters.length; k++) {
+        const c = this.casters[k], { mesh } = c
+        if (!c[key] || !mesh.visible) continue
         list.push(mesh)
         back.push(mesh.material)
         mesh.material = c[key]
@@ -472,7 +497,7 @@ export class Stage {
       r.clear(false, true, false)
       this.render(list, map.camera)
       this.#forget()
-      back.forEach((m, k) => (list[k].material = m))
+      for (let k = 0; k < back.length; k++) list[k].material = back[k]
     }
   }
 
@@ -486,7 +511,8 @@ export class Stage {
     r.setRenderTarget(this.main)
     r.clear()
     this.render(this.lists[0], cam)
-    const sun = U.uSunDir.value.clone().multiplyScalar(1000).add(cam.position).project(cam), facing = cam.getWorldDirection(new T.Vector3()).dot(U.uSunDir.value)
+    if (!this.quality.samples) forgetDepth(r) // three.js does it itself for smoothed pictures
+    const sun = _a.copy(U.uSunDir.value).multiplyScalar(1000).add(cam.position).project(cam), facing = cam.getWorldDirection(_b).dot(U.uSunDir.value)
     const s = this.scenePass
     s.uSun.value.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5, Math.max(0, Math.min(1, facing * 2 - 0.5)) * (1 - U.uCloud.value))
     s.tScene.value = this.main.texture

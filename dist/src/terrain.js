@@ -406,6 +406,15 @@ function texture(data, n, format, type, filter = T.LinearFilter) {
   return t
 }
 
+// Its data can go once it is on the graphics card.
+const once = (t) => {
+  t.onUpdate = () => {
+    t.onUpdate = null
+    t.source.data = null
+  }
+  return t
+}
+
 const picture = (url) => new Promise((done, fail) => {
   const i = new Image()
   i.onload = () => done(i)
@@ -464,10 +473,10 @@ export class Terrain {
       surf[k * 4 + 2] = byte(world.scour[k])
       surf[k * 4 + 3] = byte(max(smooth(3.5, -1, world.trailEdge[k]), 0.62 * smooth(330, 230, hypot((X0 + (k % GRID) * CELL) / 1.5, Z0 + floor(k / GRID) * CELL - 70)))) // trodden: trails, streets, the village
     }
-    DATA.uEdge.value = texture(edges, GRID, T.RGFormat, T.FloatType, T.NearestFilter)
-    DATA.uSurface.value = texture(surf, GRID, T.RGBAFormat, T.UnsignedByteType)
+    DATA.uEdge.value = once(texture(edges, GRID, T.RGFormat, T.FloatType, T.NearestFilter))
+    DATA.uSurface.value = once(texture(surf, GRID, T.RGBAFormat, T.UnsignedByteType))
     DATA.uLake.value.set(world.lake.x, world.lake.z, world.lake.rx, world.lake.rz)
-    this.#slopes(stage.renderer)
+    this.#slopes(stage.renderer, q.lite ? 2 : 1)
 
     // Mountain shadow, occlusion, forest and slush.
     this.shade = new Uint8Array(count * 4)
@@ -480,7 +489,7 @@ export class Terrain {
     // By night: how much light the lamps throw on each spot.
     const glow = new Uint8Array(count * 4)
     for (let k = 0; k < count; k++) for (let c = 0; c < 3; c++) glow[k * 4 + c] = byte(world.glow[k * 3 + c] / 2)
-    U.uLampMap.value = texture(glow, GRID, T.RGBAFormat, T.UnsignedByteType)
+    U.uLampMap.value = once(texture(glow, GRID, T.RGBAFormat, T.UnsignedByteType))
     U.uShade.value = texture(this.shade, GRID, T.RGBAFormat, T.UnsignedByteType)
     // Half-resolution heights are plenty for the shadows of whole mountains.
     this.low = new Float32Array(count)
@@ -521,16 +530,20 @@ export class Terrain {
     this.#distance(stage)
   }
 
-  // Slopes of the smooth surface, with smaller copies for the distance.
-  #slopes(renderer) {
-    const target = new T.WebGLRenderTarget(N, N, { format: T.RGFormat, type: T.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter })
+  // Slopes of the smooth surface, with smaller copies for the distance. `per`: how many heights to a
+  // pixel, each way.
+  #slopes(renderer, per) {
+    const target = new T.WebGLRenderTarget(N / per, N / per, { format: T.RGFormat, type: T.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter })
     target.texture.anisotropy = 4
     const m = screenMaterial('precision highp sampler2D; uniform sampler2D uHeight; ' + /* glsl */ `
       float h(ivec2 p) { return texelFetch(uHeight, clamp(p, ivec2(0), ivec2(${N - 1})), 0).r; }
-      void main() { ivec2 p = ivec2(gl_FragCoord.xy); vec3 w = vec3(1.0, 4.0, 1.0) / 6.0; vec2 g = vec2(0.0);
+      vec2 slope(ivec2 p) { vec3 w = vec3(1.0, 4.0, 1.0) / 6.0; vec2 g = vec2(0.0);
         for (int i = -1; i <= 1; i++) { g.x += w[i + 1] * (h(p + ivec2(1, i)) - h(p + ivec2(-1, i))); g.y += w[i + 1] * (h(p + ivec2(i, 1)) - h(p + ivec2(i, -1))); }
-        gl_FragColor = vec4(g / ${(2 * STEP).toFixed(1)}, 0.0, 1.0); }`, { uHeight: DATA.uHeight })
+        return g / ${(2 * STEP).toFixed(1)}; }
+      void main() { vec2 g = vec2(0.0); for (int j = 0; j < ${per}; j++) for (int i = 0; i < ${per}; i++) g += slope(ivec2(gl_FragCoord.xy) * ${per} + ivec2(i, j));
+        gl_FragColor = vec4(g / ${(per * per).toFixed(1)}, 0.0, 1.0); }`, { uHeight: DATA.uHeight })
     pass(renderer, m, target)
+    m.dispose()
     renderer.setRenderTarget(null)
     DATA.uSlope.value = target.texture
   }

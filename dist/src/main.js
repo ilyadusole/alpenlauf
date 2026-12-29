@@ -50,6 +50,20 @@ document.body.classList.toggle('touch', touch)
 const asked = new URLSearchParams(location.search)
 const tier = Object.hasOwn(TIERS, asked.get('graphics')) ? asked.get('graphics') : saved.tier || (touch || (navigator.hardwareConcurrency || 8) < 5 ? 'low' : 'medium')
 
+// Where you are, for when the game has to start again: other graphics, or a lost picture.
+const leave = (place) => {
+  try {
+    sessionStorage.setItem(KEY, JSON.stringify(place))
+  } catch {}
+}
+const cameBack = () => {
+  try {
+    const place = JSON.parse(sessionStorage.getItem(KEY))
+    sessionStorage.removeItem(KEY)
+    return place
+  } catch {}
+}
+
 const time = (t) => `${floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`
 const metres = (m) => (m >= 10000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m).toLocaleString('en') + ' m')
 const escape = (s) => s.replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`)
@@ -74,6 +88,8 @@ async function start() {
   ])
   await wait(0.4, 'Planting the forest')
   const quality = { ...TIERS[tier], most: TIERS[tier].pixels }
+  // Phones and tablets have less memory to spare, and pixels too small for smoothed edges to matter.
+  if (touch) Object.assign(quality, { dig: 1024, samples: min(quality.samples, tier === 'high' ? 2 : 0) })
   const stage = new Stage($('view'), quality), fixtures = new Fixtures(new Ridges(world), quality.lite ? EDGE : 0), terrain = new Terrain(world, stage, fixtures), deform = new Deform(stage.renderer, quality)
   const weather = new Weather(stage, terrain)
   await wait(0.55, 'Starting the lifts')
@@ -101,17 +117,20 @@ async function start() {
   calm()
 
   // ---- State ----
+  const since = cameBack() || {}
   let mode = 'lobby', paused = false, mapOpen = false, p = spawn(world, HOME.x, HOME.z - 40, 0), left = 0, clock = 0, was = null
   let attempt = null, atHome = false, ride = null, filled = 0, onPiste = null, near = null, lastRail = false
   const idle = { steer: 0, tuck: 0, brake: 0, jump: false, sharp: false }
   const session = { points: 0, runs: 0 }
   const tour = { run: world.runs[0], s: 300 }
+  let ready = 0 // s, how long it took to load
   let peak = world.peaks.find((q) => q.id === 'silber')
 
   const meter = new Meter()
   // Keep it smooth: fewer pixels when frames take too long.
   const bounds = () => limits(innerWidth, innerHeight, devicePixelRatio, { least: quality.least, most: quality.most, ratio: quality.ratio })
   const pace = new Pace(quality.first, ...bounds())
+  if (saved.spare) pace.spare(true)
   let sharp = 1 // how much of the full picture is drawn: see pace.js
   const size = () => {
     pace.fit(...bounds())
@@ -120,7 +139,13 @@ async function start() {
     sharp = stage.sharpen(innerWidth, innerHeight, quality.pixels)
     $('mini').width = $('mini').height = 2 * $('mini').clientWidth || 260
   }
-  addEventListener('resize', size)
+  // New pictures of the right size take a while to make, and turning a phone sends a whole row of
+  // these: wait for the last one.
+  let sizing = 0
+  addEventListener('resize', () => {
+    clearTimeout(sizing)
+    sizing = setTimeout(size, 200)
+  })
   size()
 
   // ---- Little messages ----
@@ -344,6 +369,8 @@ async function start() {
     $('meter').textContent = saved.meter ? 'Shown' : 'Hidden'
     $('meter').setAttribute('aria-pressed', saved.meter)
     $('frames').hidden = !saved.meter
+    $('spare').textContent = saved.spare ? '30 a second, saves battery' : 'As many as run well'
+    $('spare').setAttribute('aria-pressed', saved.spare)
     if (paused) report()
     $('viewname').textContent = { chase: 'Behind', wide: 'Wide', helmet: 'Helmet' }[eye.view]
     for (const b of document.querySelectorAll('.tiers button')) b.setAttribute('aria-pressed', b.dataset.tier === tier)
@@ -551,9 +578,15 @@ async function start() {
     refresh()
   })
   click('meter', act.meter)
+  click('spare', () => {
+    saved.spare = !saved.spare
+    pace.spare(saved.spare)
+    save()
+    refresh()
+  })
   click('copy', async () => {
     const lines = meter.summary().map((r) => `${r.name}: ${[...words(r), ...load(r)].join(', ')} (${Math.round(r.seconds)} s)`)
-    const text = [`Alpenlauf ${$('build').textContent}, ${tier}, ${innerWidth}x${innerHeight} at ${devicePixelRatio}, drawn at ${stage.drawn.join('x')}`, ...lines].join('\n')
+    const text = [`Alpenlauf ${$('build').textContent}, ${tier}, ${innerWidth}x${innerHeight} at ${devicePixelRatio}, drawn at ${stage.drawn.join('x')}`, about(), ...lines].join('\n')
     try {
       await navigator.clipboard.writeText(text)
       $('copy').textContent = 'Copied'
@@ -562,12 +595,54 @@ async function start() {
     }
     setTimeout(() => ($('copy').textContent = 'Copy the numbers'), 2500)
   })
+  const whereabouts = (why) => ({
+    why, points: session.points, runs: session.runs, kind: weather.kind,
+    ...(mode === 'ski' && { at: [p.safe.x, p.safe.z, p.safe.yaw], attempt: attempt && { ...attempt, run: attempt.run.name } }),
+    ...(mode === 'ride' && { line: ride.line.name, d: carrierAt(ride.line, lifts.time, ride.i / ride.line.count) }),
+  })
+  function comeBack({ why, points, runs, kind, at, attempt: a, line, d }) {
+    if (Object.hasOwn(WEATHERS, kind) && !weather.fixed) {
+      weather.set(kind, false)
+      weather.hurry()
+    }
+    if (points > 0) session.points = points
+    if (runs > 0) session.runs = runs
+    const lift = world.lines.find((l) => l.name === line)
+    if (lift) {
+      board(lift)
+      for (let k = 0; k < 20000 && carrierAt(lift, lifts.time, ride.i / lift.count) < min(d, lift.length - 30); k++) lifts.time += 0.1
+    } else if (at?.length === 3 && at.every(Number.isFinite)) {
+      place(...at)
+      const run = [...world.runs, ...world.trails, ...world.links].find((r) => r.name === a?.run)
+      if (run) attempt = { ...a, run }
+    } else return
+    toast(why, 'Back where you were')
+  }
+  // Phones sometimes take the graphics card away. Nothing can be drawn then, and the only sure way
+  // out is to start again.
+  let lost = false
+  $('view').addEventListener('webglcontextlost', (e) => {
+    e.preventDefault()
+    lost = true
+    input.clear()
+    save()
+    leave({ ...whereabouts('The picture is back'), again: (since.again || 0) + (performance.now() < 60000 ? 1 : 0) })
+    sound.away(true)
+    $('gone').hidden = false
+    $('restart').focus({ preventScroll: true })
+    restart()
+  })
+  // By itself only while you are looking, and not over and over.
+  const restart = () => {
+    if (lost && !document.hidden && !((since.again || 0) > 1 && performance.now() < 60000)) setTimeout(() => location.reload(), 900)
+  }
+  $('restart').onclick = () => location.reload()
   // The other pictures need other models and maps, so the game starts again, right where you were.
   for (const b of document.querySelectorAll('.tiers button')) b.addEventListener('click', () => {
     if (b.dataset.tier === tier) return
     saved.tier = b.dataset.tier
     save()
-    if (mode === 'ski') sessionStorage.setItem(KEY, JSON.stringify([p.safe.x, p.safe.z, p.safe.yaw]))
+    leave(whereabouts(`Graphics: ${b.dataset.tier}`))
     const url = new URL(location.href)
     url.searchParams.delete('graphics')
     location.replace(url)
@@ -581,9 +656,12 @@ async function start() {
   addEventListener('pointerdown', () => sound.wake(), { once: true })
   addEventListener('keydown', () => sound.wake(), { once: true })
   document.addEventListener('visibilitychange', () => {
+    if (lost) return restart()
     sound.away(document.hidden)
     meter.skip()
-    if (document.hidden && mode === 'ski' && !paused && !mapOpen) act.pause()
+    if (!document.hidden) return
+    save()
+    if (mode !== 'lobby' && !paused && !mapOpen) act.pause()
   })
   addEventListener('pagehide', save)
 
@@ -711,6 +789,11 @@ async function start() {
   // ---- Frame times ----
   const words = (r) => [`${Math.round(r.fps)} fps`, `slowest ${r.slowest} ms`, `game ${r.code.toFixed(1)} ms`, `sharpness ${Math.round(r.picture * 100)}%`]
   const load = (r) => [...(r.gpu === null ? [] : [`graphics ${r.gpu.toFixed(1)} ms (most ${r.mostGpu.toFixed(1)})`]), `${Math.round(r.triangles / 1e3)}k triangles (most ${Math.round(r.mostTriangles / 1e3)}k)`, `${Math.round(r.draws)} draws (most ${r.mostDraws})`, ...(r.capped > 0.005 ? [`held at 30 fps ${Math.round(r.capped * 100)}% of the time`] : [])]
+  // About the device and what the game holds in its memory.
+  const about = () => {
+    const gl = stage.renderer.getContext(), more = gl.getExtension('WEBGL_debug_renderer_info'), { memory, programs } = stage.renderer.info
+    return `Ready in ${ready.toFixed(1)} s, ${memory.geometries} shapes, ${memory.textures} pictures, ${programs.length} shaders. Graphics: ${gl.getParameter(more ? more.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`
+  }
   const card = new CardTime(stage.renderer.getContext())
   function report() {
     const rows = meter.summary()
@@ -790,7 +873,7 @@ async function start() {
     if (!pace.due(now, last)) return
     const ms = now - last, dt = clamp(ms / 1000, 0.001, 0.05)
     last = now
-    if (document.hidden) return
+    if (document.hidden || lost) return
     const from = performance.now()
     if (saved.meter) card.begin()
     tick(dt)
@@ -806,21 +889,15 @@ async function start() {
   refresh()
   tick(0.016)
   await wait(0.96, 'Waxing the skis')
-  deform.groove(p.x, p.z, p.x + 1, p.z, 0.3, 0.2)
+  deform.groove(deform.near.x, deform.near.z, deform.near.x + 1, deform.near.z, 0.3, 0.2)
   powder.burst(p.x, p.y, p.z, 0, 0, 1, 2)
   tick(0.016, false)
   stage.warm()
   tick(0.016)
   await wait(1, 'Ready')
   document.body.classList.add('ready')
-  try {
-    const back = JSON.parse(sessionStorage.getItem(KEY))
-    sessionStorage.removeItem(KEY)
-    if (back) {
-      place(...back)
-      toast('Graphics: ' + tier, 'Back where you were')
-    }
-  } catch {}
+  ready = performance.now() / 1000
+  comeBack(since)
   // Handles for the tests and for tinkering in the console.
   window.lauftal = { crowd, pace, terrain, backdrop, meter, measure, skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
   if (!asked.has('still')) requestAnimationFrame((t) => {
@@ -832,5 +909,5 @@ async function start() {
 start().catch((e) => {
   console.error(e)
   document.body.classList.add('failed')
-  $('loading').textContent = /WebGL/.test(e.message) ? 'This browser has WebGL 2 switched off. Turn on hardware acceleration and reload.' : 'The mountain did not load. Check your connection and reload.'
+  $('loading').textContent = /float/.test(e.message) ? 'The graphics of this device are too old for the game.' : /WebGL/.test(e.message) ? 'This browser has WebGL 2 switched off. Turn on hardware acceleration and reload.' : 'The mountain did not load. Check your connection and reload.'
 })

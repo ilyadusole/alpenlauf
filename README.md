@@ -65,6 +65,8 @@ The runs, lifts and peaks are listed in `tools/resort-plan.mjs`. `npm run world`
 
 `npm run test:browser` starts the game in Chromium and tries the menus, pausing, touch, sound, losing the focus and damaged saves. It needs Playwright: `npm install --no-save playwright@1.63.0 && npx playwright install chromium`.
 
+`npm run test:cost` counts what a frame costs on Low, from summit to village: triangles, draw calls, uploads and graphics memory. It fails if one of them grows past its limit. For the other settings: `node tests/perf-probe.mjs medium,high`. It draws in software, so it says nothing about the speed of a real phone.
+
 ### Publishing
 
 Pull requests and pushes to `main` run both sets of tests. When they pass, a push to `main` publishes `dist` to GitHub Pages (`.github/workflows/pages.yml`). This needs **Settings > Pages > Source** set to **GitHub Actions** once. The short commit hash is shown as the build number at the bottom of the pause menu.

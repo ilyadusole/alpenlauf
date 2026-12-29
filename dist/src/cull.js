@@ -19,8 +19,8 @@ export class Ridges {
   // too high, as it takes a few frames to get round to everything.
   hide(eye, points, room = 12) {
     const { low } = this
-    for (const [x, y, z] of points) {
-      const dx = x - eye.x, dy = y + room - eye.y, dz = z - eye.z, far = hypot(dx, dz)
+    for (let k = 0; k < points.length; k++) {
+      const p = points[k], x = p[0], y = p[1], z = p[2], dx = x - eye.x, dy = y + room - eye.y, dz = z - eye.z, far = hypot(dx, dz)
       if (far < 260) return false
       let clear = true
       for (let d = 64; d < far - 100; d += STEP) {

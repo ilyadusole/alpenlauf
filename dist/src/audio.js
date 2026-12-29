@@ -7,7 +7,8 @@ export class Sound {
   }
   // Browsers allow sound only after a click or a key press.
   wake() {
-    if (this.ac || !this.on) return void this.ac?.resume?.().catch(() => {})
+    if (!this.on) return
+    if (this.ac) return void this.ac.resume().catch(() => {})
     try {
       const ac = (this.ac = new AudioContext()), n = 3 * ac.sampleRate, buffer = ac.createBuffer(1, n, ac.sampleRate), d = buffer.getChannelData(0)
       for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1
@@ -45,12 +46,21 @@ export class Sound {
   toggle() {
     this.on = !this.on
     if (this.on) this.wake()
-    if (this.ac) this.out.gain.setTargetAtTime(this.on ? 0.75 : 0, this.ac.currentTime, 0.05)
+    if (this.ac) {
+      this.out.gain.setTargetAtTime(this.on ? 0.75 : 0, this.ac.currentTime, 0.05)
+      // Once it has faded out there is nothing left to work on.
+      if (!this.on) setTimeout(() => this.on || this.away(true), 300)
+    }
     return this.on
   }
   update(p, state, gale) {
     if (!this.ac || !this.on) return
-    const t = this.ac.currentTime, set = (a, v, k = 0.08) => a.setTargetAtTime(v, t, k), ski = state === 'ski', v = ski ? p.speed : 0, down = ski && !p.air && !p.crash
+    // The ear can't follow more than about 14 changes a second, and a silent game needs none.
+    const quiet = state !== 'ski' && state !== 'ride', t = this.ac.currentTime
+    if (state === this.state && t - this.last < (quiet ? 1 : 0.07)) return
+    this.state = state
+    this.last = t
+    const set = (a, v, k = 0.08) => a.setTargetAtTime(v, t, k), ski = state === 'ski', v = ski ? p.speed : 0, down = ski && !p.air && !p.crash
     const q = clamp(v / 32), type = p.snow?.type
     set(this.wind.g, 0.035 + gale * 0.012 + q * q * 0.42)
     set(this.wind.f, 260 + q * 900 + gale * 14)
@@ -75,6 +85,7 @@ export class Sound {
     o.connect(g).connect(this.out)
     o.start(t)
     o.stop(t + length + 0.02)
+    o.onended = () => [o, g].forEach((n) => n.disconnect())
   }
   #puff(hz, length, loud) {
     if (!this.ac || !this.on) return
@@ -87,6 +98,7 @@ export class Sound {
     g.gain.exponentialRampToValueAtTime(0.0001, t + length)
     s.connect(f).connect(g).connect(this.out)
     s.start(t, Math.random() * 2, length + 0.05)
+    s.onended = () => [s, f, g].forEach((n) => n.disconnect())
   }
   land(hit, soft) {
     const k = min(1, hit / 11)

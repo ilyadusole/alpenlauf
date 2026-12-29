@@ -108,6 +108,9 @@ kbd { font: inherit; font-size: 14px; display: inline-block; min-width: 26px; pa
 @media (orientation: portrait) { .touch #toast { top: calc(var(--t) + 186px) } .touch #result { top: calc(var(--t) + 120px) } }
 
 /* Panels */
+#gone { position: fixed; inset: 0; z-index: 8; background: #a9d2ec; display: grid; align-content: center; justify-items: center; gap: 22px; padding: var(--t) var(--r) var(--b) var(--l); text-align: center }
+#gone[hidden] { display: none }
+#gone b { display: block; font-size: 30px }
 .panel { position: fixed; inset: 0; z-index: 5; display: none; background: #0f2a4366; padding: var(--t) var(--r) var(--b) var(--l); overflow: auto; overscroll-behavior: contain }
 .paused #pause, .mapping #map { display: grid; place-items: center }
 .mapping #pause { display: none }
@@ -133,12 +136,12 @@ tr + tr { border-top: 1.5px solid #d3e1ec }
 #map header { display: flex; align-items: center; gap: 6px 20px; margin-bottom: 12px; flex-wrap: wrap }
 #map h2 { margin: 0 } #tally { flex: 1; font-size: 15px; color: var(--soft) } #closemap { background: var(--ink); color: #fff }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 16px; min-height: 0 }
-#sheet { position: relative; align-self: start; aspect-ratio: 1800 / 1433; max-height: calc(100vh - 130px); justify-self: center; width: auto; max-width: 100% }
+#sheet { position: relative; align-self: start; aspect-ratio: 1800 / 1433; max-height: calc(100dvh - 130px); justify-self: center; width: auto; max-width: 100% }
 #chart { width: 100%; height: 100%; display: block }
 .pin { position: absolute; width: 52px; height: 52px; transform: translate(-50%, -50%); border-radius: 50% }
 .pin::before { content: ""; position: absolute; inset: 13px; border-radius: 50%; border: 4px solid var(--signal); background: #ffffff60 }
 .pin:hover::before { background: var(--signal) }
-#list { overflow: auto; max-height: calc(100vh - 130px); overscroll-behavior: contain }
+#list { overflow: auto; max-height: calc(100dvh - 130px); overscroll-behavior: contain }
 #list h3 { font-size: 17px; margin: 14px 0 5px } #list h3:first-child { margin-top: 0 }
 #list button { display: flex; width: 100%; align-items: center; gap: 10px; text-align: left; padding: 6px 8px; background: #fff; margin-bottom: 4px; min-height: 48px }
 #list button:hover { background: #ffe7dc }

@@ -212,10 +212,12 @@ function parkRail(s, r) {
 
 // ---- Signs: one picture holds the text of them all ----
 class Signs {
-  constructor() {
+  // `pixels`: across the picture. Places on it are counted as if there were 2048.
+  constructor(pixels) {
     this.canvas = document.createElement('canvas')
-    this.canvas.width = this.canvas.height = 2048
+    this.canvas.width = this.canvas.height = pixels
     this.g = this.canvas.getContext('2d')
+    this.g.scale(pixels / 2048, pixels / 2048)
     this.x = this.y = this.row = 4
     this.row = 0
     this.pos = []
@@ -259,7 +261,13 @@ class Signs {
     g.setAttribute('normal', new T.Float32BufferAttribute(this.nor, 3))
     g.setAttribute('uv', new T.Float32BufferAttribute(this.uv, 2))
     const t = new T.CanvasTexture(this.canvas)
-    t.anisotropy = 8
+    t.anisotropy = 4
+    // The card has it: give the memory back.
+    t.onUpdate = () => {
+      t.onUpdate = null
+      t.source.data = null
+      this.canvas.width = this.canvas.height = 0
+    }
     return new T.Mesh(g, new T.ShaderMaterial({
       uniforms: { ...U, uSigns: { value: t } }, side: T.DoubleSide,
       vertexShader: COMMON + 'varying vec2 vUv; varying vec3 vPos, vN; void main() { vUv = uv; vPos = position; vN = normal; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
@@ -295,7 +303,7 @@ export class Props {
       stage.scene.add(fixtures.add(stage.cast(m, depth, depth), 5000, range))
     }
     // Markers along the pistes, poles by the drops, posts of the strings of lights.
-    const poles = new SolidCells(240), signs = (this.signs = new Signs())
+    const poles = new SolidCells(240), signs = (this.signs = new Signs(stage.quality.lite ? 1024 : 2048))
     this.#poles(poles, signs)
     this.#lamps(poles, stage)
     place(poles, 1500, false)
@@ -515,13 +523,12 @@ export class Props {
         p.setXYZ(i, v.x * r, v.y * r * 0.82, v.z * r)
       }
       g.computeVertexNormals()
-      const n = p.count, colour = new Float32Array(n * 3)
+      const n = p.count, colour = new Float32Array(n * 4)
       for (let i = 0; i < n; i++) {
         const t = 0.2 + 0.14 * (0.5 + 0.5 * noise(p.getX(i) * 2.2 + 40, p.getY(i) * 5 + p.getZ(i) * 2)) + 0.04 * hash(i, k)
-        colour.set([t * 1.02, t * 1.0, t * 1.03], i * 3)
+        colour.set([sqrt(t * 1.02), sqrt(t), sqrt(t * 1.03)], i * 4)
       }
-      g.setAttribute('color', new T.BufferAttribute(colour, 3))
-      g.setAttribute('aKind', new T.BufferAttribute(new Float32Array(n), 1))
+      g.setAttribute('aPaint', new T.BufferAttribute(colour, 4))
       return g
     }))
     const cells = new Map(), o = new T.Object3D(), material = solidMaterial({ cap: 1.6, shine: 0.05 })

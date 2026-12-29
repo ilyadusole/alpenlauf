@@ -4,7 +4,8 @@
 // models, taken when the game starts and lit afresh every frame: of single trees, of 4 at once, and of
 // 16 at once all the way to the horizon.
 import * as T from 'three'
-import { U, COMMON, SHADOW } from './light.js'
+import { U, COMMON, SHADOW, screenMaterial, pass } from './light.js'
+import { release } from './solids.js'
 import { SIZE, X0, Z0 } from './grid.js'
 import { SNOW_DATA, FAR_SUN } from './terrain.js'
 import { EDGE, LIVE, FAR_OFF, BEYOND } from './backdrop.js'
@@ -267,9 +268,9 @@ function grove(count, side, dwarf, seed) {
   const kinds = [0, 1, 2, 1, 0, 2, 1, 3]
   return spots.sort((a, b) => a[2] - b[2]).slice(0, count).map(([x, z], k) => ({ kind: dwarf ? 4 : kinds[(k + seed) % 8], x, z, h: dwarf ? 5 + 4 * rnd() : 13 + 11 * rnd() }))
 }
-function photograph(renderer, geometries, bough, { size, across, metres = 1, list }) {
-  const w = list.length * size * across, h = 2 * size, target = () => new T.WebGLRenderTarget(w, h, { type: T.UnsignedByteType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter })
-  const colour = target(), shape = target(), scene = new T.Scene(), camera = new T.OrthographicCamera(-0.56 * across, 0.56 * across, 0.56, -0.56, 0.1, 10)
+function photograph(renderer, geometries, bough, spent, { size, across, metres = 1, list }) {
+  const w = list.length * size * across, h = 2 * size, target = (more) => new T.WebGLRenderTarget(w, h, { type: T.UnsignedByteType, ...more })
+  const [colour, shape] = [0, 1].map(() => target({ depthBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter })), t = target(), scene = new T.Scene(), camera = new T.OrthographicCamera(-0.56 * across, 0.56 * across, 0.56, -0.56, 0.1, 10)
   const material = (what) => new T.ShaderMaterial({
     side: T.DoubleSide,
     uniforms: { ...U, uBough: { value: bough }, uKind: { value: 0 } },
@@ -292,7 +293,8 @@ function photograph(renderer, geometries, bough, { size, across, metres = 1, lis
   })
   const clear = new T.Color()
   renderer.getClearColor(clear)
-  for (const [what, t] of [colour, shape].entries()) {
+  const copy = screenMaterial('uniform sampler2D tIn; void main() { gl_FragColor = texelFetch(tIn, ivec2(gl_FragCoord.xy), 0); }', { tIn: { value: t.texture } }, { blending: T.NoBlending })
+  for (const [what, to] of [colour, shape].entries()) {
     renderer.setRenderTarget(t)
     renderer.setClearColor(what ? 0x8080ff : 0x1c2b22, 0)
     renderer.clear()
@@ -317,8 +319,13 @@ function photograph(renderer, geometries, bough, { size, across, metres = 1, lis
       for (const m of meshes) scene.remove(m)
     }
     t.viewport.set(0, 0, w, h)
+    // Kept without the depth, which was only needed for taking the picture.
+    pass(renderer, copy, to)
   }
   renderer.setRenderTarget(null)
+  renderer.setClearColor(clear, 0)
+  t.dispose()
+  spent.push(copy, ...mats.flat(), ...plain)
   return { uColour: { value: colour.texture }, uShape: { value: shape.texture }, uCells: { value: list.length } }
 }
 // One card shows a picture, turned to face you. Far off, sun, shade and haze hardly change across a
@@ -490,9 +497,10 @@ export class Forest {
     const { world } = this, [, middle, singles, groves] = this.reach, all = world.blocks.flat().filter((t) => !t.rock)
     const plane = new T.PlaneGeometry(1, 1), cones = new T.ShaderMaterial({ uniforms: base, vertexShader: DEPTH_VERTEX, fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }', side: T.DoubleSide })
     this.tiles = []
+    const spent = [], pictures = {} // the woods beyond the map look at the same ones
     const layer = (name, models, from, to, band, tile, items, defines) => {
       const material = new T.ShaderMaterial({
-        uniforms: { ...base, ...photograph(stage.renderer, models, bough, GROUPS[name]), uFade: { value: new T.Vector2(from, to) }, uBand: { value: band }, uWide: { value: GROUPS[name].across }, uFarSun: SNOW_DATA.uFarSun },
+        uniforms: { ...base, ...(pictures[name] ||= photograph(stage.renderer, models, bough, spent, GROUPS[name])), uFade: { value: new T.Vector2(from, to) }, uBand: { value: band }, uWide: { value: GROUPS[name].across }, uFarSun: SNOW_DATA.uFarSun },
         vertexShader: CARD_VERTEX, fragmentShader: CARD_FRAGMENT, defines,
       })
       if (name === 'few') this.few = material.uniforms
@@ -538,6 +546,7 @@ export class Forest {
           m.matrixAutoUpdate = false
           stage.distant.add(m)
         }
+        release(g)
         stage.scene.add(mesh)
         // On phones the furthest are only in the panorama.
         if (stage.quality.lite && name !== 'one') mesh.layers.set(defines.OUTSIDE ? BEYOND : FAR_OFF)
@@ -551,6 +560,7 @@ export class Forest {
     layer('many', simple, groves, 1e6, 1, 512, this.#groves(all, 4), { ...inside, FADE_IN: (groves * spread).toFixed(1), GROVE: 1 })
     // Forests on the ranges beyond the map.
     layer('many', simple, 1, 1e6, 1, 2048, world.beyond || [], { SHADE_WOOD: '1.0', SHADE_SUN: FAR_SUN('iAt.xz'), IN_MAP: '0.0', FADE_IN: '1.0', GROVE: 1, OUTSIDE: 1 })
+    for (const x of spent) x.dispose()
     this.turn = 0
     this.from = new T.Vector3(1e9, 0, 0)
   }

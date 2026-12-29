@@ -4,7 +4,7 @@
 // ever renewed. The other holds the rest, in front of it. Both remember how far away everything in
 // them is, so they can be shifted to fit as you move on.
 import * as T from 'three'
-import { U, COMMON, SKY } from './light.js'
+import { U, COMMON, SKY, paste, forgetDepth } from './light.js'
 import { min, max, floor, PI } from './math.js'
 import { SIDES, WIDE, NEAR, BEYOND as OUTSIDE, drift, inView, need } from './renew.js'
 
@@ -22,8 +22,10 @@ class Dome {
   // that are fading out.
   constructor(stage, layer, size, near, prepare, rows, sky) {
     Object.assign(this, { stage, layer, size, prepare, rows })
-    this.target = new T.WebGLRenderTarget(size * 3, size * rows, { type: T.HalfFloatType, generateMipmaps: false })
-    this.target.scissorTest = true
+    this.target = new T.WebGLRenderTarget(size * 3, size * rows, { type: T.HalfFloatType, generateMipmaps: false, depthBuffer: false })
+    stage.renderer.setRenderTarget(this.target)
+    stage.renderer.clear()
+    this.small = this.#easel(size / PARTS)
     this.camera = new T.PerspectiveCamera((Math.atan(WIDE) * 360) / Math.PI, 1, near, 42000)
     this.camera.layers.set(layer)
     this.frustum = new T.Frustum()
@@ -67,26 +69,30 @@ class Dome {
     this.mesh.renderOrder = 30
     stage.scene.add(this.mesh)
   }
+  // Each piece is drawn on its own, then copied to its place.
+  #easel(n) {
+    return new T.WebGLRenderTarget(n, n, { type: T.HalfFloatType, generateMipmaps: false })
+  }
   #place(slot) {
     return new T.Vector2((slot % 3) / 3, floor(slot / 3) / this.rows)
   }
   // One quarter of a side, seen from `from`, or all of it: after a jump that takes far fewer draws.
   part(side, slot, from, part = -1) {
-    const { camera, target, frustum, stage, size } = this, r = stage.renderer, parts = part < 0 ? 1 : PARTS, n = size / parts, i = max(part, 0) % parts, j = floor(max(part, 0) / parts)
+    const { camera, frustum, stage, size } = this, r = stage.renderer, target = part < 0 ? (this.large ||= this.#easel(size)) : this.small, parts = part < 0 ? 1 : PARTS, n = size / parts, i = max(part, 0) % parts, j = floor(max(part, 0) / parts)
     camera.position.copy(from)
     camera.up.copy(side.up)
     camera.lookAt(from.x + side.to.x, from.y + side.to.y, from.z + side.to.z)
     camera.setViewOffset(size, size, i * n, (parts - 1 - j) * n, n, n)
     camera.updateMatrixWorld()
     frustum.setFromProjectionMatrix(this.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
-    const x = (slot % 3) * size + i * n, y = floor(slot / 3) * size + j * n, pixel = U.uPixel.value
-    target.viewport.set(x, y, n, n)
-    target.scissor.set(x, y, n, n)
+    const pixel = U.uPixel.value
     U.uPixel.value = (2 * WIDE) / size
     this.prepare(from, frustum)
     r.setRenderTarget(target)
     r.clear()
     stage.render(stage.lists[this.layer], camera)
+    forgetDepth(r)
+    paste(r, target, this.target, (slot % 3) * size + i * n, floor(slot / 3) * size + j * n)
     this.prepare(null)
     U.uPixel.value = pixel
   }
@@ -99,6 +105,8 @@ class Dome {
       s.light = now
       this.part(s, s.slot, s.from)
     }
+    this.large.dispose()
+    this.large = null
   }
   // Show the new picture of this side, slowly.
   swap(side, slot, from, clock, now) {

@@ -133,4 +133,13 @@ assert.equal(p.pixels, 273000)
 p.fit(...limits(844, 390, 2, low))
 play(p, 60, 2, 10)
 assert.equal(p.pixels, 740610)
+{ // Saving the battery: a steady 30, however easy it would be to do more.
+  const q = new Pace(5e5, 3e5, 8e5)
+  q.spare(true)
+  for (let i = 0; i < 3000; i++) q.frame(33.3, 3)
+  assert.ok(q.steady && !q.due(16, 0) && q.due(33, 0))
+  q.spare(false)
+  for (let i = 0; i < 300 && q.steady; i++) q.frame(33.3, 3)
+  assert.ok(!q.steady, 'and back to full speed soon after')
+}
 console.log('Sharpness: all checks passed')

@@ -16,7 +16,7 @@ export function limits(w, h, density, { least, most, ratio }) {
 export class Pace {
   // How many pixels to draw: to begin with, at least and at most.
   constructor(pixels, least, most) {
-    Object.assign(this, { pixels, least, most, steady: false, sum: 0, n: 0, code: 0, rest: 0, good: 0, late: 0, patience: 4000, hold: 0, tried: null, since: 0, wait: SOON, trial: null, fails: 0 })
+    Object.assign(this, { pixels, least, most, steady: false, sum: 0, n: 0, code: 0, rest: 0, good: 0, late: 0, patience: 4000, hold: 0, tried: null, since: 0, wait: SOON, trial: null, fails: 0, thrifty: false })
     this.fit(least, most)
   }
   // The page has another size: other limits, and what was tried before no longer compares.
@@ -30,6 +30,13 @@ export class Pace {
   // A new run is another chance: have a go at full speed soon.
   again() {
     if (this.steady && this.since > 5000) this.wait = min(this.wait, this.since + 3000)
+  }
+  // To save the battery: never more than 30 frames a second.
+  spare(on) {
+    if (on === this.thrifty) return
+    this.thrifty = on
+    if (on) this.#settle()
+    else this.again()
   }
   // Is it time for a picture? `last`: when the last one was drawn (ms).
   due(now, last) {
@@ -104,7 +111,7 @@ export class Pace {
     this.late = max(0, this.late - time)
     // How long the frames take says nothing at 30 a second, so only a try can tell whether 60 would
     // do. Not if our own code alone is too slow for that, and with a coarser picture to make it easy.
-    if (this.steady && calm && this.since > this.wait && work < 13) {
+    if (this.steady && !this.thrifty && calm && this.since > this.wait && work < 13) {
       const back = this.pixels
       this.steady = false
       const change = this.#to(this.fails ? this.least : back * 0.55)

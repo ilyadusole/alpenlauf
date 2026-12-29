@@ -3,6 +3,7 @@
 // tracks you see from the lift. Both wrap round, so nothing has to be copied as you move.
 import * as T from 'three'
 import { SNOW_DATA } from './terrain.js'
+import { paste } from './light.js'
 import { min, max, floor } from './math.js'
 
 const LIMIT = 400
@@ -164,20 +165,14 @@ class Slump {
           gl_FragColor = vec4(max(r, 0.0), g, mix(c.b, (a.b + b.b + d.b + e.b) * 0.25, 0.1 * loose), max(c.a, loose * 0.96 * step(0.02, move + r)));
         }`,
     }))
-    const back = new T.InstancedBufferGeometry()
-    back.setAttribute('position', plane.attributes.position)
-    back.setIndex(plane.index)
-    // Where the patch hangs over a border of the map, it comes in again on the other side.
-    back.setAttribute('aSide', new T.InstancedBufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), 2))
-    back.instanceCount = 4
-    this.back = new T.Mesh(back, new T.ShaderMaterial({
-      ...flat,
-      uniforms: { uFrom: { value: this.target.texture }, uAt: this.at, uPart: { value: n / map.pixels } },
-      vertexShader: 'attribute vec2 aSide; uniform vec2 uAt; uniform float uPart; varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4((uAt + vUv * uPart - aSide) * 2.0 - 1.0, 0.0, 1.0); }',
-      fragmentShader: 'precision highp float; uniform sampler2D uFrom; varying vec2 vUv; void main() { gl_FragColor = texture2D(uFrom, vUv); }',
-    }))
-    this.settle.frustumCulled = this.back.frustumCulled = false
+    this.settle.frustumCulled = false
     this.due = 0
+  }
+  // Put the patch back. Where it hangs over a border of the map, it comes in again on the other side.
+  #back() {
+    const { map, pixels: n, target } = this, P = map.pixels, x = Math.round(this.at.value.x * P), y = Math.round(this.at.value.y * P), w = min(n, P - x), h = min(n, P - y)
+    for (const [x1, wide, x0] of [[x, w, 0], [0, n - w, w]])
+      for (const [y1, high, y0] of [[y, h, 0], [0, n - h, h]]) if (wide > 0 && high > 0) paste(map.renderer, target, map.target, x1, y1, wide, high, x0, y0)
   }
   run(x, z, dt) {
     const { map } = this, P = map.pixels, r = map.renderer, whole = (v) => {
@@ -191,8 +186,7 @@ class Slump {
     for (; this.due >= 1; this.due--) {
       r.setRenderTarget(this.target)
       r.render(this.settle, map.camera)
-      r.setRenderTarget(map.target)
-      r.render(this.back, map.camera)
+      this.#back()
     }
   }
 }
@@ -204,6 +198,7 @@ export class Deform {
     SNOW_DATA.uNearDig.value = this.near.target.texture
     SNOW_DATA.uFarDig.value = this.far.target.texture
     this.fallen = 0
+    this.old = this.turn = 0
     this.slump = new Slump(this.near)
     this.loose = 0 // seconds of settling still to do
   }
@@ -231,6 +226,10 @@ export class Deform {
       this.slump.run(x - vx * k, z - vz * k, dt)
     }
     this.near.draw(less)
-    this.far.draw(less * 3)
+    // Nobody looks closely at the wide map, so it can wait until there is something worth drawing.
+    this.old += less
+    if (++this.turn % 5 && this.far.count < LIMIT / 2) return
+    this.far.draw(this.old * 3)
+    this.old = 0
   }
 }

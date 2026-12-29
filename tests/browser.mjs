@@ -72,10 +72,63 @@ const tests = [
     assert.ok(!(await page.isVisible('#pause')))
     await run(page, 30)
     assert.notDeepEqual(await page.evaluate(() => [lauftal.p.speed, lauftal.p.x, lauftal.p.z]), before)
+    // After a long hiccup the game goes on from where it was, and doesn't try to catch up.
+    const far = await page.evaluate(() => {
+      const { x, z, speed } = lauftal.p
+      lauftal.tick(5)
+      return [Math.hypot(lauftal.p.x - x, lauftal.p.z - z), speed]
+    })
+    assert.ok(far[0] < far[1] * 0.11 + 0.2, 'no more than a tenth of a second at once')
     await page.keyboard.press('KeyM')
     assert.ok(await page.isVisible('#map'))
     await page.keyboard.press('Escape')
     assert.ok(!(await page.isVisible('#map')))
+  }),
+  () => visit('a lost picture brings you back', async (page, ready) => {
+    await dropIn(page)
+    await run(page, 200)
+    const before = await page.evaluate(() => {
+      lauftal.session.points = 321
+      return [lauftal.p.safe.x, lauftal.p.safe.z]
+    })
+    await page.evaluate(() => {
+      window.old = true
+      lauftal.stage.renderer.getContext().getExtension('WEBGL_lose_context').loseContext()
+    })
+    await page.waitForSelector('#gone', { state: 'visible', timeout: 1000 })
+    await page.waitForFunction(() => !window.old, null, { timeout: 10000 })
+    await ready()
+    const after = await page.evaluate(() => [lauftal.mode, lauftal.p.x, lauftal.p.z, lauftal.session.points])
+    assert.equal(after[0], 'ski')
+    assert.ok(Math.hypot(after[1] - before[0], after[2] - before[1]) < 3, 'the same place')
+    assert.equal(after[3], 321)
+  }),
+  () => visit('other graphics while on a lift', async (page, ready) => {
+    await page.evaluate(() => {
+      window.old = true
+      lauftal.board(lauftal.world.lines[0])
+      for (let i = 0; i < 300; i++) lauftal.tick(1 / 30, false)
+    })
+    const before = await page.evaluate(() => [lauftal.p.x, lauftal.p.z])
+    await page.keyboard.press('KeyP')
+    await page.evaluate(() => document.querySelector('[data-tier=medium]').click())
+    await page.waitForFunction(() => !window.old, null, { timeout: 10000 })
+    await ready()
+    await page.evaluate(() => lauftal.tick(1 / 30, false))
+    const after = await page.evaluate(() => [lauftal.mode, lauftal.p.x, lauftal.p.z])
+    assert.equal(after[0], 'ride')
+    assert.ok(Math.hypot(after[1] - before[0], after[2] - before[1]) < 12, 'the same place: ' + [before, after])
+  }),
+  () => visit('many resizes, one new picture', async (page) => {
+    const made = () => page.evaluate(() => lauftal.stage.main.texture.uuid)
+    const first = await made()
+    await page.evaluate(() => { for (let i = 0; i < 10; i++) dispatchEvent(new Event('resize')) })
+    await page.waitForTimeout(350)
+    assert.equal(await made(), first, 'the same size needs no new picture')
+    await page.setViewportSize({ width: 300, height: 500 })
+    await page.waitForTimeout(350)
+    assert.notEqual(await made(), first)
+    await run(page, 2)
   }),
   () => visit('leaving the page', async (page) => {
     await dropIn(page)

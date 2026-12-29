@@ -82,6 +82,7 @@
           <div><dt>Outfit</dt><dd><button id="outfit" class="quiet"></button></dd></div>
           <div><dt>Sound</dt><dd><button id="sound" class="quiet"></button></dd></div>
           <div><dt>Frame times</dt><dd><button id="meter" class="quiet"></button></dd></div>
+          <div><dt>Frames</dt><dd><button id="spare" class="quiet"></button></dd></div>
           <div class="broad"><dt>Graphics (lower runs smoother)</dt><dd><div class="tiers" role="group" aria-label="Graphics"><button data-tier="low">Low</button><button data-tier="medium">Medium</button><button data-tier="high">High</button></div></dd></div>
         </dl>
         <div id="frames" hidden>
@@ -106,6 +107,11 @@
         <p class="fine">A gamepad works too. The resort of Lauftal is invented. <a href="credits.html">Credits</a>. Build <span id="build"></span></p>
       </div>
     </section>
+
+    <div id="gone" role="alertdialog" aria-labelledby="gonewhat" hidden>
+      <p id="gonewhat"><b>The picture was lost</b>Your device took back the graphics memory. The game starts again where you were.</p>
+      <button id="restart" class="sign">Start again</button>
+    </div>
 
     <section id="map" class="panel" aria-label="Piste map">
       <div class="card">
