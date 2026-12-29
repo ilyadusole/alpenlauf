@@ -23,7 +23,7 @@
       <p class="name">Alpenlauf</p>
       <p id="loading" role="status">Loading</p>
       <div class="track"><i id="bar"></i></div>
-      <button id="again" class="sign" hidden>Try again</button>
+      <button id="retry" class="sign" hidden>Try again</button>
     </div>
 
     <main id="lobby">
@@ -114,12 +114,12 @@
       <button id="restart" class="sign">Start again</button>
     </div>
 
-    <section id="map" class="panel" aria-label="Piste map">
+    <section id="map" class="panel" aria-label="Piste map" tabindex="-1">
       <div class="card">
         <header><h2>Lauftal</h2><p id="tally"></p><button id="closemap" class="plain">Close</button></header>
-        <div class="split">
+        <div class="split" tabindex="-1">
           <div id="sheet"><canvas id="chart" role="img" aria-label="Map of the runs and lifts"></canvas></div>
-          <div id="list"></div>
+          <div id="list" tabindex="-1"></div>
         </div>
       </div>
     </section>

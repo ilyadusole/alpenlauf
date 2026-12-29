@@ -3,8 +3,9 @@ import { clamp, max, abs } from './math.js'
 
 const KEYS = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'tuck', ArrowUp: 'tuck', KeyS: 'brake', ArrowDown: 'brake', Space: 'jump', ShiftLeft: 'sharp', ShiftRight: 'sharp' }
 export class Input {
-  // `press(name)` is called for everything that happens once.
-  constructor(surface, press) {
+  // `press(name)` is called for everything that happens once. `playing()`: is it the skier who
+  // gets the keys, or a menu?
+  constructor(surface, press, playing) {
     this.held = new Set()
     this.state = { steer: 0, tuck: 0, brake: 0, jump: false, sharp: false }
     this.touch = { steer: 0 }
@@ -15,8 +16,8 @@ export class Input {
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return
       if (KEYS[e.code]) {
-        // Space and Enter still work the buttons of the menus.
-        if (e.target.tagName === 'BUTTON' && e.code === 'Space') return
+        // In a menu the arrows scroll, and Space and Enter work the buttons.
+        if (!playing() || (e.target.tagName === 'BUTTON' && e.code === 'Space')) return
         this.held.add(KEYS[e.code])
         e.preventDefault()
         if (!e.repeat && e.code === 'Space') press('jump')
@@ -24,6 +25,11 @@ export class Input {
     })
     addEventListener('keyup', (e) => this.held.delete(KEYS[e.code]))
     addEventListener('blur', () => this.clear())
+    // A button clicked while skiing keeps the focus, and would get the next Space instead of the skier.
+    document.addEventListener('click', (e) => {
+      const b = e.detail > 0 && e.target.closest?.('button')
+      if (b && (playing() || b.closest('#hud, #prompt'))) b.blur()
+    })
     // Left thumb steers anywhere on the left half. A mouse drag looks round.
     this.drag = { id: null, from: 0, mouse: null }
     const d = this.drag
@@ -87,10 +93,23 @@ export class Input {
     this.drag.id = this.drag.mouse = null
     this.look.on = false
   }
+  #gamepad() {
+    return navigator.getGamepads?.().find?.((p) => p?.connected && p.mapping === 'standard')
+  }
+  // The buttons that do something once. Asked for in every frame, so that they also close what they opened.
+  buttons() {
+    const pad = this.#gamepad()
+    if (!pad) return void (this.pad = {})
+    for (const [i, name] of [[0, 'jump'], [1, 'lift'], [2, 'view'], [3, 'reset'], [8, 'map'], [9, 'pause']]) {
+      const on = (pad.buttons[i]?.value || 0) > 0.5
+      if (on && !this.pad[i]) this.press(name)
+      this.pad[i] = on
+    }
+  }
   read(dt) {
     const h = (k) => (this.held.has(k) || this.held.has('t-' + k) ? 1 : 0), s = this.state
     let steer = h('right') - h('left') || this.touch.steer, tuck = h('tuck'), brake = h('brake'), jump = !!h('jump'), sharp = !!h('sharp')
-    const pad = navigator.getGamepads?.().find?.((p) => p?.connected && p.mapping === 'standard')
+    const pad = this.#gamepad()
     if (pad) {
       const b = (i) => pad.buttons[i]?.value || 0, x = pad.axes[0]
       if (abs(x) > 0.14) steer = clamp(x * 1.1, -1, 1)
@@ -99,11 +118,6 @@ export class Input {
       jump ||= b(0) > 0.5
       sharp ||= b(5) > 0.5
       if (abs(pad.axes[2]) > 0.18) this.look.x += pad.axes[2] * dt * 2
-      for (const [i, name] of [[0, 'jump'], [1, 'lift'], [2, 'view'], [3, 'reset'], [8, 'map'], [9, 'pause']]) {
-        const on = b(i) > 0.5
-        if (on && !this.pad[i]) this.press(name)
-        this.pad[i] = on
-      }
     }
     if (!this.look.on) {
       const k = Math.exp(-dt * 2.2)

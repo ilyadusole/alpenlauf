@@ -56,6 +56,84 @@ const run = (page, frames) => page.evaluate((n) => {
 }, frames)
 
 const tests = [
+  () => visit('a run to the bottom, twice', async (page) => {
+    await dropIn(page)
+    for (const [t, says] of [[100, /1:40\.0/], [59.97, /1:00\.0.*0:40\.0 faster/s]]) {
+      await page.evaluate((t) => {
+        const { world } = lauftal, r = world.runs[0], q = world.onRun(r, r.length - 60)
+        lauftal.dropIn(r)
+        const a = lauftal.attempt
+        lauftal.tick(1 / 60, false)
+        Object.assign(lauftal.p, { x: q.x, z: q.z, y: world.height(q.x, q.z) })
+        Object.assign(a, { t, going: true, done: r.length, s: r.length - 60 })
+        for (let k = 0; k < 900 && lauftal.attempt; k++) {
+          Object.assign(lauftal.p, { x: lauftal.p.x * 0.99, z: -95 + (lauftal.p.z + 95) * 0.99 })
+          a.t = t
+          lauftal.tick(1 / 60, false)
+        }
+      }, t)
+      assert.match(await page.textContent('#result'), says)
+    }
+  }),
+  () => visit('keys and gamepad: skier or menu', async (page) => {
+    await page.evaluate(() => {
+      window.pressed = []
+      navigator.getGamepads = () => [{ connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ value: +pressed.includes(i) })) }]
+    })
+    const pad = async (i) => {
+      for (const on of [[i], []]) await page.evaluate((on) => {
+        window.pressed = on
+        lauftal.tick(1 / 60, false)
+      }, on)
+    }
+    await dropIn(page)
+    // The same button opens and closes.
+    for (const [i, panel] of [[9, '#pause'], [8, '#map']]) for (const open of [true, false]) {
+      await pad(i)
+      assert.equal(await page.isVisible(panel), open, `button ${i}: ${panel} ${open ? 'opens' : 'closes'}`)
+    }
+    // Space belongs to the skier, also after a click on a button of the display.
+    const view = () => page.evaluate(() => lauftal.eye.view), held = () => page.evaluate(() => [...lauftal.input.held])
+    await page.click('#viewbtn')
+    const now = await view()
+    await page.keyboard.down('Space')
+    assert.deepEqual(await held(), ['jump'])
+    await page.keyboard.up('Space')
+    assert.equal(await view(), now)
+    // In a menu the arrows scroll.
+    await page.keyboard.press('KeyM')
+    await page.keyboard.press('ArrowDown')
+    await page.waitForFunction(() => [...document.querySelectorAll('#map, .split, #list')].some((e) => e.scrollTop > 0), null, { timeout: 3000 })
+    assert.deepEqual(await held(), [])
+    await page.keyboard.press('KeyM')
+    // And Space on the map leaves the lift alone.
+    await page.evaluate(() => {
+      lauftal.board(lauftal.world.lines[0])
+      lauftal.tick(1 / 60, false)
+    })
+    await page.keyboard.press('KeyM')
+    await page.keyboard.press('Space')
+    assert.equal(await page.evaluate(() => lauftal.ride.jumped), false)
+    await page.keyboard.press('KeyM')
+    await page.keyboard.press('Space')
+    assert.equal(await page.evaluate(() => lauftal.ride.jumped), true)
+  }),
+  () => visit('back to the last safe spot', async (page) => {
+    assert.deepEqual(await page.evaluate(() => {
+      const ids = [...document.querySelectorAll('[id]')].map((e) => e.id)
+      return ids.filter((id, i) => ids.indexOf(id) !== i)
+    }), [], 'every id is there once')
+    await dropIn(page)
+    const [x, z] = await page.evaluate(() => {
+      const s = lauftal.p.safe
+      lauftal.p.x += 40
+      return [s.x, s.z]
+    })
+    await page.keyboard.press('KeyP')
+    await page.click('#again')
+    await page.waitForFunction(([x, z]) => Math.hypot(lauftal.p.x - x, lauftal.p.z - z) < 1, [x, z], { timeout: 5000 })
+    assert.ok(!(await page.isVisible('#pause')))
+  }),
   () => visit('up a lift and out at the top', async (page) => {
     await dropIn(page)
     for (const kind of ['gondola', 'chair_lift', 'button']) {
@@ -87,7 +165,7 @@ const tests = [
     await page.waitForFunction(() => document.body.classList.contains('failed'), null, { timeout: 60000 })
     assert.match(await page.textContent('#loading'), /far\.bin/)
     await page.unroute('**/world/far.bin')
-    await page.click('#again')
+    await page.click('#retry')
     await ready()
   }, { expect: /far\.bin|ERR_FAILED/ }),
   () => visit('without its pictures', async (page, ready) => {

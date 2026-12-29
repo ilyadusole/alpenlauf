@@ -25,7 +25,7 @@ h1, h2, .name, #speed, .big { font-family: Peak, "Arial Narrow", Arial, sans-ser
 #cover .track i { display: block; height: 100%; background: var(--signal); transform-origin: left; transform: scaleX(0); transition: transform .3s }
 .ready #cover { opacity: 0; visibility: hidden }
 .failed .track { display: none }
-#again { justify-self: start; margin-top: 14px }
+#retry { justify-self: start; margin-top: 14px }
 
 /* Buttons are cut like the arrows on a piste sign. */
 .sign { background: var(--signal); color: #fff; font-size: 21px; padding: 13px 40px 13px 22px; clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 50%, calc(100% - 20px) 100%, 0 100%); min-height: 52px }
@@ -142,6 +142,7 @@ tr + tr { border-top: 1.5px solid #d3e1ec }
 .pin { position: absolute; width: 52px; height: 52px; transform: translate(-50%, -50%); border-radius: 50% }
 .pin::before { content: ""; position: absolute; inset: 13px; border-radius: 50%; border: 4px solid var(--signal); background: #ffffff60 }
 .pin:hover::before { background: var(--signal) }
+#map:focus, .split:focus, #list:focus { outline: none }
 #list { overflow: auto; max-height: calc(100dvh - 130px); overscroll-behavior: contain }
 #list h3 { font-size: 17px; margin: 14px 0 5px } #list h3:first-child { margin-top: 0 }
 #list button { display: flex; width: 100%; align-items: center; gap: 10px; text-align: left; padding: 6px 8px; background: #fff; margin-bottom: 4px; min-height: 48px }

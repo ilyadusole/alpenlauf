@@ -343,7 +343,7 @@ async function start() {
       const old = saved.best[a.run.n], best = !old || a.t < old, m = medal(a.run, a.t)
       if (best) saved.best[a.run.n] = Math.round(a.t * 10) / 10
       const n = Object.keys(saved.best).length
-      html = `<h2><i class="disc ${a.run.colour}">${a.run.n}</i>${escape(a.run.name)}</h2><p class="big">${minutes(a.t)}${m ? `<em class="medal ${m}">${m}</em>` : ''}</p><p>${best ? (old ? `${time(old - a.t)} faster than before` : 'First time down') : `Best ${time(old)}`}</p><p>${Math.round(a.top * 3.6)} km/h top speed, ${session.points - a.points} points</p><p>${n} of ${world.runs.length} runs skied</p>`
+      html = `<h2><i class="disc ${a.run.colour}">${a.run.n}</i>${escape(a.run.name)}</h2><p class="big">${minutes(a.t)}${m ? `<em class="medal ${m}">${m}</em>` : ''}</p><p>${best ? (old ? `${minutes(old - a.t)} faster than before` : 'First time down') : `Best ${minutes(old)}`}</p><p>${Math.round(a.top * 3.6)} km/h top speed, ${session.points - a.points} points</p><p>${n} of ${world.runs.length} runs skied</p>`
     } else html = `<h2>Back at the base</h2><p class="big">${metres(p.descent)} down</p><p>${metres(p.distance)} skied, ${Math.round(p.top * 3.6)} km/h top speed</p><p>Stay on one run from top to bottom to set a time.</p>`
     $('result').innerHTML = html
     $('result').classList.add('on')
@@ -389,9 +389,11 @@ async function start() {
       if (mapOpen) showMap()
       else document.activeElement?.blur()
       refresh()
+      // The arrow keys scroll whatever has the focus.
+      if (mapOpen) [$('map'), document.querySelector('.split'), $('list')].find((e, i) => i > 1 || e.scrollHeight > e.clientHeight + 1).focus({ preventScroll: true })
     },
     view() {
-      if (mode !== 'ski' || paused) return
+      if (mode !== 'ski' || paused || mapOpen) return
       saved.view = eye.view = cycle(VIEWS, eye.view)
       eye.cut()
       save()
@@ -427,7 +429,7 @@ async function start() {
       }
     },
     jump() {
-      if (mode === 'ride') skipRide()
+      if (mode === 'ride' && !paused && !mapOpen) skipRide()
     },
     reset() {
       if (mode !== 'ski' || paused || mapOpen) return
@@ -440,7 +442,7 @@ async function start() {
       })
     },
   }
-  const input = new Input($('view'), (name) => act[name]?.())
+  const input = new Input($('view'), (name) => act[name]?.(), () => mode !== 'lobby' && !paused && !mapOpen)
 
   // The piste map, with every top as a button.
   const ctx = $('chart').getContext('2d')
@@ -811,6 +813,7 @@ async function start() {
   let last = 0
   const look = new T.Vector3()
   function tick(dt, draw = true) {
+    input.buttons()
     stage.renderer.info.reset()
     clock += dt
     const still = paused || (mapOpen && mode !== 'lobby'), move = still ? 0 : dt
@@ -905,7 +908,7 @@ start().catch((e) => {
   console.error(e)
   document.body.classList.add('failed')
   // Another try may help with the connection, but not with the graphics.
-  $('again').hidden = !e.missing
-  $('again').onclick = () => location.reload()
+  $('retry').hidden = !e.missing
+  $('retry').onclick = () => location.reload()
   $('loading').textContent = e.missing ? `The mountain did not load (${e.missing}). Check your connection.` : /float/.test(e.message) ? 'The graphics of this device are too old for the game.' : /WebGL/.test(e.message) ? 'This browser has WebGL 2 switched off. Turn on hardware acceleration and reload.' : /2D/.test(e.message) ? 'This browser does not let the game paint its pictures. A privacy setting or add-on may be blocking it.' : 'The game could not start: ' + e.message
 })
