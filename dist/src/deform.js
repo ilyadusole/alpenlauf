@@ -11,13 +11,14 @@ const LIMIT = 400
 // Snow lighter than this falls back into a hole. Denser snow stands (see `soft` in the stamps).
 const LOOSE = 0.66
 export const NEAR = 32 // m across; has to divide 64, see vLocal in terrain.js
-class Map2 {
-  constructor(renderer, size, pixels) {
+export class Map2 {
+  // `format`: with only the red channel it keeps the depth, and nothing of heaps, edges and loose snow.
+  constructor(renderer, size, pixels, format = T.RGBAFormat) {
     this.renderer = renderer
     this.size = size
     this.pixels = pixels
     this.x = this.z = null
-    this.target = new T.WebGLRenderTarget(pixels, pixels, { type: T.HalfFloatType, depthBuffer: false, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, minFilter: T.LinearFilter, magFilter: T.LinearFilter })
+    this.target = new T.WebGLRenderTarget(pixels, pixels, { format, type: T.HalfFloatType, depthBuffer: false, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, minFilter: T.LinearFilter, magFilter: T.LinearFilter })
     this.ends = new T.InstancedBufferAttribute(new Float32Array(LIMIT * 4), 4)
     this.shape = new T.InstancedBufferAttribute(new Float32Array(LIMIT * 4), 4)
     this.light = new T.InstancedBufferAttribute(new Float32Array(LIMIT), 1)
@@ -241,7 +242,8 @@ class Slump {
 export class Deform {
   constructor(renderer, quality) {
     this.near = new Map2(renderer, NEAR, quality.dig)
-    this.far = new Map2(renderer, 512, quality.dig)
+    // From far away only the depth shows, and that takes a quarter of the memory.
+    this.far = new Map2(renderer, 512, quality.dig, T.RedFormat)
     SNOW_DATA.uNearDig.value = this.near.target.texture
     SNOW_DATA.uFarDig.value = this.far.target.texture
     this.fallen = 0

@@ -806,6 +806,45 @@ const tests = [
       return { draws, depth: snow[0] }
     })
     assert.ok(dense.draws === 0 && dense.depth > 0.3, JSON.stringify(dense))
+    // The map of tracks far off keeps one number for each place. It has to be the same one as with four.
+    const wide = await page.evaluate(async () => {
+      const { Map2 } = await import('./src/deform.js'), { RedFormat } = await import('three'), { renderer } = lauftal.stage, gl = renderer.getContext(), N = 1024
+      const maps = [new Map2(renderer, 512, N), new Map2(renderer, 512, N, RedFormat)], out = [], bits = []
+      const compare = (name) => {
+        const [four, one] = maps.map((m) => {
+          const all = new Float32Array(N * N * 4)
+          renderer.setRenderTarget(m.target)
+          bits.push([gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE, ...[gl.RED_BITS, gl.GREEN_BITS, gl.BLUE_BITS, gl.ALPHA_BITS].map((b) => gl.getParameter(b))].join(' '))
+          gl.readPixels(0, 0, N, N, gl.RGBA, gl.FLOAT, all)
+          return all.filter((_, i) => i % 4 === 0)
+        })
+        renderer.setRenderTarget(null)
+        out.push({ name, tracks: four.filter((v) => v > 0).length, differ: four.filter((v, i) => v !== one[i]).length })
+      }
+      for (const m of maps) {
+        m.centre(0, 0)
+        for (let i = 0; i < 600; i++) {
+          const at = (t) => [80 * Math.sin(0.025 * t), 60 * Math.sin(0.05 * t)], big = i % 9 === 0
+          m.add(...at(i), ...at(i + 1), big ? 0.5 : 0.16, big ? 0.3 : 0.425, 0, 0, 1)
+          if (i % 5 === 4) m.draw(0)
+        }
+        // Across the seam where the map wraps round.
+        m.add(-3, 40, 3, 41, 0.3, 0.3, 0, 0, 1)
+        m.draw(0)
+      }
+      compare('tracks')
+      for (const m of maps) m.draw(0.009)
+      compare('snowfall')
+      for (const m of maps) m.centre(224, -224)
+      compare('moved on')
+      for (const m of maps) m.centre(-800, 900)
+      compare('somewhere else')
+      for (const m of maps) m.target.dispose()
+      return { out, bits: [...new Set(bits)], error: gl.getError(), used: lauftal.stage.renderer && (await import('./src/terrain.js')).SNOW_DATA.uFarDig.value.format === RedFormat }
+    })
+    assert.ok(wide.out.every((o) => o.differ === 0) && wide.out[0].tracks > 1500 && wide.out[2].tracks < wide.out[1].tracks && wide.out[3].tracks === 0, JSON.stringify(wide))
+    assert.ok(wide.error === 0 && wide.used, JSON.stringify(wide))
+    assert.deepEqual(wide.bits, ['true 16 16 16 16', 'true 16 0 0 0'])
   }, { draw: true }),
   () => visit('turning the phone', async (page) => {
     await dropIn(page)
