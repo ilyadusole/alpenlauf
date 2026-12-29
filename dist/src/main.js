@@ -780,10 +780,10 @@ async function start() {
       const s = v.snow, soft = (1 - s.hard) * (s.type === 'powder' ? 0.6 + 0.4 * s.light : 1), skid = abs(sin(v.slip)), depth = 0.006 + 0.075 * soft * soft + U.uFresh.value * 0.25 + abs(v.edge) * 0.025 * (0.3 + soft), width = v.crash ? 0.34 : 0.055 + 0.05 * soft + skid * 0.42 * clamp(v.speed / 6)
       // In powder the legs plough a trench, and the skis cut two ruts in its floor.
       const light = s.type === 'powder' ? s.light : 1, sink = v.sink || 0, mid = (q) => [(q[0][0] + q[1][0]) / 2, (q[0][1] + q[1][1]) / 2], from = mid(was), to = mid(now)
-      if (sink > 0.08) deform.groove(...from, ...to, 0.27 + 0.14 * sink + skid * 0.3, sink * 0.94, 0.05 + sink * 0.2, v.edge > 0.15 ? -1 : v.edge < -0.15 ? 1 : 0, light)
+      if (sink > 0.08) deform.groove(...from, ...to, mix(0.2, 0.27, light) + 0.14 * sink + skid * 0.3, sink * 0.94, 0.05 + sink * 0.2 + (1 - light) * (0.05 + 0.12 * abs(v.edge) + 0.1 * skid), v.edge > 0.15 ? -1 : v.edge < -0.15 ? 1 : 0, light)
       for (const k of [0, 1]) {
         const outer = (k ? 1 : -1) * v.edge < 0 ? 1 : 0.62
-        deform.groove(was[k][0], was[k][1], now[k][0], now[k][1], width, sink + depth * outer * (1 - 0.55 * skid), (sink > 0.08 ? 0 : 1) * depth * (0.35 + 0.8 * abs(v.edge) + skid), v.edge > 0.1 ? -1 : v.edge < -0.1 ? 1 : 0, light)
+        deform.groove(was[k][0], was[k][1], now[k][0], now[k][1], width, sink + depth * outer * (1 - 0.55 * skid), (sink > 0.08 ? 0 : 1) * depth * (0.45 + 1.2 * abs(v.edge) + 1.5 * skid), v.edge > 0.1 ? -1 : v.edge < -0.1 ? 1 : 0, light)
       }
     }
     was = v.air || v.rail ? null : now
@@ -804,7 +804,7 @@ async function start() {
     Object.assign(view, p, { x: mix(a.x, p.x, k), y: mix(a.y, p.y, k), z: mix(a.z, p.z, k), yaw: a.yaw + turnTo(a.yaw, p.yaw) * k })
     const s = p.snow
     if (!p.air && !p.crash && !p.rail) {
-      const v = p.speed, skid = abs(sin(p.slip)) * smooth(3, 10, v), bite = abs(p.edge) * smooth(6, 20, v), soft = s.type === 'powder' ? 0.55 + 0.45 * s.light : s.type === 'ice' ? 0 : 0.35 + min(0.4, U.uFresh.value * 2)
+      const v = p.speed, skid = abs(sin(p.slip)) * smooth(3, 10, v), bite = abs(p.edge) * smooth(6, 20, v), soft = s.type === 'powder' ? 0.12 + 0.88 * s.light : s.type === 'ice' ? 0 : 0.35 + min(0.4, U.uFresh.value * 2)
       const amount = clamp(bite * 0.75 + skid * 0.9 + p.brake * smooth(2, 9, v) * 0.8) * (s.type === 'ice' ? 0.35 : 0.65 + 0.35 * soft)
       if (amount > 0.05) powder.spray(p, amount, abs(p.slip) > 0.12 ? -Math.sign(p.slip) : p.edge > 0 ? -1 : 1, soft, dt)
       if (s.type === 'powder') powder.deep(p, dt)

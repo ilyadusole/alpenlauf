@@ -219,7 +219,7 @@ void main() {
   off *= 1.0 - 0.72 * trod;
   // Patches of light and of dense powder: see World.softness. Light snow lies in smooth pillows and
   // sparkles, dense snow is duller and shows its lumps.
-  float light = 0.5 + 0.5 * sin(p.x / 43.0 + 1.7 * sin(p.y / 67.0)) * sin(p.y / 49.0 + 1.9 * sin(p.x / 73.0)) + 0.16 * sin(p.x / 15.0 + 1.3 * sin(p.y / 21.0)) * sin(p.y / 17.0 + 1.5 * sin(p.x / 23.0));
+  float light = 0.43 + 0.68 * sin(p.x / 43.0 + 1.7 * sin(p.y / 67.0)) * sin(p.y / 49.0 + 1.9 * sin(p.x / 73.0)) + 0.16 * sin(p.x / 15.0 + 1.3 * sin(p.y / 21.0)) * sin(p.y / 17.0 + 1.5 * sin(p.x / 23.0));
   light = clamp(light + 0.22 * shade.b - 0.5 * surf.b - 0.6 * shade.a + 1.5 * uFresh, 0.0, 1.0);
   float plush = powder * light, dense = powder * (1.0 - light);
 
@@ -229,7 +229,7 @@ void main() {
   float good = (1.0 - smoothstep(0.12, 0.3, abs(length(piste.zw) - 1.0)));
   float groomed = on * good * (1.0 - smoothstep(0.02, 0.4, mogul)) * (1.0 - 0.85 * ice) * (1.0 - fresh * 0.94) * (1.0 - clamp(dug * 22.0 + scraped * 1.3, 0.0, 1.0)) * (1.0 - 0.6 * slush);
   if (groomed > 0.0) {
-    float K = 6.28318 / 0.17, u = piste.x + 0.03 * sin(p.x * 0.21) + 0.02 * vnoise(p * 0.8);
+    float K = 6.28318 / 0.125, u = piste.x + 0.03 * sin(p.x * 0.21) + 0.02 * vnoise(p * 0.8);
     float w = max(fwidth(u), 1e-5);
     float sharp = 1.0 - smoothstep(0.05, 0.13, w);
     float wave = u * K;

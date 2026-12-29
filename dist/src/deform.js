@@ -29,22 +29,30 @@ class Map2 {
       blendEquation: T.MaxEquation,
       uniforms: { uSize: { value: size } },
       vertexShader: /* glsl */ `
-        attribute vec4 aEnds, aShape; attribute float aLight; uniform float uSize; varying vec2 vP; varying vec4 vShape; varying float vLen, vLight;
+        attribute vec4 aEnds, aShape; attribute float aLight; uniform float uSize; varying vec2 vP, vAt; varying vec4 vShape; varying float vLen, vLight;
         void main() {
           vec2 a = aEnds.xy, d = aEnds.zw - a; float l = length(d); vec2 u = l > 1e-4 ? d / l : vec2(1.0, 0.0), n = vec2(-u.y, u.x);
           float r = aShape.x * 2.6 + 0.12;
           vP = vec2(position.x < 0.0 ? -r : l + r, position.y * r); vShape = aShape; vLen = l; vLight = aLight;
-          gl_Position = vec4((a + u * vP.x + n * vP.y) / uSize * 2.0 - 1.0, 0.0, 1.0);
+          vAt = a + u * vP.x + n * vP.y;
+          gl_Position = vec4(vAt / uSize * 2.0 - 1.0, 0.0, 1.0);
         }`,
       fragmentShader: /* glsl */ `
-        precision highp float; varying vec2 vP; varying vec4 vShape; varying float vLen, vLight;
+        precision highp float; varying vec2 vP, vAt; varying vec4 vShape; varying float vLen, vLight;
+        float h(vec2 p) { p = fract(mod(p, 512.0) * vec2(0.1031, 0.1137)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.y * 7.13); }
+        float lumps(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + 1.0), f.x), f.y); }
         void main() {
           float w = vShape.x, along = clamp(vP.x, 0.0, vLen), d = length(vec2(vP.x - along, vP.y)), side = sign(vP.y) * sign(vShape.w + 1e-6);
           // Hard snow keeps a clean edge. In powder the hole is a soft funnel from the start.
           float soft = smoothstep(0.1, 0.25, vShape.y) * (0.08 + 0.92 * smoothstep(0.1, 0.65, vLight));
           float dug = vShape.y * (1.0 - smoothstep(w * mix(0.62, 0.15, soft), w * mix(1.15, 1.75, soft), d));
+          // A ski on its edge cuts a steep wall on the inside of the turn. The floor climbs towards the
+          // outside, where the snow is thrown up in crumbs.
+          float turn = min(abs(vShape.w), 1.0), out1 = vP.y * sign(vShape.w + 1e-6) / w;
+          dug *= 1.0 - 0.55 * turn * (1.0 - soft) * smoothstep(-0.5, 1.0, out1);
+          float crumbs = lumps(vAt * 8.0) * 0.55 + lumps(vAt * 19.0) * 0.45;
           float on = step(0.0, vP.x) * step(vP.x, vLen);
-          float heap = abs(vShape.z) * on * smoothstep(w * 0.9, w * 1.35, d) * (1.0 - smoothstep(w * 1.4, w * 2.5 + 0.1, d)) * (abs(vShape.w) > 0.01 ? 0.3 + 0.7 * step(0.0, side) : 1.0);
+          float heap = abs(vShape.z) * on * smoothstep(w * 0.9, w * 1.35, d) * (1.0 - smoothstep(w * 1.4, w * 2.5 + 0.1, d)) * (abs(vShape.w) > 0.01 ? 0.2 + 0.8 * step(0.0, side) : 1.0) * (0.3 + 1.7 * crumbs * crumbs * (1.0 + turn));
           gl_FragColor = vec4(dug, heap, (1.0 - smoothstep(w * 0.7, w * 1.3, d)) * min(1.0, 0.35 + abs(vShape.w)), soft * step(d, w * 2.4));
         }`,
     }))

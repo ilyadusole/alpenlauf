@@ -398,6 +398,7 @@ export class Stage {
       vec3 soft(sampler2D t, vec2 part) { return texture2D(t, min(vUv * part, part - 0.5 / vec2(textureSize(t, 0)))).rgb; }
       vec3 scene(vec2 uv) { return sound(texture2D(tScene, min(uv * uPart, uPart - 0.5 / vec2(textureSize(tScene, 0)))).rgb); }
       float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      float film(float x) { x = max(x, 0.0); float a = x * (x * 2.35 + 0.08), b = x * (x * 2.18 + 0.62) + 0.16; return clamp(a / b, 0.0, 1.0); }
       vec3 film(vec3 x) { x = max(x, 0.0); vec3 a = x * (x * 2.35 + 0.08), b = x * (x * 2.18 + 0.62) + 0.16; return clamp(a / b, 0.0, 1.0); }
       void main() {
         vec2 c = vUv - 0.5; vec3 col;
@@ -410,9 +411,13 @@ export class Stage {
         col = col * uExposure + soft(tBloom, uGlow) * 0.11 + soft(tRays, uShaft) * 0.26;
         #endif
         col *= uTint;
-        col = film(col);
+        // Brightness goes through the curve and takes the colour along, so that a low sun stays gold where
+        // each colour on its own would bleach. Only the very brightest turns a warm white.
+        float peak = mix(dot(col, vec3(0.2126, 0.7152, 0.0722)), max(col.r, max(col.g, col.b)), 0.5) + 1e-5, y = film(peak);
+        vec3 hue = mix(col / peak, vec3(1.006, 0.995, 0.975), smoothstep(0.62, 0.98, y) * 0.72);
+        col = mix(hue * y, film(col), 0.5);
         float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-        col = mix(vec3(l), col, 1.16);
+        col = max(mix(vec3(l), col, 1.12) + vec3(-0.004, 0.0, 0.013) * (1.0 - l) * (1.0 - l), 0.0);
         col *= 1.0 - 0.42 * dot(c, c);
         col = mix(col, vec3(0.96, 0.98, 1.0), uFlash);
         col = mix(col * 12.92, 1.055 * pow(max(col, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, col));

@@ -147,9 +147,30 @@ function buildTree(kind, few) {
       spray(0.56, 0.36, s * (0.45 + rnd() * 0.25), s * (0.55 + rnd() * 0.5), 0.7)
       spray(0.66, 0.34, -s * (0.4 + rnd() * 0.25), -s * (0.55 + rnd() * 0.5), 0.7)
     }
+    if (!few && !c.larch && b.len > 0.16 && b.y < 0.93) {
+      const from = 0.15 + rnd() * 0.2, to = 0.86 + rnd() * 0.12, cut = from + (to - from) * (0.4 + rnd() * 0.2)
+      if (rnd() < 0.45) pad(b, bx, bz, from, to)
+      else {
+        if (rnd() < 0.75) pad(b, bx, bz, from, cut - 0.03)
+        pad(b, bx, bz, cut + 0.03, to)
+      }
+    }
     if (c.larch && few !== 2) bar([0, b.y, 0], [bx * b.len * 0.9, b.y + rise(b, 0.9) / tall, bz * b.len * 0.9], 0.02, 0.004, 3)
   }
   for (const roll of [0, 1.57]) card(0, 1 - 0.085 / tall, 0, 0.001, 0, 900, 0.085, roll, [0, 1, 0], 1, 1)
+  // Snow lying on a bough: a long, lumpy cushion that sags with it. Marked by a texture coordinate
+  // further out still, which runs across it (9 to 10) and along it; the tone says how thick it is there.
+  function pad(b, bx, bz, from, to) {
+    const base = pos.length / 3, wide = min(0.1, 0.03 + b.len * 0.085) * (0.75 + rnd() * 0.5), high = wide * (0.75 + rnd() * 0.45), n = to - from > 0.4 && b.len > 0.4 ? 3 : 2, off = (rnd() - 0.5) * 0.1, bend = (rnd() - 0.5) * 0.1, mark = rnd() * 40
+    for (let i = 0; i <= n; i++) {
+      const k = i / n, t = from + (to - from) * k, full = i % n ? 0.85 + rnd() * 0.4 : 0.4, side = off * b.len + bend * sin(PI * k), w = wide * full, h = high * full
+      for (const [j, up] of [[-1, 0], [0, 1], [1, 0]]) {
+        const o = side + j * w, x = bx * b.len * t - bz * o, z = bz * b.len * t + bx * o, l = hypot(j, 0.3 + up), normal = [(-bz * j) / l, (0.3 + up) / l, (bx * j) / l]
+        vertex(x, b.y + (rise(b, t) + (up ? h : -h * 0.35)) / tall, z, normal, 9.5 + j / 2, mark + b.len * t, normal, up ? (h / tall) * (1 - c.base) : 0)
+      }
+      if (i) for (const j of [0, 1]) index.push(base + i * 3 + j - 3, base + i * 3 + j, base + i * 3 + j + 1, base + i * 3 + j - 3, base + i * 3 + j + 1, base + i * 3 + j - 2)
+    }
+  }
   // Wood: marked by a texture coordinate beyond the picture.
   function bar(a, b, r0, r1, sides) {
     const base = pos.length / 3
@@ -189,9 +210,11 @@ attribute vec3 aOver; attribute float aTone;
 uniform vec2 uFade; uniform float uSoft;
 varying vec2 vUv; varying vec3 vPos, vN, vOver, vThrough, vAir; varying float vTone, vSnow, vUp; flat varying vec2 vShow; flat varying float vKind;
 void main() {
-  mat2 turn; vec3 p = standing(position, turn);
+  // The cushions of snow are as thick as the snow that has fallen.
+  vec3 at = position; if (uv.x > 8.0) at.y -= aTone * (1.0 - clamp(iLook.z * 1.1 + uFresh * 2.0, 0.0, 1.25));
+  mat2 turn; vec3 p = standing(at, turn);
   vPos = p; vN = normal; vN.xz = turn * vN.xz; vOver = aOver; vOver.xz = turn * vOver.xz;
-  vUv = uv; vTone = aTone * (0.8 + 0.4 * iLook.y); vSnow = iLook.z; vUp = position.y; vKind = iLook.w;
+  vUv = uv; vTone = (uv.x > 8.0 ? 1.0 : aTone) * (0.8 + 0.4 * iLook.y); vSnow = iLook.z; vUp = position.y; vKind = iLook.w;
   float d = distance(iAt.xz, uTreeEye.xz);
   // x: how much shows here (dithered), y: which way round the dither runs.
   vShow = vec2(uFade.x > 0.0 ? smoothstep(uFade.x, uFade.x + uSoft, d) : 1.0, (1.0 - smoothstep(uFade.y - uSoft, uFade.y, d)));
@@ -214,6 +237,11 @@ float boughSnow(float side, vec2 uv) {
 // Colour and coverage of a spot on the tree; "snow" is how much of it is hidden under snow.
 vec4 treeColour(vec2 uv, float kind, float tone, float up, vec3 over, vec3 view, float load, out float snow) {
   bool larch = kind > 2.5 && kind < 3.5;
+  if (uv.x > 8.0) {
+    // A cushion of snow, with a crumbly edge.
+    snow = 1.0;
+    return vec4(vec3(0.9), 1.05 - abs(uv.x - 9.5) * 2.0 - 0.75 * vnoise(vec2(uv.x * 4.0, uv.y * 24.0)) + 0.5 * (load - 0.6));
+  }
   if (uv.x > 2.0) {
     snow = load * smoothstep(0.2, 0.8, over.y) * 0.0;
     return vec4(mix(vec3(0.075, 0.058, 0.047), vec3(0.13, 0.105, 0.085), hash21(floor(uv * vec2(9.0, 60.0)))) * tone, 1.0);
@@ -247,6 +275,11 @@ void main() {
   float through = pow(sat(dot(-view, uSunDir)), 3.0) * 0.8 * sun;
   vec3 col = solidLight(c.rgb, n, sun, ao) + c.rgb * (uSunColor * vec3(1.3, 1.25, 0.6) * through + lamps);
   vec3 ns = normalize(mix(n, vOver, 0.55) + vec3(0.0, 0.35, 0.0));
+  if (vUv.x > 8.0) {
+    vec2 q = vec2(vUv.x * 2.5, vUv.y * 13.0);
+    ns = normalize(vOver + vec3(vnoise(q) - 0.5, 0.1, vnoise(q + 7.3) - 0.5) * 1.1);
+    ao *= mix(0.5, 1.05, smoothstep(-0.25, 0.25, dot(view, vOver))); // darker from below
+  }
   vec3 white = vec3(0.9, 0.925, 0.95);
   col = mix(col, snowLight(white, ns, view, sun, ao * 1.12, 0.75, 0.0) + white * lamps, snow);
   #ifdef LITE
@@ -279,7 +312,7 @@ function photograph(renderer, geometries, bough, spent, { size, across, metres =
   const material = (what) => new T.ShaderMaterial({
     side: T.DoubleSide,
     uniforms: { ...U, uBough: { value: bough }, uKind: { value: 0 } },
-    vertexShader: COMMON + 'attribute vec3 aOver; attribute float aTone; varying vec2 vUv; varying vec3 vPos, vN, vOver; varying float vTone; void main() { vUv = uv; vPos = position; mat3 t = mat3(modelMatrix); vN = normalize(t * normal); vOver = normalize(t * aOver); vTone = aTone; gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }',
+    vertexShader: COMMON + 'attribute vec3 aOver; attribute float aTone; varying vec2 vUv; varying vec3 vPos, vN, vOver; varying float vTone; void main() { vUv = uv; vPos = position; mat3 t = mat3(modelMatrix); vN = normalize(t * normal); vOver = normalize(t * aOver); vTone = uv.x > 8.0 ? 1.0 : aTone; gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }',
     fragmentShader: COMMON + BOUGH + `uniform float uKind; varying vec2 vUv; varying vec3 vPos, vN, vOver; varying float vTone;
       void main() { vec3 view = normalize(cameraPosition - vec3(0.0, 0.5, 0.0)); float snow; vec4 c = treeColour(vUv, uKind, vTone, vPos.y, vOver, view, 0.62, snow); if (c.a < 0.4) discard;
         ${what ? 'vec3 n = normalize(normalize(vN + vec3(0.0, 0.15, 0.0)) + snow * vec3(0.0, 0.5, 0.0)); gl_FragColor = vec4((viewMatrix * vec4(n, 0.0)).xyz * 0.5 + 0.5, 0.02 + 0.98 * snow);' : 'gl_FragColor = vec4(sqrt(c.rgb), 1.0);'} }`,
