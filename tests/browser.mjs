@@ -22,13 +22,18 @@ const server = createServer(async (q, r) => {
 })
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
 const home = `http://127.0.0.1:${server.address().port}/?still&graphics=low`
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] })
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--js-flags=--expose-gc', '--enable-precise-memory-info'] })
 
 // `still` stops the game's own clock, so a test moves it on with tick() and always sees the same.
-async function visit(name, test, { save, expect, ...options } = {}) {
+// Drawing takes most of the time here, so only the tests with `draw` really do it.
+async function visit(name, test, { save, expect, draw, ...options } = {}) {
   const context = await browser.newContext({ viewport: { width: 480, height: 270 }, ...options }), page = await context.newPage(), wrong = []
+  page.on('crash', () => wrong.push('the page crashed'))
   page.on('pageerror', (e) => wrong.push(e.message))
   page.on('console', (m) => (m.type() === 'error' || /GL_INVALID/.test(m.text())) && !/favicon/.test(m.location().url) && !expect?.test(m.text()) && wrong.push(m.text()))
+  if (!draw) await page.addInitScript(() => {
+    for (const n of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'clear']) WebGL2RenderingContext.prototype[n] = () => {}
+  })
   if (save !== undefined) await page.addInitScript((s) => sessionStorage.seen || ((sessionStorage.seen = 1), localStorage.setItem('lauftal', s)), save)
   const ready = async () => {
     await page.waitForFunction(() => window.lauftal || document.body.classList.contains('failed'), null, { timeout: 60000 })
@@ -56,23 +61,35 @@ const run = (page, frames) => page.evaluate((n) => {
 }, frames)
 
 const tests = [
-  () => visit('open twice', async (page) => {
-    const other = await page.context().newPage()
-    await other.goto(home)
-    await other.waitForFunction(() => window.lauftal, null, { timeout: 60000 })
-    const bell = await page.evaluate(() => {
-      const b = lauftal.world.bells[0]
-      lauftal.place(b.x, b.z, 0)
-      lauftal.tick(1 / 60, false)
-      return b.id
+  () => visit('eight minutes: nothing piles up', async (page) => {
+    // Loading draws for real; without it, the driver keeps every upload waiting for its first use.
+    await page.evaluate(() => {
+      const gl = lauftal.stage.renderer.getContext()
+      for (const n of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'clear']) gl[n] = () => {}
     })
-    const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('lauftal')))
-    assert.deepEqual((await kept()).bells, [bell])
-    await other.evaluate(() => lauftal.act.meter())
-    const all = await kept()
-    assert.deepEqual([all.bells, all.meter], [[bell], true])
-    await other.close()
-  }),
+    const minute = (m) => page.evaluate((m) => {
+      const { world, stage, input, weather, tick } = lauftal, { memory, programs } = stage.renderer.info
+      if (m % 4 === 3) lauftal.board(world.lines[m % world.lines.length])
+      else lauftal.dropIn(world.runs[m])
+      weather.set(['snow', 'blue', 'storm'][m % 3])
+      input.held.add('tuck')
+      for (let i = 0; i < 1800; i++) {
+        const s = Math.sin(i / 30)
+        for (const [k, on] of [['right', s > 0.4], ['left', s < -0.4]]) input.held[on ? 'add' : 'delete'](k)
+        tick(1 / 30)
+      }
+      input.held.clear()
+      gc()
+      gc()
+      return { shaders: programs.length, shapes: memory.geometries, pictures: memory.textures, mb: performance.memory.usedJSHeapSize / 1e6 }
+    }, m)
+    const shaders = await page.evaluate(() => lauftal.stage.renderer.info.programs.length), first = await minute(0)
+    let last
+    for (let m = 1; m < 8; m++) last = await minute(m)
+    assert.equal(last.shaders, shaders, 'every shader is built while loading')
+    assert.ok(last.shapes <= first.shapes + 6 && last.pictures <= first.pictures + 2, JSON.stringify([first, last]))
+    assert.ok(last.mb < first.mb + 6, `memory went from ${first.mb.toFixed()} to ${last.mb.toFixed()} MB`)
+  }, { draw: true }),
   () => visit('nothing may be stored', async (page, ready) => {
     await page.addInitScript(() => {
       for (const k of ['localStorage', 'sessionStorage']) Object.defineProperty(window, k, { get() { throw new DOMException('Blocked', 'SecurityError') } })
@@ -204,7 +221,7 @@ const tests = [
     await ready()
     await dropIn(page)
     await run(page, 5)
-  }, { expect: /ERR_FAILED/ }),
+  }, { draw: true, expect: /ERR_FAILED/ }),
   () => visit('start, ski, pause, go on', async (page) => {
     assert.equal(await page.evaluate(() => lauftal.mode), 'lobby')
     await dropIn(page)
@@ -232,7 +249,7 @@ const tests = [
     assert.ok(await page.isVisible('#map'))
     await page.keyboard.press('Escape')
     assert.ok(!(await page.isVisible('#map')))
-  }),
+  }, { draw: true }),
   () => visit('a lost picture brings you back', async (page, ready) => {
     await dropIn(page)
     await run(page, 200)
@@ -251,7 +268,7 @@ const tests = [
     assert.equal(after[0], 'ski')
     assert.ok(Math.hypot(after[1] - before[0], after[2] - before[1]) < 3, 'the same place')
     assert.equal(after[3], 321)
-  }),
+  }, { draw: true }),
   () => visit('other graphics while on a lift', async (page, ready) => {
     await page.evaluate(() => {
       window.old = true
@@ -278,6 +295,23 @@ const tests = [
     await page.waitForTimeout(350)
     assert.notEqual(await made(), first)
     await run(page, 2)
+  }, { draw: true }),
+  () => visit('open twice', async (page) => {
+    const other = await page.context().newPage()
+    await other.goto(home)
+    await other.waitForFunction(() => window.lauftal, null, { timeout: 60000 })
+    const bell = await page.evaluate(() => {
+      const b = lauftal.world.bells[0]
+      lauftal.place(b.x, b.z, 0)
+      lauftal.tick(1 / 60, false)
+      return b.id
+    })
+    const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('lauftal')))
+    assert.deepEqual((await kept()).bells, [bell])
+    await other.evaluate(() => lauftal.act.meter())
+    const all = await kept()
+    assert.deepEqual([all.bells, all.meter], [[bell], true])
+    await other.close()
   }),
   () => visit('leaving the page', async (page) => {
     await dropIn(page)
@@ -435,7 +469,7 @@ const tests = [
     assert.equal(await page.evaluate(() => lauftal.saved.score), 0)
   }, { save })),
 ]
-// Two at a time: each of them draws the mountain without a graphics card.
+// Two at a time: with more, memory runs out.
 await Promise.all([0, 1].map(async () => {
   while (tests.length) await tests.shift()()
 }))

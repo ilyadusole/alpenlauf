@@ -904,6 +904,7 @@ async function start() {
   tick(0.016)
   await wait(0.96, 'Waxing the skis')
   deform.groove(deform.near.x, deform.near.z, deform.near.x + 1, deform.near.z, 0.3, 0.2)
+  deform.fallen = 0.003 // as if it had snowed a little
   powder.burst(p.x, p.y, p.z, 0, 0, 1, 2)
   tick(0.016, false)
   stage.warm()
