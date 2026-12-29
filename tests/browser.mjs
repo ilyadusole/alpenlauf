@@ -660,6 +660,81 @@ const tests = [
     await ready()
     assert.equal(await page.evaluate(() => lauftal.saved.meter), true)
   }),
+  () => visit('powder closes behind you', async (page) => {
+    // The same trench as when all of the patch is settled, with far less to draw and to copy.
+    const all = await page.evaluate(async () => {
+      const { Deform } = await import('./src/deform.js'), { renderer } = lauftal.stage, gl = renderer.getContext(), P = 1024
+      const ski = (heading, v, secs, hz, whole) => {
+        const d = new Deform(renderer, { dig: P }), { slump } = d, n = { draws: 0, copies: 0, copied: 0 }, { render } = renderer
+        if (whole) slump.active.take = () => [[0, 0, slump.active.patch, slump.active.patch]]
+        renderer.render = (o, c) => ((n.draws += o === slump.settle), render.call(renderer, o, c))
+        gl.copyTexSubImage2D = (...a) => (n.copies++, (n.copied += a[6] * a[7]), WebGL2RenderingContext.prototype.copyTexSubImage2D.apply(gl, a))
+        // Both rates follow the same line, over a border of the map.
+        for (let i = 0, x = 44, z = 40, from = [x, z]; i < secs * 60; i++) {
+          const a = heading(i / 60), vx = Math.cos(a) * v, vz = Math.sin(a) * v
+          x += vx / 60
+          z += vz / 60
+          if ((i + 1) % (60 / hz)) continue
+          d.centre(x, z)
+          d.groove(...from, x, z, 0.3, 0.2, 0.05)
+          d.update(0, 1 / hz, x, z, vx, vz)
+          from = [x, z]
+        }
+        renderer.render = render
+        delete gl.copyTexSubImage2D
+        n.snow = new Float32Array(P * P * 4)
+        renderer.setRenderTarget(d.near.target)
+        gl.readPixels(0, 0, P, P, gl.RGBA, gl.FLOAT, n.snow)
+        renderer.setRenderTarget(null)
+        for (const t of [d.near.target, d.far.target, slump.target]) t.dispose()
+        return n
+      }
+      const differ = ({ snow: a }, { snow: b }) => {
+        const [hole, heap] = [0, 1].map((c) => {
+          let most = 0, sum = 0, n = 0
+          for (let i = c; i < a.length; i += 4) {
+            const e = Math.abs(a[i] - b[i])
+            most = Math.max(most, e)
+            if (a[i] > 0.004 || b[i] > 0.004) n++, (sum += e * e)
+          }
+          return { most, mean: Math.sqrt(sum / n), n }
+        })
+        return { hole, heap }
+      }
+      return [['straight', () => 0, 20, 1.5], ['crossing', (t) => 0.4 + 2.3 * Math.sin(1.6 * t), 14, 3]].map(([name, ...line]) => {
+        const [whole, wholeFast, slow, fast] = [ski(...line, 30, true), ski(...line, 60, true), ski(...line, 30), ski(...line, 60)], depth = whole.snow.reduce((m, v, i) => (i % 4 ? m : Math.max(m, v)), 0)
+        const out = { name, depth, whole: differ(whole, slow), rate: differ(slow, fast), before: differ(whole, wholeFast), work: [whole, slow, fast] }
+        for (const w of out.work) delete w.snow
+        return out
+      })
+    })
+    for (const { name, depth, whole, rate, before, work: [old, slow, fast] } of all) {
+      const say = name + ' ' + JSON.stringify({ depth, whole, rate, before, old, slow, fast })
+      assert.ok(depth > 0.15 && whole.hole.n > 4000, say)
+      assert.ok(whole.hole.most < 0.002 && whole.hole.mean < 0.0002 && whole.heap.most < 0.002, 'another trench: ' + say)
+      // 30 and 60 frames a second don't stamp the same grooves, so the trenches differ a little: as
+      // much as when all of the patch is settled, and never more than a couple of centimetres.
+      assert.ok(rate.hole.most < before.hole.most + 0.001 && rate.hole.mean < before.hole.mean + 0.0001 && rate.hole.most < 0.025, 'the frame rate shows: ' + say)
+      for (const n of [slow, fast]) assert.ok(n.draws === old.draws && n.copied < old.copied * (name === 'straight' ? 0.3 : 0.45) && n.copies < old.draws * 3, 'too much work: ' + say)
+    }
+    // Dense snow keeps its walls, and costs nothing to settle.
+    const dense = await page.evaluate(async () => {
+      const { Deform } = await import('./src/deform.js'), { renderer } = lauftal.stage, d = new Deform(renderer, { dig: 1024 }), { render } = renderer
+      let draws = 0
+      renderer.render = (o, c) => ((draws += o === d.slump.settle), render.call(renderer, o, c))
+      d.centre(8, 8)
+      d.groove(6, 8, 10, 8, 0.2, 0.4, 0.05, 0, 0.5)
+      for (let i = 0; i < 120; i++) d.update(0, 1 / 60, 8, 8, 0, 0)
+      renderer.render = render
+      const snow = new Float32Array(4), at = Math.round((8 / 32) * 1024)
+      renderer.setRenderTarget(d.near.target)
+      renderer.getContext().readPixels(at, at, 1, 1, 6408, 5126, snow)
+      renderer.setRenderTarget(null)
+      for (const t of [d.near.target, d.far.target, d.slump.target]) t.dispose()
+      return { draws, depth: snow[0] }
+    })
+    assert.ok(dense.draws === 0 && dense.depth > 0.3, JSON.stringify(dense))
+  }, { draw: true }),
   () => visit('turning the phone', async (page) => {
     await dropIn(page)
     const look = () => page.evaluate(() => {

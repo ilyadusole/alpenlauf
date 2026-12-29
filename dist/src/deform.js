@@ -4,9 +4,12 @@
 import * as T from 'three'
 import { SNOW_DATA } from './terrain.js'
 import { paste } from './light.js'
+import { Unsettled } from './settle.js'
 import { min, max, floor } from './math.js'
 
 const LIMIT = 400
+// Snow lighter than this falls back into a hole. Denser snow stands (see `soft` in the stamps).
+const LOOSE = 0.66
 export const NEAR = 32 // m across; has to divide 64, see vLocal in terrain.js
 class Map2 {
   constructor(renderer, size, pixels) {
@@ -45,7 +48,7 @@ class Map2 {
         void main() {
           float w = vShape.x, along = clamp(vP.x, 0.0, vLen), d = length(vec2(vP.x - along, vP.y)), side = sign(vP.y) * sign(vShape.w + 1e-6);
           // Most snow keeps an almost upright edge. Only in light powder the hole is a funnel that falls in.
-          float deep = smoothstep(0.06, 0.14, vShape.y), soft = deep * smoothstep(0.66, 0.92, vLight), firm = deep * (1.0 - soft);
+          float deep = smoothstep(0.06, 0.14, vShape.y), soft = deep * smoothstep(${LOOSE}, 0.92, vLight), firm = deep * (1.0 - soft);
           float ragged = w * (1.0 + firm * 0.3 * (lumps(vAt * 5.0) - 0.5)); // a cut through snow is never quite straight
           float dug = vShape.y * (1.0 - smoothstep(mix(w * 0.62, max(ragged - 0.035, 0.0), firm) * (1.0 - 0.76 * soft), mix(w * 1.15, ragged + 0.015, firm) * (1.0 + 0.5 * soft), d));
           // A ski on its edge cuts a steep wall on the inside of the turn. The floor climbs towards the
@@ -95,6 +98,7 @@ class Map2 {
           this.target.scissor.set((a / S) * P, (c / S) * P, ((b - a) / S) * P, ((d - c) / S) * P)
           r.setRenderTarget(this.target)
           r.clear(true, false, false)
+          this.wiped?.(a, c, b, d)
         }
     }
     this.target.scissorTest = true
@@ -109,9 +113,10 @@ class Map2 {
     this.z = cz
   }
 
+  // Tells whether it falls on the map.
   add(ax, az, bx, bz, width, depth, heap, side, light) {
     const S = this.size, r = width * 2.6 + 0.12, h = S / 2 - r
-    if (Math.abs(ax - this.x) > h || Math.abs(az - this.z) > h) return
+    if (Math.abs(ax - this.x) > h || Math.abs(az - this.z) > h) return false
     const ox = floor(min(ax, bx) / S) * S, oz = floor(min(az, bz) / S) * S
     // Near a border of the map, the other side gets a copy.
     const xs = [0], zs = [0]
@@ -121,11 +126,12 @@ class Map2 {
     if (max(az, bz) + r > oz + S) zs.push(-S)
     for (const x of xs)
       for (const z of zs) {
-        if (this.count >= LIMIT) return
+        if (this.count >= LIMIT) return true
         this.ends.setXYZW(this.count, ax - ox + x, az - oz + z, bx - ox + x, bz - oz + z)
         this.light.setX(this.count, light)
         this.shape.setXYZW(this.count++, width, depth, heap, side)
       }
+    return true
   }
 
   draw(less) {
@@ -145,20 +151,29 @@ class Map2 {
 }
 
 // Loose powder can't stand up in walls. Behind the skier the sides slide in and the trench closes until
-// little more than a dimpled line is left. Only a patch round and behind them is worked on: copied out, settled, and put back.
+// little more than a dimpled line is left. Only a patch round and behind them is worked on, and of that
+// only where something went through: copied out, settled, and put back.
 const PATCH = 14, REACH = 0.03125
+// How far the snow beside a hole gives way (m). Copying one more piece costs a phone about as much
+// as settling so many pixels.
+const RIM = 0.5, CALL = 8192
 class Slump {
   constructor(map) {
     this.map = map
-    const n = Math.round((PATCH / map.size) * map.pixels)
-    this.pixels = n
+    const n = (PATCH / map.size) * map.pixels
     this.target = new T.WebGLRenderTarget(n, n, { type: T.HalfFloatType, depthBuffer: false, minFilter: T.NearestFilter, magFilter: T.NearestFilter })
     this.at = { value: new T.Vector2() } // south-west corner of the patch in the map, 0..1
-    const flat = { depthTest: false, depthWrite: false, blending: T.NoBlending, side: T.DoubleSide }, plane = new T.PlaneGeometry(2, 2)
-    this.settle = new T.Mesh(plane, new T.ShaderMaterial({
+    const flat = { depthTest: false, depthWrite: false, blending: T.NoBlending, side: T.DoubleSide }, g = new T.InstancedBufferGeometry()
+    this.active = new Unsettled(map.size, PATCH, CALL / (map.pixels / map.size) ** 2)
+    map.wiped = (...part) => this.active.wipe(...part)
+    this.boxes = new T.InstancedBufferAttribute(new Float32Array((PATCH + 1) * 4), 4)
+    g.setAttribute('position', new T.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], 3))
+    g.setIndex([0, 1, 2, 0, 2, 3])
+    g.setAttribute('aBox', this.boxes)
+    this.settle = new T.Mesh(g, new T.ShaderMaterial({
       ...flat,
       uniforms: { uMap: { value: map.target.texture }, uAt: this.at, uPart: { value: n / map.pixels }, uStep: { value: REACH / map.size }, uTime: { value: 0.016 }, uMapSize: { value: map.size } },
-      vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      vertexShader: `attribute vec4 aBox; varying vec2 vUv; void main() { vUv = (aBox.xy + position.xy * aBox.zw) / ${PATCH}.0; gl_Position = vec4(vUv * 2.0 - 1.0, 0.0, 1.0); }`,
       fragmentShader: /* glsl */ `
         precision highp float; uniform sampler2D uMap; uniform vec2 uAt; uniform float uPart, uStep, uTime, uMapSize; varying vec2 vUv;
         float hash(vec2 p) { p = fract(p * vec2(0.1031, 0.1137)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
@@ -184,25 +199,41 @@ class Slump {
     this.settle.frustumCulled = false
     this.due = 0
   }
-  // Put the patch back. Where it hangs over a border of the map, it comes in again on the other side.
-  #back() {
-    const { map, pixels: n, target } = this, P = map.pixels, x = Math.round(this.at.value.x * P), y = Math.round(this.at.value.y * P), w = min(n, P - x), h = min(n, P - y)
-    for (const [x1, wide, x0] of [[x, w, 0], [0, n - w, w]])
-      for (const [y1, high, y0] of [[y, h, 0], [0, n - h, h]]) if (wide > 0 && high > 0) paste(map.renderer, target, map.target, x1, y1, wide, high, x0, y0)
+  // Put the pieces back. Where one hangs over a border of the map, it comes in again on the other side.
+  #back(boxes, x0, z0) {
+    const { map, target } = this, S = map.size, k = map.pixels / S
+    for (const [i, j, w, h] of boxes)
+      for (let x = i; x < i + w; ) {
+        const x1 = (x0 + x) % S, wide = min(i + w - x, S - x1)
+        for (let z = j; z < j + h; ) {
+          const z1 = (z0 + z) % S, high = min(j + h - z, S - z1)
+          paste(map.renderer, target, map.target, x1 * k, z1 * k, wide * k, high * k, x * k, z * k)
+          z += high
+        }
+        x += wide
+      }
   }
   run(x, z, dt) {
-    const { map } = this, P = map.pixels, r = map.renderer, whole = (v) => {
-      const k = Math.round(((v - PATCH / 2) / map.size) * P)
-      return (((k % P) + P) % P) / P
+    const { map, active } = this, r = map.renderer, k = map.pixels / map.size, whole = (v) => {
+      const at = (Math.round((v - PATCH / 2) * k) / k) % map.size
+      return at < 0 ? at + map.size : at
     }
-    this.at.value.set(whole(x), whole(z))
     // The same speed at any frame rate.
     this.due = min(this.due + dt * 60, 2.5)
+    const steps = floor(this.due), x0 = whole(x), z0 = whole(z)
+    this.due -= steps
+    const boxes = steps ? active.take(x0, z0, steps) : []
+    if (!boxes.length) return
+    boxes.forEach((b, i) => this.boxes.setXYZW(i, ...b))
+    this.boxes.needsUpdate = true
+    this.settle.geometry.instanceCount = boxes.length
+    this.at.value.set(x0 / map.size, z0 / map.size)
     this.settle.material.uniforms.uTime.value = 1 / 60
-    for (; this.due >= 1; this.due--) {
+    for (let i = 0; i < steps; i++) {
       r.setRenderTarget(this.target)
+      r.clear(true, false, false) // so a phone needn't fetch what was in it
       r.render(this.settle, map.camera)
-      this.#back()
+      this.#back(boxes, x0, z0)
     }
   }
 }
@@ -226,7 +257,8 @@ export class Deform {
   // A groove from a to b: half its width, its depth, the height of the snow thrown up, and to which side.
   // In light snow (1) the hole falls in at once, in dense snow (0) it stays.
   groove(ax, az, bx, bz, width, depth, heap = 0, side = 0, light = 1) {
-    this.near.add(ax, az, bx, bz, width, depth, heap, side, light)
+    // A shallow one loosens nothing, nor does one in dense snow: see `soft` in the stamps.
+    if (this.near.add(ax, az, bx, bz, width, depth, heap, side, light)) this.slump.active.touch(ax, az, bx, bz, width * 2.4 + RIM, depth > 0.11 && light > LOOSE)
     if (depth > 0.12) this.loose = 4
     this.far.add(ax, az, bx, bz, max(width, 0.16), depth > 0.12 ? 0.3 : min(1, 0.25 + depth * 2.2), 0, 0, 1)
   }
