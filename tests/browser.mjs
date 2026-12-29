@@ -1018,6 +1018,10 @@ const tests = [
     assert.ok(all.casting > 5 && all.batches > 100 && all.drawn < all.batches / 2 && all.drawn === all.batches - all.aside, say)
     console.log('     lifts ' + say)
   }),
+  () => visit('what only the loading needed is let go', async (page) => {
+    const kept = await page.evaluate(() => ['glow', 'across', 'occlusion'].filter((k) => lauftal.world[k]))
+    assert.deepEqual(kept, [])
+  }),
   () => visit('a panorama without ground in it', async (page) => {
     await dropIn(page)
     const all = await page.evaluate(async () => {

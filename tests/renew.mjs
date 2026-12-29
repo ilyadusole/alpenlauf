@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { loadWorld } from '../dist/src/world.js'
-import { NEAR, BEYOND, SIDES, inView, need, apart } from '../dist/src/renew.js'
+import { NEAR, BEYOND, SIDES, JUMP, inView, need, apart } from '../dist/src/renew.js'
 
 const camera = (yaw, pitch, w = 1.3, h = 0.6) => {
   const s = Math.sin(yaw), c = Math.cos(yaw), t = Math.sin(pitch), q = Math.cos(pitch)
@@ -25,32 +25,35 @@ const world = await loadWorld(async (name) => {
   return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)
 })
 // 30 frames a second, a quarter of a side every other frame, as in the game.
-const ski = (run, speed, fps = 30) => {
-  const domes = [BEYOND, NEAR].map((limit) => ({ limit, sides: SIDES.map(() => ({ from: null, at: 0 })), worst: 0, seen: 0 }))
+// `storm`: 5 s in, the weather starts to change, as slowly as it does in the game. `calm`: see need().
+const ski = (run, speed, fps = 30, { storm = 0, calm = 1 } = {}) => {
+  const domes = [BEYOND, NEAR].map((limit) => ({ limit, sides: SIDES.map(() => ({ from: null, at: 0, light: 0 })), worst: 0, seen: 0, change: 0 }))
   let job = null, wait = 0, drawn = 0, n = 0
   for (let s = 20; s < run.length - 45; s += speed / fps, n++) {
     const q = world.onRun(run, s), to = world.onRun(run, s + 15), eye = { x: q.x, y: world.ground(q.x, q.z) + 3, z: q.z }
     // Now and then a quick look round.
     const view = shown(camera(Math.atan2(to.x - q.x, -(to.z - q.z)) + (n % 200 < 40 ? 2 : 0), -0.25))
     if (!n) for (const d of domes) for (const side of d.sides) side.from = eye
+    const light = storm * (1 - Math.exp(-0.055 * Math.max(0, n / fps - 5)))
     let most = 1
     for (const d of domes) for (const [k, side] of d.sides.entries()) {
-      const away = apart(side.from, eye), much = need(d.limit, view[k], away, 0, (n - side.at) / fps, d.limit === NEAR)
+      const away = apart(side.from, eye), changed = Math.abs(side.light - light), much = need(d.limit, view[k], away, changed, (n - side.at) / fps, d.limit === NEAR, calm)
+      d.change = Math.max(d.change, changed)
       d.worst = Math.max(d.worst, away)
       if (view[k]) d.seen = Math.max(d.seen, away)
       if (!job && much > most) (most = much), (d.best = [d, side])
     }
     if (!job && most > 1) {
       const best = domes.map((d) => d.best).filter(Boolean).at(-1)
-      job = { side: best[1], from: eye, part: 0 }
+      job = { side: best[1], from: eye, light, part: 0 }
       wait = 0
     }
     for (const d of domes) d.best = null
     if (!job || wait-- > 0) continue
-    wait = 1
+    wait = Math.abs(job.side.light - light) > 0.012 ? 0 : 1
     drawn++
     if (++job.part < 4) continue
-    Object.assign(job.side, { from: job.from, at: n })
+    Object.assign(job.side, { from: job.from, light: job.light, at: n })
     job = null
   }
   return { share: drawn / n, near: domes[1], beyond: domes[0] }
@@ -62,6 +65,12 @@ for (const run of world.runs) for (const [speed, fps] of [[20, 30], [40, 30], [4
   assert.ok(near.worst < NEAR.jump * 0.9 && beyond.worst < BEYOND.jump * 0.7, `${run.name} at ${speed} m/s: ${near.worst.toFixed()} m`)
 }
 assert.ok(busy < 0.4)
+// Not even when the weather turns on a fast run, on a phone that can hardly keep up. From bright sun
+// to a snowstorm the light changes by 0.8, at golden hour by 1.2.
+for (const run of world.runs) for (const [speed, fps] of [[36, 20], [36, 30], [20, 30]]) for (const storm of [0.8, 1.2]) for (const calm of [1, 2 / 3]) {
+  const { near, beyond } = ski(run, speed, fps, { storm, calm }), text = `${run.name} at ${speed} m/s, ${fps} fps, change ${storm}: ${near.worst.toFixed()} m, light ${near.change.toFixed(2)} and ${beyond.change.toFixed(2)}`
+  assert.ok(near.worst < NEAR.jump && beyond.worst < BEYOND.jump && Math.max(near.change, beyond.change) < JUMP, text)
+}
 // Standing still, only the clouds need a new picture.
 assert.ok(need(NEAR, true, 0, 0, 9, true) < 1 && need(NEAR, false, 0, 0, 1e4, true) === 0 && need(BEYOND, true, 0, 0, 1e4, false) === 0)
 console.log(`Panorama: all checks passed (drawn on at most ${Math.round(busy * 100)}% of frames at 72 km/h)`)

@@ -6,7 +6,7 @@
 import * as T from 'three'
 import { U, COMMON, SKY, paste, forgetDepth } from './light.js'
 import { min, max, floor, PI } from './math.js'
-import { SIDES, WIDE, NEAR, BEYOND as OUTSIDE, drift, inView, need } from './renew.js'
+import { SIDES, WIDE, NEAR, BEYOND as OUTSIDE, JUMP, drift, inView, need } from './renew.js'
 
 export const EDGE = 1000 // m, where the panorama takes over
 export const LIVE = 0, FAR_OFF = 1, BEYOND = 2 // layers: drawn every frame, and what goes into which panorama
@@ -135,7 +135,7 @@ class Dome {
   }
   // Has it all changed too much to renew it bit by bit?
   jumped(eye, far, now) {
-    return this.sides.some((s) => !s.light || s.from.distanceTo(eye) > far || drift(s.light, now) > 0.3)
+    return this.sides.some((s) => !s.light || s.from.distanceTo(eye) > far || drift(s.light, now) > JUMP)
   }
 }
 
@@ -172,11 +172,11 @@ export class Backdrop {
       look.w = look.h * view.aspect
       const seen = SIDES.map((_, k) => inView(k, look))
       // Under load tolerate more parallax, but never postpone a jump or a light change.
-      const motion = this.stage.level >= 1 ? 2 / 3 : 1
+      const calm = this.stage.level >= 1 ? 2 / 3 : 1
       let best = null, dome = null, most = 1
       for (const [d, limit] of [[beyond, OUTSIDE], [near, NEAR]])
         for (const [k, s] of d.sides.entries()) {
-          const much = need(limit, seen[k], s.from.distanceTo(eye) * motion, drift(s.light, now), this.clock - s.at, d === near)
+          const much = need(limit, seen[k], s.from.distanceTo(eye), drift(s.light, now), this.clock - s.at, d === near, calm)
           if (much > most) [best, dome, most] = [s, d, much]
         }
       if (!best || !dome.free.length) return

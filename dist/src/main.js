@@ -113,6 +113,7 @@ async function start() {
   stage.lighten()
   await wait(0.9, 'Printing the piste map')
   const chart = drawMap(world)
+  world.release()
   sound.on = saved.sound
   eye.view = saved.view
   weather.time = saved.time

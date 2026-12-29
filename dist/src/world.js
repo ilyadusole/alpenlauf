@@ -154,6 +154,11 @@ export class World {
     return { ...run, path: undefined, width: undefined, pts, length: gone, drop: y(pts[0]) - y(pts.at(-1)) }
   }
 
+  // What only the ground and the map needed while they were made: 20 MB.
+  release() {
+    this.glow = this.across = this.occlusion = null
+  }
+
   // Signed distance across each run, distance outside its edge, and which run it is.
   #pistes() {
     const n = GRID * GRID

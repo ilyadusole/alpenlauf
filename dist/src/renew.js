@@ -9,6 +9,7 @@ export const SIDES = [[[1, 0, 0], [0, 1, 0]], [[-1, 0, 0], [0, 1, 0]], [[0, 0, 1
 // while it isn't. Beyond `jump` it is all drawn at once: that only happens if you are put elsewhere.
 export const NEAR = { seen: 32, aside: 100, jump: 240 }, BEYOND = { seen: 150, aside: 260, jump: 900 }
 
+export const JUMP = 0.3 // so much change of light at once has the same effect
 export const drift = (a, b) => a.reduce((m, v, i) => max(m, abs(v - b[i])), 0)
 export const apart = (a, b) => hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 
@@ -29,7 +30,10 @@ export function inView(side, { right, up, ahead, w, h }) {
 }
 // How badly does a side need it? More than 1: now. An unchanged view is left alone however old it is,
 // but the clouds in it move, so it isn't left for ever (`age` in seconds). What is out of view may
-// wait, but not so long that all of it has to be drawn at once in the end.
-export function need(limit, seen, away, changed, age, clouds) {
+// wait, but not so long that all of it has to be drawn at once in the end: once that comes near, it
+// goes before everything else. `calm`: under load, how much of the distance counts (see backdrop.js).
+export function need(limit, seen, far, changed, age, clouds, calm = 1) {
+  const soon = max(far / limit.jump, changed / JUMP), away = far * calm
+  if (soon > 0.75) return 1000 * soon
   return max(seen ? away / limit.seen : (away / limit.aside) ** 2, changed / (seen ? 0.012 : 0.06), clouds && seen ? age / 10 : 0)
 }
