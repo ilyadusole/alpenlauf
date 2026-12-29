@@ -322,10 +322,10 @@ export class Lifts {
   constructor(world, stage, fixtures) {
     this.reach = stage.quality.lite ? 1000 : 2600
     this.lines = world.lines
-    const fixed = new SolidCells(300), ropes = new SolidCells(300), p = new T.Vector3()
+    const fixed = new SolidCells(300), stations = new SolidCells(60), ropes = new SolidCells(300), p = new T.Vector3()
     for (const line of world.lines) {
       for (let i = 1; i < line.towers.length - 1; i++) tower(fixed.at(line.towers[i].x, line.towers[i].z), line, i)
-      for (const end of [0, 1]) station(fixed.at(line.towers.at(-end).x, line.towers.at(-end).z), line, end)
+      for (const end of [0, 1]) station(stations.at(line.towers.at(-end).x, line.towers.at(-end).z), line, end)
       // The rope: a chain of thin bars, closer together where it curves most.
       for (const side of [-1, 1]) {
         let last = null
@@ -341,7 +341,7 @@ export class Lifts {
       }
     }
     const depth = depthMaterial(), paint = solidMaterial({ shine: 0.15 })
-    for (const { m, range } of fixed.meshes(paint)) stage.scene.add(fixtures.add(stage.cast(m, depth, depth), 6000, range))
+    for (const { m, range, broad } of [...fixed.meshes(paint), ...stations.meshes(paint)]) stage.scene.add(fixtures.add(stage.cast(m, depth, depth, broad), 6000, range))
     // Ropes stay whole: thin as they are, you see them against the sky.
     for (const { m } of ropes.meshes(solidMaterial({ cap: 0 }))) stage.scene.add(fixtures.add(m, 1500))
     const shiny = solidMaterial({ shine: 0.5 }), instanced = depthMaterial(), plain = solidMaterial({ shine: 0.3 }), jackets = solidMaterial({ tinted: true, cap: 0.4 }), glass = solidMaterial({ shine: 1, opacity: 0.22, double: true, cap: 0 })

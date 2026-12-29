@@ -368,8 +368,9 @@ export class Stage {
   }
 
   // Register something that casts shadows, with the materials to use in each map.
-  cast(mesh, near, far) {
-    this.casters.push({ mesh, near, far })
+  // `broad`: the first so many corners are enough for a shadow.
+  cast(mesh, near, far, broad = Infinity) {
+    this.casters.push({ mesh, near, far, broad })
     for (const m of [near, far]) if (m) m.colorWrite = false
     return mesh
   }
@@ -484,8 +485,9 @@ export class Stage {
         const c = this.casters[k], { mesh } = c
         if (!c[key] || !mesh.visible) continue
         list.push(mesh)
-        back.push(mesh.material)
+        back.push(mesh.material, mesh.geometry.drawRange.count)
         mesh.material = c[key]
+        if (mesh.geometry.drawRange.count > c.broad) mesh.geometry.drawRange.count = c.broad
       }
       if (key === 'far')
         for (const m of this.distant.children) {
@@ -497,7 +499,10 @@ export class Stage {
       r.clear(false, true, false)
       this.render(list, map.camera)
       this.#forget()
-      for (let k = 0; k < back.length; k++) list[k].material = back[k]
+      for (let k = 0; k < back.length; k += 2) {
+        list[k / 2].material = back[k]
+        list[k / 2].geometry.drawRange.count = back[k + 1]
+      }
     }
   }
 

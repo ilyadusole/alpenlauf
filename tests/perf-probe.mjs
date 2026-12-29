@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 const { chromium } = createRequire(import.meta.url)('playwright')
 const args = process.argv.slice(2).filter((a) => a !== '--check'), check = process.argv.includes('--check')
 const tiers = (args[0] || 'low,high').split(','), file = args[1]
-const LIMITS = { low: { memory: 215, most: 260000, draws: 150, kb: 80, late: 0 } } // MB, triangles in one frame, then means for a frame
+const LIMITS = { low: { memory: 215, most: 200000, draws: 150, kb: 80, late: 0 } } // MB, triangles in one frame, then means for a frame
 const root = process.env.DIST || fileURLToPath(new URL('../dist/', import.meta.url))
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webp': 'image/webp', '.woff2': 'font/woff2' }
 const server = createServer(async (q, r) => {

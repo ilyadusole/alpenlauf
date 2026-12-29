@@ -54,9 +54,11 @@ export function enough(parts, least) {
 
 // Things that stay where they are. Every frame a few of them are looked at again.
 export class Fixtures {
-  // `edge`: from here on (m) a panorama shows it all: see backdrop.js.
-  constructor(ridges, edge = 0) {
+  // `edge`: from here on (m) a panorama shows it all: see backdrop.js. `fine`: leave out parts
+  // smaller than so many pixels.
+  constructor(ridges, edge = 0, fine = 1) {
     this.edge = edge
+    this.fine = fine
     this.ridges = ridges
     this.list = []
     this.turn = 0
@@ -84,7 +86,7 @@ export class Fixtures {
       }
       f.change?.(away)
       if (!f.range) continue
-      const [first, count] = f.range(away * pixel, away)
+      const [first, count] = f.range(away * pixel * this.fine, away)
       f.mesh.geometry.setDrawRange(first, count)
       f.mesh.visible = count > 0
     }

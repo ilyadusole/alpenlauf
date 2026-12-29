@@ -276,6 +276,7 @@ class Signs {
   }
 }
 
+const LOT = 50 // m, buildings are drawn in squares of this size
 const FONT = 'Barlow, "Arial Narrow", Arial, sans-serif'
 
 export class Props {
@@ -286,11 +287,11 @@ export class Props {
     this.chimneys = []
     const rnd = random(12), paint = solidMaterial({ shine: 0.08, double: true }), depth = depthMaterial(), white = snowMaterial(), snow = new Map()
     const place = (cells, reach, near = true, material = paint) => {
-      for (const { m, range } of cells.meshes(material)) stage.scene.add(fixtures.add(near ? stage.cast(m, depth, depth) : stage.cast(m, depth, null), reach, range))
+      for (const { m, range, broad } of cells.meshes(material)) stage.scene.add(fixtures.add(stage.cast(m, depth, near ? depth : null, broad), reach, range))
     }
-    const houses = new SolidCells(110)
+    const houses = new SolidCells(LOT)
     for (const b of world.buildings) {
-      const key = floor(b.x / 110) + ',' + floor(b.z / 110)
+      const key = floor(b.x / LOT) + ',' + floor(b.z / LOT)
       if (!snow.has(key)) snow.set(key, new Blankets(white))
       house(houses.at(b.x, b.z), snow.get(key), b, rnd, this.chimneys)
     }

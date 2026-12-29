@@ -154,7 +154,7 @@ export class SolidCells {
       m.geometry.computeBoundingSphere()
       release(m.geometry)
       m.matrixAutoUpdate = false
-      return { m, range: (least) => [0, enough(sizes, least)] }
+      return { m, range: (least) => [0, enough(sizes, least)], broad: enough(sizes, 0.35) }
     })
   }
 }

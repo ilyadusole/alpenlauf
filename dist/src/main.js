@@ -90,7 +90,7 @@ async function start() {
   const quality = { ...TIERS[tier], most: TIERS[tier].pixels }
   // Phones and tablets have less memory to spare, and pixels too small for smoothed edges to matter.
   if (touch) Object.assign(quality, { dig: 1024, samples: min(quality.samples, tier === 'high' ? 2 : 0) })
-  const stage = new Stage($('view'), quality), fixtures = new Fixtures(new Ridges(world), quality.lite ? EDGE : 0), terrain = new Terrain(world, stage, fixtures), deform = new Deform(stage.renderer, quality)
+  const stage = new Stage($('view'), quality), fixtures = new Fixtures(new Ridges(world), quality.lite ? EDGE : 0, quality.lite ? 2.5 : 1.5), terrain = new Terrain(world, stage, fixtures), deform = new Deform(stage.renderer, quality)
   const weather = new Weather(stage, terrain)
   await wait(0.55, 'Starting the lifts')
   const forest = new Forest(world, stage, fixtures.ridges)
