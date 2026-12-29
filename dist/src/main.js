@@ -15,7 +15,7 @@ import { Powder, Spindrift, Snowfall, Smoke } from './effects.js'
 import { Eye, VIEWS } from './camera.js'
 import { Sound } from './audio.js'
 import { Input } from './input.js'
-import { readSave, keepKnown } from './save.js'
+import { readSave, keepKnown, merge, PROGRESS } from './save.js'
 import { Passages } from './passage.js'
 import { Meter } from './meter.js'
 import { drawMap, toMap, MAP_W, MAP_H, COLOURS } from './map.js'
@@ -39,11 +39,21 @@ let stored = null
 try {
   stored = localStorage.getItem(KEY)
 } catch {}
-const saved = readSave(stored, { view: VIEWS, time: Object.keys(TIMES), weather: Object.keys(WEATHERS), tier: Object.keys(TIERS), outfit: Object.keys(OUTFITS) })
+const choices = { view: VIEWS, time: Object.keys(TIMES), weather: Object.keys(WEATHERS), tier: Object.keys(TIERS), outfit: Object.keys(OUTFITS) }
+const saved = readSave(stored, choices)
+let base = structuredClone(saved), caughtUp = () => {}
+// Returns whether it worked: the browser may not allow it.
 const save = () => {
   try {
-    localStorage.setItem(KEY, JSON.stringify(saved))
-  } catch {}
+    const all = merge(saved, base, readSave(localStorage.getItem(KEY), choices))
+    localStorage.setItem(KEY, JSON.stringify(all))
+    for (const k of PROGRESS) saved[k] = all[k]
+    caughtUp()
+    base = structuredClone(saved)
+    return true
+  } catch {
+    return false
+  }
 }
 
 const touch = matchMedia('(pointer: coarse)').matches
@@ -106,8 +116,12 @@ async function start() {
   weather.look = null
   weather.hurry()
   const names = (list) => list.map((t) => t.name)
-  keepKnown(saved, { runs: world.runs.map((r) => r.n), bells: world.bells.map((b) => b.id), trails: names(world.trails), links: names(world.links) })
-  for (const b of props.bells) b.got = saved.bells.includes(b.id)
+  caughtUp = () => {
+    keepKnown(saved, { runs: world.runs.map((r) => r.n), bells: world.bells.map((b) => b.id), trails: names(world.trails), links: names(world.links) })
+    for (const b of props.bells) b.got = saved.bells.includes(b.id)
+  }
+  caughtUp()
+  base = structuredClone(saved)
   const lessMotion = matchMedia('(prefers-reduced-motion: reduce)'), calm = () => (eye.calm = lessMotion.matches)
   lessMotion.addEventListener('change', calm)
   calm()
@@ -638,10 +652,12 @@ async function start() {
   for (const b of document.querySelectorAll('.tiers button')) b.addEventListener('click', () => {
     if (b.dataset.tier === tier) return
     saved.tier = b.dataset.tier
-    save()
+    const kept = save()
     leave(whereabouts(`Graphics: ${b.dataset.tier}`))
     const url = new URL(location.href)
-    url.searchParams.delete('graphics')
+    // Where nothing can be stored, the address has to say it.
+    if (kept) url.searchParams.delete('graphics')
+    else url.searchParams.set('graphics', b.dataset.tier)
     location.replace(url)
   })
   click('pausebtn', act.pause)

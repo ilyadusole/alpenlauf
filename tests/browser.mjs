@@ -56,6 +56,36 @@ const run = (page, frames) => page.evaluate((n) => {
 }, frames)
 
 const tests = [
+  () => visit('open twice', async (page) => {
+    const other = await page.context().newPage()
+    await other.goto(home)
+    await other.waitForFunction(() => window.lauftal, null, { timeout: 60000 })
+    const bell = await page.evaluate(() => {
+      const b = lauftal.world.bells[0]
+      lauftal.place(b.x, b.z, 0)
+      lauftal.tick(1 / 60, false)
+      return b.id
+    })
+    const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('lauftal')))
+    assert.deepEqual((await kept()).bells, [bell])
+    await other.evaluate(() => lauftal.act.meter())
+    const all = await kept()
+    assert.deepEqual([all.bells, all.meter], [[bell], true])
+    await other.close()
+  }),
+  () => visit('nothing may be stored', async (page, ready) => {
+    await page.addInitScript(() => {
+      for (const k of ['localStorage', 'sessionStorage']) Object.defineProperty(window, k, { get() { throw new DOMException('Blocked', 'SecurityError') } })
+    })
+    await page.reload()
+    await ready()
+    await dropIn(page)
+    await page.keyboard.press('KeyP')
+    await Promise.all([page.waitForNavigation({ timeout: 20000 }), page.click('#pause [data-tier=medium]')])
+    assert.match(page.url(), /graphics=medium/)
+    await ready()
+    assert.equal(await page.getAttribute('#pause [data-tier=medium]', 'aria-pressed'), 'true')
+  }),
   () => visit('a run to the bottom, twice', async (page) => {
     await dropIn(page)
     for (const [t, says] of [[100, /1:40\.0/], [59.97, /1:00\.0.*0:40\.0 faster/s]]) {

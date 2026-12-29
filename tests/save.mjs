@@ -1,6 +1,6 @@
 // Saved games: whatever is stored, the game gets something it can use.
 import assert from 'node:assert/strict'
-import { readSave, keepKnown } from '../dist/src/save.js'
+import { readSave, keepKnown, merge } from '../dist/src/save.js'
 
 const choices = { view: ['chase', 'wide'], time: ['morning', 'night'], weather: ['blue', 'storm'], tier: ['low', 'high'], outfit: ['classic', 'glacier'] }
 const read = (v) => readSave(typeof v === 'string' || v === null ? v : JSON.stringify(v), choices)
@@ -32,4 +32,22 @@ assert.deepEqual([old.best, old.bells, old.trails, old.links], [{ 1: 90 }, [0, 5
 // Two visits never share the same lists.
 read(null).bells.push(1)
 assert.deepEqual(read(null).bells, [])
+// The game open twice: nothing either of them did gets lost.
+{
+  const base = read(good), a = structuredClone(base), b = structuredClone(base)
+  a.bells.push(3)
+  a.score += 500
+  a.down += 100
+  a.best[1] = 90
+  a.best[2] = 100
+  b.meter = false
+  b.score += 20
+  b.top = 33
+  b.best[2] = 95
+  const all = merge(b, base, merge(a, base, base))
+  assert.deepEqual(all, { ...good, bells: [0, 5, 3], score: 1720, down: 8500, top: 33, best: { 1: 90, 2: 95, 7: 130 }, meter: false })
+  assert.deepEqual(merge(a, base, merge(b, base, base)), { ...all })
+  assert.deepEqual(merge(base, base, all), all, 'nothing changed, nothing overwritten')
+  assert.deepEqual(merge(base, base, fresh), fresh, 'a save deleted elsewhere stays deleted')
+}
 console.log('Saved games: all checks passed')
