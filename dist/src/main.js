@@ -31,7 +31,7 @@ const $ = (id) => document.getElementById(id)
 const TIERS = {
   low: { lite: true, shadow: 1024, close: [512, 26], ratio: 1.5, pixels: 0.8e6, first: 5.5e5, least: 3e5, samples: 0, panorama: [768, 512], grid: 64, cell: 0.31, levels: 11, woods: [700, 1300], dig: 1024, trees: [20, 48, 440, 1400], powder: 2200, drift: 34, flakes: 5000, crowd: 60 },
   medium: { shadow: 2048, close: [2048, 42], ratio: 1.5, pixels: 2.1e6, first: 2.1e6, least: 4.5e5, samples: 2, grid: 160, cell: 0.14, levels: 11, woods: [1100, 2000], dig: 2048, trees: [52, 140, 1300, 3000], powder: 3800, drift: 60, flakes: 11000, crowd: 110 },
-  high: { shadow: 2048, close: [2048, 42], ratio: 2, pixels: 4.2e6, first: 4.2e6, least: 9e5, samples: 4, grid: 192, cell: 0.12, levels: 11, woods: [1500, 2600], dig: 2048, trees: [66, 180, 2000, 4500], powder: 5000, drift: 90, flakes: 20000, crowd: 160 },
+  high: { casts: 'full', shadow: 2048, close: [2048, 42], ratio: 2, pixels: 4.2e6, first: 4.2e6, least: 9e5, samples: 4, grid: 192, cell: 0.12, levels: 11, woods: [1500, 2600], dig: 2048, trees: [66, 180, 2000, 4500], powder: 5000, drift: 90, flakes: 20000, crowd: 160 },
 }
 
 // ---- What is kept between visits ----
@@ -919,6 +919,7 @@ async function start() {
       drift.update(dt, e, stage.camera.getWorldDirection(look))
       flakes.update(dt)
     }
+    const f = mode === 'lobby' ? eye.aim : at.set(who.x, who.y ?? world.ground(who.x, who.z), who.z)
     // What there is to see from here, also when the window changes its shape during a pause.
     if (!still || (draw && needsDraw)) {
       stage.camera.updateMatrixWorld()
@@ -926,7 +927,7 @@ async function start() {
       crowd.update(move, e, deform, lifts.frustum)
       props.update(move, e, clock)
       fixtures.update(e, U.uPixel.value)
-      forest.update(stage.camera)
+      forest.update(stage.camera, f)
       terrain.update(e.x, e.z, lifts.frustum)
       terrain.look(stage.camera)
       if (backdrop) stage.panorama = () => backdrop.update(move, stage.camera)
@@ -937,7 +938,6 @@ async function start() {
     }
     sound.update(p, still ? 'still' : mode, hypot(U.uWind.value.x, U.uWind.value.z))
     hud(move)
-    const f = mode === 'lobby' ? eye.aim : at.set(who.x, who.y ?? world.ground(who.x, who.z), who.z)
     if (!draw || !needsDraw) return
     needsDraw = false
     stage.draw(f, mode === 'ski' && !still && !quality.lite && !lessMotion.matches ? smooth(19, 40, p.speed) * 0.34 : 0)
@@ -945,7 +945,8 @@ async function start() {
   function loop(now) {
     requestAnimationFrame(loop)
     // An even 30 frames a second looks smoother than an uneven 45.
-    if (!pace.due(now, last)) return
+    // After a change of size the canvas is empty, and can't wait for its picture.
+    if (!needsDraw && !pace.due(now, last)) return
     const ms = now - last, dt = clamp(ms / 1000, 0.001, 0.05)
     last = now
     if (document.hidden || lost) return
@@ -975,7 +976,7 @@ async function start() {
   ready = performance.now() / 1000
   comeBack(since)
   // Handles for the tests and for tinkering in the console.
-  window.lauftal = { crowd, pace, terrain, backdrop, meter, measure, skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
+  window.lauftal = { forest, crowd, pace, terrain, backdrop, meter, measure, skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
   if (!asked.has('still')) requestAnimationFrame((t) => {
     last = t
     loop(t)

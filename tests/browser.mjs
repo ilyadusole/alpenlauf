@@ -615,13 +615,14 @@ const tests = [
     await dropIn(page)
     const look = () => page.evaluate(() => {
       const c = document.getElementById('view'), b = c.getBoundingClientRect(), { drawn, main, chain } = lauftal.stage
-      return { drawn, all: [main.width, main.height], shown: [(b.width * drawn[0]) / main.width, (b.height * drawn[1]) / main.height].map(Math.round), bottom: Math.round(b.bottom), glow: chain.every((t) => t.viewport.z <= t.width && t.viewport.w <= t.height && t.viewport.z >= 1), pace: [lauftal.pace.pixels, lauftal.pace.least, lauftal.pace.most], size: [innerWidth, innerHeight] }
+      return { drawn, all: [main.width, main.height], shown: [b.width, b.height, b.left, b.top].map(Math.round), style: c.style.transform, view: [...lauftal.stage.renderer.getContext().getParameter(2978)], glow: chain.every((t) => t.viewport.z <= t.width && t.viewport.w <= t.height && t.viewport.z >= 1), pace: [lauftal.pace.pixels, lauftal.pace.least, lauftal.pace.most], size: [innerWidth, innerHeight] }
     })
     // The page is small: all of it fits into what Low may draw, so there is nothing to make coarser.
     let v = await look()
     assert.deepEqual(v.pace, [129600, 129600, 129600])
     assert.deepEqual(v.drawn, [480, 270])
-    // A coarser picture fills a corner of the canvas, which is stretched to cover the whole page.
+    // A coarser picture still fills the whole canvas, and the canvas the page. (Scaling the canvas
+    // instead made it flash: that and the new picture don't always arrive together.)
     for (const [width, height] of [[900, 700], [700, 900], [480, 270]]) {
       await page.setViewportSize({ width, height })
       await page.waitForFunction(([w, h]) => lauftal.stage.main.width === w && lauftal.stage.main.height === h, [width, height], { timeout: 5000 })
@@ -629,8 +630,8 @@ const tests = [
         await page.evaluate((n) => (lauftal.stage.sharpen(innerWidth, innerHeight, n), lauftal.tick(1 / 60)), pixels)
         v = await look()
         assert.ok(v.drawn[0] * v.drawn[1] <= Math.min(pixels, width * height) * 1.01 && v.glow, JSON.stringify(v))
-        assert.deepEqual(v.shown, v.size)
-        assert.equal(v.bottom, height)
+        assert.deepEqual([v.shown, v.style], [[...v.size, 0, 0], ''])
+        assert.deepEqual(v.view, [0, 0, ...v.all])
       }
     }
   }),
