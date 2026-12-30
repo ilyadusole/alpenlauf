@@ -352,17 +352,40 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     panel.querySelectorAll('.dyes, .things').forEach((e, i) => (e.scrollLeft = rows[i] || 0))
     if (at >= 0) panel.querySelectorAll('button, input')[at]?.focus({ preventScroll: true })
   }
-  // Held for five seconds, the button of the underlayers opens the rest of them.
-  let holding = 0
-  const letGo = () => clearTimeout(holding), grip = () => {
+  // Held for five seconds, the button of the underlayers opens the rest of them, and fills up meanwhile. A finger is never quite
+  // still, and the row of buttons takes that for the start of a swipe, which ends the pointer events. So a finger is followed by its
+  // touches, and may move by about its own width.
+  let holding = 0, held = null, touched = null
+  const letGo = () => {
+    clearTimeout(holding)
+    held?.classList.remove('held')
+    held = null
+  }
+  const grip = (button) => {
     letGo()
+    held = button
+    button.classList.add('held')
     holding = setTimeout(() => {
+      letGo()
       secret = true
       click()
+      navigator.vibrate?.(40)
       go('outfit', 'under')
     }, 5000)
   }
-  const hold = { onpointerdown: grip, onpointerup: letGo, onpointercancel: letGo, onpointerleave: letGo, oncontextmenu: (e) => e.preventDefault(), onkeydown: (e) => /^( |Enter)$/.test(e.key) && !e.repeat && grip(), onkeyup: letGo, onblur: letGo }
+  const mouse = (f) => (e) => e.pointerType !== 'touch' && f(e.currentTarget)
+  const hold = {
+    ontouchstart(e) {
+      const [t] = e.touches
+      touched = [t.clientX, t.clientY]
+      e.touches.length > 1 ? letGo() : grip(e.currentTarget)
+    },
+    ontouchmove: (e) => Math.hypot(e.touches[0].clientX - touched[0], e.touches[0].clientY - touched[1]) > 44 && letGo(),
+    ontouchend: letGo, ontouchcancel: letGo,
+    onpointerdown: mouse(grip), onpointerup: mouse(letGo), onpointerleave: mouse(letGo),
+    oncontextmenu: (e) => e.preventDefault(),
+    onkeydown: (e) => /^( |Enter)$/.test(e.key) && !e.repeat && grip(e.currentTarget), onkeyup: letGo, onblur: letGo,
+  }
   // ---- Skiing on the spot ----
   const strike = (name) => {
     stance.pose(name, still.matches)

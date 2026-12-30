@@ -1459,8 +1459,19 @@ const tests = [
     const under = page.locator('#designer [data-is=places] button', { hasText: 'Underlayers' }), offered = () => page.evaluate(() => [...document.querySelectorAll('#designer .things button')].some((b) => b.textContent.trim() === 'Bikini'))
     await under.click({ delay: 1500 })
     assert.equal(await offered(), false)
-    await under.click({ delay: 5300 })
-    assert.equal(await offered(), true)
+    // A finger moves a little meanwhile, which must not count as a swipe along the row; a real swipe must.
+    const touch = await page.context().newCDPSession(page), box = await under.boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2
+    const send = (type, dx = 0) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: x + dx, y: y + dx / 3 }] })
+    for (const [far, opens] of [[-90, false], [20, true]]) {
+      await send('touchStart')
+      for (let i = 1; i <= 27; i++) {
+        await page.waitForTimeout(200)
+        await send('touchMove', i % 2 ? far : far / 2)
+      }
+      await send('touchEnd')
+      assert.equal(await offered(), opens, `moved by ${far}`)
+      await under.scrollIntoViewIfNeeded()
+    }
     for (const [name, [controls, nameless, triangles]] of Object.entries(seen.by)) assert.ok(controls > 0 && nameless === 0 && triangles > 5000, `${name}: ${controls}, ${nameless}, ${triangles}`)
     assert.equal(Object.keys(seen.by).length, 22)
     assert.ok(seen.retro !== seen.back)
@@ -1490,7 +1501,7 @@ const tests = [
     await page.reload()
     await page.waitForFunction(() => window.lauftal && document.body.classList.contains('ready'), null, { timeout: 60000 })
     assert.equal((await mine()).points, one.points, 'nothing had to be made again')
-  }, { designer: true }),
+  }, { designer: true, hasTouch: true }),
   () => visit('without the designer there is a choice of outfits', async (page) => {
     const loaded = []
     page.on('request', (r) => loaded.push(r.url()))

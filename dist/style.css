@@ -185,6 +185,7 @@ tr + tr { border-top: 1.5px solid #d3e1ec }
 #designer [data-is=rooms] button[aria-pressed=true] { background: #f7fbfd; color: var(--ink); opacity: 1 }
 #designer [data-is=places] { overflow-x: auto; gap: 4px; padding: 10px 16px 8px 26px; overscroll-behavior: contain }
 #designer [data-is=places] button { flex: none; min-height: 44px; padding: 4px 11px; color: var(--soft); border-bottom: 4px solid transparent }
+#designer [data-is=places] .held { background: linear-gradient(#ffc9b5, #ffc9b5) no-repeat 0 0 / 0 100%; animation: held 4.2s .8s linear forwards } @keyframes held { to { background-size: 100% 100% } }
 #designer [data-is=places] button[aria-pressed=true] { color: var(--ink); border-color: var(--signal) }
 #designer [data-is=panel] { flex: 1; overflow: hidden auto; overscroll-behavior: contain; padding: 4px 18px calc(var(--b) + 6px) 28px }
 #designer h3 { font-size: 17px; margin: 16px 0 8px } #designer h3:first-child { margin-top: 4px }
