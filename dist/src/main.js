@@ -1106,6 +1106,8 @@ async function start() {
   deform.reload()
   await wait(1, 'Ready')
   document.body.classList.add('ready')
+  // What the changing room needs is fetched once there is nothing else to do.
+  if (designer) (window.requestIdleCallback || ((f) => setTimeout(f, 1500)))(() => import('./designer.js').then((d) => d.early()).catch(() => {}))
   ready = performance.now() / 1000
   comeBack(since)
   if (since.settings) {

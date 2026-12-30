@@ -166,6 +166,8 @@ tr + tr { border-top: 1.5px solid #d3e1ec }
 #designer::backdrop { background: none }
 #designer { --board: min(410px, 47vw) }
 #designer .scene { position: absolute; inset: 0 }
+#designer[data-light=dusk] .scene { filter: sepia(.75) hue-rotate(-48deg) saturate(2) brightness(.82) } #designer[data-light=night] .scene { filter: brightness(.3) saturate(1.3) }
+#designer[data-light=dusk] { background: linear-gradient(#47427f, #d9778a 60%, #ffd2a8) } #designer[data-light=night] { background: linear-gradient(#050b1c, #17315a) }
 #designer .scene svg { width: 100%; height: 100%; display: block }
 #designer [data-is=word] { position: absolute; left: 0; right: calc(var(--board) - 20px); top: calc(var(--t) + 64px); text-align: center; color: #ffffffb8; font: italic 800 min(calc((100vw - var(--board)) * 2 / var(--long)), 34vh)/.85 Peak, Arial, sans-serif; white-space: nowrap; overflow: hidden; padding: 0 12px }
 #designer canvas { position: absolute; left: 0; top: 0; height: 100%; width: calc(100% - var(--board) + 20px); touch-action: none; cursor: grab }
@@ -173,6 +175,9 @@ tr + tr { border-top: 1.5px solid #d3e1ec }
 #designer header { position: absolute; left: var(--l); top: var(--t); display: flex; gap: 8px; align-items: center }
 #designer header .plain { width: 52px; min-height: 52px; padding: 0; display: grid; place-items: center } #designer header .plain:disabled { opacity: .45 }
 #designer header svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round }
+#designer [data-is=poses] { position: absolute; left: 0; right: calc(var(--board) - 6px); bottom: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; overscroll-behavior: contain; padding: 8px 14px calc(var(--b) + 4px) var(--l) } #designer [data-is=poses]::-webkit-scrollbar { display: none }
+#designer [data-is=poses] button { flex: none; min-height: 44px; padding: 4px 13px; background: #f7fbfdd9 } #designer [data-is=poses] button[aria-pressed=true] { background: var(--ink); color: #fff }
+#designer .cuts { margin: 10px 0 4px }
 #designer section { position: absolute; inset: 0 0 0 auto; width: var(--board); background: #f7fbfd; display: flex; flex-direction: column; padding-right: env(safe-area-inset-right); clip-path: polygon(20px 0, 100% 0, 100% 100%, 0 100%) }
 #designer nav { display: flex; flex: none; scrollbar-width: none } #designer nav::-webkit-scrollbar { display: none }
 #designer [data-is=rooms] { background: var(--ink); color: #fff; padding: env(safe-area-inset-top) 0 0 20px }
@@ -211,12 +216,13 @@ tr + tr { border-top: 1.5px solid #d3e1ec }
 #designer .slide input::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; border: 5px solid #fff; background: var(--signal); box-shadow: 0 1px 6px #0f2a4366 }
 #designer .slide small { font-size: 14px; color: var(--soft); margin-top: -5px } #designer .slide small:last-child { text-align: right }
 #designer [data-is=wait] { position: absolute; left: 0; right: calc(var(--board) - 20px); top: 48%; text-align: center; font-size: 20px }
-#designer:not(.busy) [data-is=wait] { display: none } #designer.busy :is(section, header) { visibility: hidden }
+#designer:not(.busy) [data-is=wait] { display: none } #designer.busy :is(section, header, [data-is=poses]) { visibility: hidden }
 @media (orientation: portrait) {
   #designer { --board: 0px }
   #designer canvas { width: 100%; height: 56% } #designer [data-is=word] { right: 0; font-size: min(calc(190vw / var(--long)), 20vh) } #designer .scene { bottom: 40% }
   #designer section { inset: 54% 0 0; width: auto; clip-path: polygon(0 18px, 100% 0, 100% 100%, 0 100%); padding: 0 }
-  #designer header { right: var(--r); justify-content: space-between; pointer-events: none } #designer header button { pointer-events: auto }
+  #designer [data-is=poses] { right: 0; bottom: calc(46% - 6px); padding-bottom: 8px }
+  #designer header { right: var(--r); pointer-events: none } #designer header button { pointer-events: auto } #designer header .sign { margin-right: auto }
   #designer [data-is=rooms] { padding: 14px 0 0 } #designer [data-is=places] { padding-left: 12px } #designer [data-is=panel] { padding-left: 18px } #designer .things { margin-left: -18px; padding-left: 18px }
   #designer [data-is=wait] { right: 0; top: 30% }
 }

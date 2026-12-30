@@ -55,13 +55,27 @@ export const CHOICES = {
   under: ['Underlayers', { thermals: 'Thermals', swim: 'Bikini' }],
   sleeves: ['Base layer', { long: 'Long sleeves', short: 'Short sleeves', bare: 'Sleeveless' }],
   tights: ['Legs', { long: 'Long tights', knee: 'To the knee', bare: 'Bare legs' }],
+  baseCloth: ['Fabric', { knit: 'Cotton', satin: 'Satin', twill: 'Twill' }],
+  hipTies: ['Ties at the hips', { none: 'None', bow: 'Bows', long: 'Long ties', ring: 'Rings' }],
+  backTies: ['Ties at the back', { none: 'None', bow: 'Bows', long: 'Long ties', ring: 'Rings' }],
 }
 // How a top and bottoms are cut and what their cloth is like: each from -1 to 1, and 0 is how that piece usually is.
 export const TAILORING = {
   top: ['Cut', { topRoom: ['Fit', 'tight', 'baggy'], topLong: ['Length', 'short', 'long'], topArms: ['Sleeves', 'short', 'long'] }, 'Cloth', { topSoft: ['Softness', 'stiff', 'soft'], topShine: ['Sheen', 'matt', 'glossy'], topFolds: ['Creases', 'smooth', 'crumpled'] }],
   legs: ['Cut', { legRoom: ['Fit', 'tight', 'baggy'], legLong: ['Length', 'short', 'long'], legFlare: ['Hem', 'narrow', 'wide'] }, 'Cloth', { legSoft: ['Softness', 'stiff', 'soft'], legShine: ['Sheen', 'matt', 'glossy'], legFolds: ['Creases', 'smooth', 'crumpled'] }],
 }
-export const AMOUNT = Object.values(TAILORING).flatMap(([, a, , b]) => [...Object.keys(a), ...Object.keys(b)])
+// What underlayers are made of, and how a bikini is cut: [name, least, usual, most, what that is called].
+export const UNDERLAYER = {
+  thermals: {},
+  swim: { swimTop: ['Top size', 0.6, 0.9, 1, 'smaller', 'larger'], swimLow: ['Bottom size', 0.6, 0.9, 1, 'smaller', 'larger'], swimLining: ['Cup lining', 0.4, 0.7, 1, 'light', 'padded'], swimHold: ['Strap tension', 0.1, 0.5, 1, 'loose', 'tight'], swimEdge: ['Trim width', 0, 0.35, 1, 'cord', 'wide'], swimBow: ['Tie size', 0, 0.5, 1, 'small', 'large'] },
+  cloth: { baseSoft: ['Softness', 0, 0.6, 1, 'smooth', 'soft'], baseGive: ['Stretch', 0, 0.5, 1, 'firm', 'stretchy'], baseShine: ['Sheen', 0, 0.15, 1, 'matt', 'glossy'], baseWeave: ['Weave', 0, 0.4, 1, 'fine', 'coarse'] },
+}
+export const AMOUNT = [...Object.values(TAILORING).flatMap(([, a, , b]) => [...Object.keys(a), ...Object.keys(b)]), ...Object.values(UNDERLAYER).flatMap((l) => Object.keys(l))]
+/** What such a setting of an underlayer stands for. */
+export function meant(kit, k) {
+  const [, least, usual, most] = Object.values(UNDERLAYER).find((l) => k in l)[k], v = kit[k] || 0
+  return v < 0 ? usual + (usual - least) * v : usual + (most - usual) * v
+}
 /** How far down the leg bottoms go: 0 is the hip, 0.5 the knee, 1 the ankle. */
 export function reach({ fit, legLong = 0 }) {
   const by = (short, usual, long) => (legLong < 0 ? usual + (usual - short) * legLong : usual + (long - usual) * legLong)
@@ -114,7 +128,7 @@ const STYLES = { classic: {}, glacier: { pattern: 'yoke', legs: 'stripe', eyewea
 /** All of the clothes of a ready-made outfit. */
 export function ready(name) {
   const { name: _, skin, ...colours } = OUTFITS[name]
-  return { ...Object.fromEntries(AMOUNT.map((k) => [k, 0])), ...Object.fromEntries(Object.entries(CHOICES).map(([k, [, list]]) => [k, Object.keys(list)[0]])), stripe: colours.panel, warmers: colours.scarf, base: '#30343d', leggings: '#20262e', ...colours, ...STYLES[name] }
+  return { ...Object.fromEntries(AMOUNT.map((k) => [k, 0])), ...Object.fromEntries(Object.entries(CHOICES).map(([k, [, list]]) => [k, Object.keys(list)[0]])), stripe: colours.panel, warmers: colours.scarf, base: '#30343d', leggings: '#20262e', baseTrim: '#30343d', ...colours, ...STYLES[name] }
 }
 const KIT = ready('classic')
 export const FRESH_FACE = { skin: '#d3a087', eyes: '#5b4030', lips: '', brows: 0.5, freckles: 0.1, stubble: 0.4, hair: '#2e1f17', style: '' }

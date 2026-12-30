@@ -1427,14 +1427,47 @@ const tests = [
       const back = room.look.kit.jacket
       tap('.sets button', 'Glacier')
       tap('[data-is=places] button', 'Underlayers')
-      const plain = q('.things button').length
-      for (let i = 0; i < 5; i++) q('h3')[0].click()
-      return { by, retro, back, plain, hidden: q('.things button').map((b) => b.textContent.trim()), under: room.look.kit.under, gl: room.renderer.getContext().getError() }
+      const plain = q('.things button').map((b) => b.textContent.trim())
+      // Shorts have no turn-ups to choose, and a slider changes what is worn.
+      tap('[data-is=places] button', 'Bottoms')
+      tap('.things button', 'Shorts')
+      const shape = () => {
+        // How far the front of the jacket stands off, on average.
+        const { position: at, aWear } = room.sewn.geometry.attributes
+        let sum = 0, n = 0
+        for (let i = 0; i < at.count; i++) if (Math.round(aWear.getX(i)) === 1 && Math.abs(at.getX(i)) < 0.1 && at.getZ(i) > 0.05) (sum += at.getZ(i)), n++
+        return sum / n
+      }
+      room.go('outfit', 'jacket')
+      const usual = shape(), fit = q('.cuts input')[0]
+      fit.value = fit.max
+      fit.dispatchEvent(new Event('input', { bubbles: true }))
+      room.wear()
+      const baggy = shape(), poses = {}
+      // Every pose can be drawn, in every light.
+      for (const b of q('[data-is=poses] button').map((b) => b.textContent)) {
+        tap('[data-is=poses] button', b)
+        document.querySelector('#designer [data-is=light]').click()
+        for (let i = 0; i < 25; i++) room.stance.update(1 / 25, room.up)
+        room.draw(0.04)
+        poses[b] = [room.stance.much, ...room.stance.body.bone.Hips.position.toArray(), ...room.stance.body.bone.LeftLeg.quaternion.toArray()].every(Number.isFinite)
+      }
+      tap('[data-is=poses] button', 'Stand')
+      return { by, retro, back, plain, usual, baggy, poses, under: room.look.kit.under, gl: room.renderer.getContext().getError() }
     })
+    // Held for five seconds, the button of the underlayers shows the rest of them; a short press does not.
+    const under = page.locator('#designer [data-is=places] button', { hasText: 'Underlayers' }), offered = () => page.evaluate(() => [...document.querySelectorAll('#designer .things button')].some((b) => b.textContent.trim() === 'Bikini'))
+    await under.click({ delay: 1500 })
+    assert.equal(await offered(), false)
+    await under.click({ delay: 5300 })
+    assert.equal(await offered(), true)
     for (const [name, [controls, nameless, triangles]] of Object.entries(seen.by)) assert.ok(controls > 0 && nameless === 0 && triangles > 5000, `${name}: ${controls}, ${nameless}, ${triangles}`)
     assert.equal(Object.keys(seen.by).length, 22)
     assert.ok(seen.retro !== seen.back)
-    assert.deepEqual([seen.plain, seen.hidden, seen.under, seen.gl], [0, ['Thermals', 'Bikini'], 'thermals', 0])
+    assert.ok(seen.plain.includes('Sleeveless') && !seen.plain.includes('Bikini'))
+    assert.deepEqual([seen.under, seen.gl], ['thermals', 0])
+    assert.ok(seen.baggy > seen.usual + 0.005, `${seen.usual} to ${seen.baggy}`)
+    assert.deepEqual([Object.keys(seen.poses).length, Object.values(seen.poses).every(Boolean)], [8, true])
     // The keys of the game do nothing in here.
     await page.keyboard.press('m')
     assert.equal(await page.evaluate(() => document.getElementById('map').open), false)
@@ -1453,12 +1486,10 @@ const tests = [
     assert.deepEqual(await page.evaluate(() => [document.getElementById('pause').open, document.body.classList.contains('paused')]), [true, true])
     assert.equal((await mine()).points, one.points)
     // The next visit finds them ready, without loading the bodies.
-    const loaded = []
-    page.on('request', (r) => loaded.push(r.url()))
+    await page.route(/body\.bin|designer\.js/, (r) => r.abort())
     await page.reload()
     await page.waitForFunction(() => window.lauftal && document.body.classList.contains('ready'), null, { timeout: 60000 })
-    assert.equal((await mine()).points, one.points)
-    assert.ok(!loaded.some((u) => /body\.bin|designer\.js/.test(u)), 'nothing had to be made again')
+    assert.equal((await mine()).points, one.points, 'nothing had to be made again')
   }, { designer: true }),
   () => visit('without the designer there is a choice of outfits', async (page) => {
     const loaded = []
@@ -1480,6 +1511,11 @@ const tests = [
     assert.equal(await page.evaluate(() => lauftal.saved.score), 0)
   }, { save })),
 ]
+// SHARD=2/5 runs only the second fifth, and ONLY=designer only what has that in its text.
+const [part, parts] = (process.env.SHARD || '1/1').split('/').map(Number), only = new RegExp(process.env.ONLY || '', 'i')
+assert.ok(part >= 1 && part <= parts, 'SHARD is like 2/5')
+tests.splice(0, tests.length, ...tests.filter((t, i) => i % parts === part - 1 && only.test(String(t))))
+assert.ok(tests.length, 'nothing to test')
 // Two at a time: with more, memory runs out.
 await Promise.all([0, 1].map(async () => {
   while (tests.length) await tests.shift()()

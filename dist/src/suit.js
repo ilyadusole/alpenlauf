@@ -9,7 +9,7 @@ const which = (k, name) => Math.max(0, Object.keys(CHOICES[k][1]).indexOf(name))
 export const suitUniforms = () => ({ uDye: { value: Array.from({ length: 9 }, () => new T.Color()) }, uCut: { value: new T.Vector4() }, uEnds: { value: new T.Vector3() }, uStuff: { value: [0, 1].map(() => new T.Vector4()) }, uTouch: { value: [0, 1].map(() => new T.Vector2()) } })
 export function dye(u, kit) {
   ;['jacket', 'panel', 'trim', 'trousers', 'stripe', 'glove', 'scarf', 'pack', 'warmers'].forEach((k, i) => u.uDye.value[i].set(kit[k]))
-  u.uCut.value.set(which('pattern', kit.pattern), which('legs', kit.legs), { puffer: 1, vest: 1, jumper: 2, tee: 3 }[kit.cut] ?? 0, 0)
+  u.uCut.value.set(which('pattern', kit.pattern), which('legs', kit.legs), { puffer: 1, vest: 1, jumper: 2, tee: 3 }[kit.cut] ?? 0, kit.cut === 'none' ? 0 : 1)
   u.uEnds.value.set(hemline(kit), sleeve(kit), reach(kit))
   stuffs(kit).forEach((s, i) => (u.uStuff.value[i].set(s.weave, s.size, s.depth, s.crease), u.uTouch.value[i].set(s.shine, s.fuzz)))
 }
@@ -45,6 +45,7 @@ vec3 suitColour(out float high) {
     if (uCut.y > 2.5) c = tartan(c, uDye[4], r.xy);
     float f = suitFolds(vec2(r.x * 26.0, r.y * 5.0), 4.0) * uStuff[1].w;
     high = 0.004 * f * smoothstep(0.1, 0.7, far);
+    c *= 1.0 - 0.5 * smoothstep(uEnds.x - 0.075, uEnds.x - 0.005, r.y) * step(0.5, uCut.w);
     return c * mix(1.0, 0.72 + 0.4 * f, 0.6 * smoothstep(0.1, 0.8, far)) * (1.0 - 0.35 * within(0.075, 0.09, far) - 0.25 * within(0.955, 0.965, far));
   }
   if (vWear.x > 5.5) {
@@ -68,6 +69,8 @@ vec3 suitColour(out float high) {
     float knee = exp(-pow((far - 0.5) / 0.12, 2.0)), boot = smoothstep(0.62, 0.84, far), lap = exp(-pow((far - 0.04) / 0.09, 2.0)), much = clamp(0.3 + 0.75 * knee + 0.9 * boot + 0.6 * lap, 0.0, 1.25);
     float f = suitFolds(vec2(around * 24.0, r.y * 13.0 + around * 9.0 * sign(far - 0.5)), 1.0 + sign(r.x)), fine = suitFolds(vec2(around * 60.0, r.y * 42.0), 6.0);
     high = uStuff[1].w * (0.0105 * f * much + 0.0014 * fine);
+    // Less light gets under the edge of a top, and in between the legs.
+    c *= (1.0 - 0.5 * smoothstep(uEnds.x - 0.075, uEnds.x - 0.005, r.y) * step(0.5, uCut.w)) * (1.0 - 0.42 * exp(-pow((x - 0.02) / 0.045, 2.0)) * smoothstep(0.6, 0.85, r.y));
     return c * mix(1.0, 0.66 + 0.52 * f, min(1.0, uStuff[1].w) * min(1.0, much) * 0.72);
   }
   float arm = step(0.95, r.y) * step(0.0, far) * step(0.13, x), y = r.y, down = far * 0.42;
@@ -112,6 +115,8 @@ vec3 suitColour(out float high) {
     // A knitted hem and cuffs, in ribs.
     if (uCut.z > 1.5 && uCut.z < 2.5) { float rib = max(1.0 - step(uEnds.x + 0.055, y), step(uEnds.y - 0.11, far) * arm), wave = abs(sin(mix(r.x + r.z, r.z + r.y, arm) * 420.0)); high += 0.0016 * rib * wave; c *= 1.0 - 0.3 * rib * (1.0 - wave); }
   }
+  // Under the arms, and under the chin.
+  c *= 1.0 - 0.34 * smoothstep(0.1, 0.17, x) * smoothstep(1.31, 1.2, y) * smoothstep(0.86, 1.05, y) * (1.0 - arm) - 0.35 * smoothstep(1.4, 1.45, y) * (1.0 - arm);
   return c;
 }
 vec3 suitBump(vec3 n, vec3 p, float high) {
@@ -140,7 +145,7 @@ export function suitMaterial() {
           // Along the body and around it, or along the sleeve.
           bool sleeve = vWear.x < 1.5 && vWear.y > 0.0 && abs(vRest.x) > 0.17; vec3 side = abs(cross(dFdx(vRest), dFdy(vRest)));
           at = vec2(side.x > side.z ? vRest.z : vRest.x, sleeve ? vWear.y * 0.42 : vRest.y) / stuff.y;
-          near = 1.0 - smoothstep(0.25, 0.7, max(length(dFdx(at)), length(dFdy(at))));
+          near = 1.0 - smoothstep(0.12, 0.36, max(length(dFdx(at)), length(dFdy(at))));
           threads = weave(at, stuff.x);
           diffuseColor.rgb *= 1.0 + (wn(vec2(at.x * 0.9, at.y * 0.04)) * 0.5 + wn(vec2(at.x * 0.04, at.y * 0.9)) * 0.5 - 0.5) * 0.18 * stuff.z;
           diffuseColor.rgb *= mix(1.0, 0.7 + 0.38 * threads, near * stuff.z);

@@ -89,11 +89,13 @@ const UNDER = {
   swim: (k) => shape('M19 16q6 0 12 8-6 5-14 2zM45 16q-6 0-12 8 6 5 14 2zM16 42h32q-5 10-16 14-11-4-16-14z', k.base),
 }
 const TIGHTS = { long: 0.87, knee: 0.52, bare: 0.16 }
+const TIE = (kind, k) => svg(kind === 'none' ? NOTHING : kind === 'ring' ? line('M4 32h16M44 32h16', k.base, 5) + '<circle cx="32" cy="32" r="11" fill="none" stroke="#9aa6b2" stroke-width="5"/>'
+  : line('M4 30h56', k.base, 5) + line(kind === 'bow' ? 'M32 30q-18-16-20-2t20 2q18-16 20-2t-20 2M32 30l-8 18M32 30l8 18' : 'M32 30q-6 14-10 28M32 30q6 14 9 28', k.baseTrim, 4))
 const DRAW = {
   cut: jacket, pattern: jacket, cloth: (k) => fabric(k.cloth, k.jacket),
   fit: trousers, legs: trousers, weft: (k) => fabric(k.weft, k.trousers),
   planks: skis, sheet: skis, calves: (k) => svg(k.calves === 'warmers' ? WARMERS(k) : NOTHING),
-  sleeves: (k) => svg(UNDER[k.sleeves](k)),
+  sleeves: (k) => svg(UNDER[k.sleeves](k)), baseCloth: (k) => fabric({ knit: 'soft', satin: 'satin', twill: 'denim' }[k.baseCloth], k.base), hipTies: (k) => TIE(k.hipTies, k), backTies: (k) => TIE(k.backTies, k),
   // Drawn as what they are: slim, and as long as they go.
   tights: (k) => { const e = TIGHTS[k.tights]; return svg(shape(LEGS({ fit: 'loose', legRoom: -0.6, legLong: (e - 0.865) / 0.305 }), k.leggings)) },
 }

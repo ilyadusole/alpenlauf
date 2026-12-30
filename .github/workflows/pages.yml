@@ -31,9 +31,14 @@ jobs:
           node-version: 22
       - run: npm test
 
+  # In parts at the same time, because all of them one after the other take long.
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, cost]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -42,7 +47,11 @@ jobs:
       - run: npm install --no-save playwright@1.63.0
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
+        if: matrix.part != 'cost'
+        env:
+          SHARD: ${{ matrix.part }}/5
       - run: npm run test:cost
+        if: matrix.part == 'cost'
 
   build:
     needs: [test, browser]
