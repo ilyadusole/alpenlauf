@@ -52,7 +52,8 @@ A gamepad works too. Touch devices get on-screen buttons, and you drag to steer.
 | `skeleton.js` | The skier's 19 named bones and how they move: knees that absorb bumps, arms that keep the balance. |
 | `wardrobe.js` | Body, clothes and gear fitted to those bones. An outfit is plain data (`OUTFITS`), and a new garment is one function in `PIECES`, ready for an outfit designer. |
 | `people.js` | The skier you play, and everyone else on the mountain. |
-| `effects.js`, `camera.js`, `audio.js`, `map.js`, `input.js` | Powder, snowfall, views, sound, piste map and controls. |
+| `ski-sound.js`, `audio.js` | How the skis sound on each snow, at each speed and in each turn, and the sounds themselves, made on the spot. |
+| `effects.js`, `camera.js`, `map.js`, `input.js` | Powder, snowfall, views, piste map and controls. |
 | `main.js` | Menus, scoring and the game loop. |
 
 Coordinates are in metres: x points east, z points south, and the village square is at the origin.

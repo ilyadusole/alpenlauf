@@ -91,6 +91,43 @@ const tests = [
     const on = [5, 1, 480, 270]
     assert.deepEqual(draws, [on, on, [0, 0, 480, 270], on, on])
   }),
+  () => visit('the skis make themselves heard', async (page) => {
+    const heard = await page.evaluate(async () => {
+      const { Sound } = await import('./src/audio.js'), { SNOW } = await import('./src/world.js'), out = {}
+      // Two seconds of a turn to the right on this snow: how loud it is, and how much that goes up and down.
+      const turn = async (type, wear = 0) => {
+        const rate = 44100, long = 2.5, ac = new OfflineAudioContext(2, rate * long, rate), s = new Sound()
+        s.build(ac)
+        for (let t = 0.02, k = 0; t < long - 0.1; t += 0.08, k++) ac.suspend(t).then(() => {
+          const way = k * 0.064
+          s.update({ x: 9.6, z: 13, vx: 18 * Math.sin(way), vy: 0, vz: -18 * Math.cos(way), speed: 18, edge: 0.95, slip: 0.2, brake: 0, load: 1, sink: 0, snow: { type, ...SNOW[type] } }, 'ski', 3, wear)
+          ac.resume()
+        })
+        const sound = await ac.startRendering(), [l, r] = [0, 1].map((c) => sound.getChannelData(c)), loud = []
+        let most = 0, sides = [0, 0]
+        // In steps of 8 ms, without the deep tones a phone can't play.
+        for (let i = rate; i + 353 < l.length; i += 353) {
+          let sum = 0
+          for (let j = i; j < i + 353; j++) {
+            sum += (l[j] - l[j - 4]) ** 2
+            most = Math.max(most, Math.abs(l[j]), Math.abs(r[j]))
+            sides = [sides[0] + l[j] ** 2, sides[1] + r[j] ** 2]
+          }
+          loud.push(Math.sqrt(sum / 353))
+        }
+        const mean = loud.reduce((a, b) => a + b) / loud.length
+        return { mean, most, left: sides[0] / sides[1], beat: Math.sqrt(loud.reduce((a, b) => a + (b - mean) ** 2, 0) / loud.length) / mean }
+      }
+      for (const type of Object.keys(SNOW)) out[type] = await turn(type)
+      out.worn = await turn('corduroy', 0.9)
+      return out
+    })
+    console.log('     beat', Object.entries(heard).map(([k, v]) => k + ' ' + v.beat.toFixed(2)).join(', '))
+    const say = JSON.stringify(heard)
+    for (const v of Object.values(heard)) assert.ok(v.mean > 1e-4 && v.most < 0.98 && v.left > 1.05, say)
+    assert.ok(heard.ice.beat > heard.corduroy.beat * 1.8 && heard.worn.beat > heard.corduroy.beat * 1.3, say)
+    assert.ok(heard.ice.mean > heard.powder.mean * 3, say)
+  }),
   () => visit('sound comes back after an interruption', async (page) => {
     await page.click('#openmap')
     const state = () => page.evaluate(() => lauftal.sound.ac?.state)

@@ -990,7 +990,7 @@ async function start() {
       U.uHead.value.set(who.x, (who.y ?? 0) + 1.75, who.z, night)
       U.uHeadDir.value.set(sin(who.yaw || 0), -0.2 + clamp((p.vy || 0) / 24, -0.4, 0.2), -cos(who.yaw || 0)).normalize()
     }
-    sound.update(p, still ? 'still' : mode, hypot(U.uWind.value.x, U.uWind.value.z))
+    sound.update(p, still ? 'still' : mode, hypot(U.uWind.value.x, U.uWind.value.z), weather.wear)
     hud(move)
     if (!draw || !needsDraw) return
     needsDraw = false
