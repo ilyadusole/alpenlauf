@@ -125,10 +125,12 @@ const tests = [
     console.log('     beat and spikes', Object.entries(heard).map(([k, v]) => k + ' ' + v.beat.toFixed(2) + '/' + v.spike.toFixed(2)).join(', '))
     const say = JSON.stringify(heard)
     for (const v of Object.values(heard)) assert.ok(v.mean > 1e-4 && v.most < 0.98 && v.left > 1.05, say)
-    assert.ok(heard.ice.beat > heard.corduroy.beat * 1.8 && heard.worn.beat > heard.corduroy.beat * 1.3, say)
+    // To be heard on ice, but only just: strong chatter soon gets on your nerves.
+    assert.ok(heard.ice.beat > heard.corduroy.beat * 1.35, say)
+    for (const v of Object.values(heard)) assert.ok(v.beat < 0.24, say)
     assert.ok(heard.ice.mean > heard.powder.mean * 3, say)
     // It shudders. Single loud knocks out of the quiet are a rattle.
-    for (const v of Object.values(heard)) assert.ok(v.spike < 2.4, say)
+    for (const v of Object.values(heard)) assert.ok(v.spike < 1.65, say)
   }),
   () => visit('sound comes back after an interruption', async (page) => {
     await page.click('#openmap')

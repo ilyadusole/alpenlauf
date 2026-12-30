@@ -6,11 +6,11 @@ import { clamp, abs, min, max, sin, mix, smooth } from './math.js'
 // ski scraping sideways; how easily the edges chatter, and at what pitch; how much the ground drums
 // on the skis; loose grains.
 const SNOW = {
-  corduroy: { glide: [3000, 0.2], cut: [1500, 1.25], scrape: [1500, 1.6], chatter: [0.42, 1500], drum: 0.4, grains: 0.22 },
+  corduroy: { glide: [3000, 0.2], cut: [1500, 1.25], scrape: [1500, 1.6], chatter: [0.3, 1500], drum: 0.4, grains: 0.22 },
   powder: { glide: [800, 0.08], cut: [420, 0.15], scrape: [620, 0.4], chatter: [0, 900], drum: 0.08, grains: 0 },
   ice: { glide: [5600, 0.32], cut: [3300, 1.5], scrape: [3000, 1.7], chatter: [1, 2700], drum: 0.75, grains: 0.45 },
-  mogul: { glide: [2200, 0.17], cut: [1300, 1.1], scrape: [1250, 1.1], chatter: [0.5, 1300], drum: 0.8, grains: 0.3 },
-  crust: { glide: [3900, 0.25], cut: [1900, 1.2], scrape: [1900, 1.2], chatter: [1.3, 1900], drum: 0.85, grains: 0.9 },
+  mogul: { glide: [2200, 0.17], cut: [1300, 1.1], scrape: [1250, 1.1], chatter: [0.3, 1300], drum: 0.8, grains: 0.3 },
+  crust: { glide: [3900, 0.25], cut: [1900, 1.2], scrape: [1900, 1.2], chatter: [1.1, 1900], drum: 0.85, grains: 0.9 },
   slush: { glide: [1100, 0.24], cut: [650, 0.6], scrape: [800, 0.75], chatter: [0, 900], drum: 0.25, grains: 0.05 },
 }
 
@@ -30,10 +30,10 @@ export function skiSound(p, turn = 0, wear = 0) {
   const side = clamp(aslant * 1.7 + p.brake * 0.7) * smooth(1.5, 8, v)
 
   // An edge that can't quite hold lets go and bites again, many times a second.
-  const rough = snow?.type === 'ice' ? 0.85 + 0.15 * lumps(p.x, p.z) : (0.35 + 0.65 * lumps(p.x, p.z)) * (0.65 + 1.7 * wear) * hard
-  const strain = smooth(0.25, 0.95, edge * 0.45 + press * 0.45 + side * 0.95)
+  const rough = snow?.type === 'ice' ? 0.85 + 0.15 * lumps(p.x, p.z) : (0.35 + 0.65 * lumps(p.x, p.z)) * (0.65 + 2.6 * wear) * hard
+  const strain = smooth(0.45, 1.25, edge * 0.45 + press * 0.45 + side * 0.95)
   const chatter = on * clamp(kind.chatter[0] * rough) * strain * smooth(5, 13, v)
-  const steady = 1 - 0.6 * chatter // what is left of the even sound while it does
+  const steady = 1 - 0.4 * chatter // what is left of the even sound while it does
 
   const [glideHz, glide] = kind.glide, [cutHz, cut] = kind.cut, [scrapeHz, scrape] = kind.scrape
   return {
@@ -44,7 +44,7 @@ export function skiSound(p, turn = 0, wear = 0) {
     scrape: { loud: on * scrape * side * (0.35 + 0.65 * q) * mix(0.7, 1, hard) * steady, hz: scrapeHz * (0.75 + 0.5 * q) },
     // The scraping of the same edge, only that it comes and goes: fine and quick when carving fast,
     // slower and heavier in a skid.
-    shudder: { loud: chatter * (0.45 + 0.75 * q) * mix(cut, scrape, clamp(side)) * 1.7, hz: kind.chatter[1] * (0.7 + 0.4 * q + 0.25 * press), rate: mix(19 + v * 0.8, 13 + v * 0.45, clamp(side)) },
+    shudder: { loud: chatter * (0.45 + 0.75 * q) * mix(cut, scrape, clamp(side)) * 1.05, hz: kind.chatter[1] * (0.7 + 0.4 * q + 0.25 * press), rate: mix(19 + v * 0.8, 13 + v * 0.45, clamp(side)) },
     drum: { loud: on * kind.drum * q * (0.7 + 0.6 * wear * hard) * (0.7 + 0.3 * min(2, p.load ?? 1)), hz: 110 + q * 170 },
     grains: { loud: on * (kind.grains * (0.12 + 0.4 * q) + (side * 0.4 + dig * 0.22) * (0.25 + kind.cut[1] * 0.6)) * mix(0.6, 1, hard), rate: 0.7 + q * 0.8 },
     // Snow you push out of the way rather than cut.
