@@ -45,7 +45,8 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-save playwright@1.63.0
-      - run: npx playwright install --with-deps chromium
+      # Without --with-deps: the machine has the libraries already, and the fonts can take minutes to arrive.
+      - run: npx playwright install --only-shell chromium
       - run: npm run test:browser
         if: matrix.part != 'cost'
         env:
