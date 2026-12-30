@@ -52,17 +52,19 @@ export class Mound {
   #relief() {
     const W = this.ribs, { side: out, area: [X, Y] } = this, at = []
     for (const i of this.list) if (W[i * 3 + 2] * out > 0 && W[i * 3] < 0.2 && W[i * 3 + 1] > Y - 0.04 && W[i * 3 + 1] < Y + 0.43) for (const side of [1, -1]) at.push([W[i * 3] * side, W[i * 3 + 1], W[i * 3 + 2] * out])
-    const STEP = 0.006, across = 44, up = 66, table = new Float32Array(across * up)
+    const STEP = 0.006, across = 44, up = 66, table = new Float32Array(across * up), many = at.length, A = Float64Array.from(at.flat()), by = new Float64Array(many)
     for (let n = 0; n < table.length; n++) {
       const x = X + (n % across) * STEP, y = Y + ((n / across) | 0) * STEP
       let w = 0, z = 0, a = 0, b = 0, xx = 1e-7, xy = 0, yy = 1e-7, mx = 0, my = 0
-      const by = at.map(([px, py]) => exp(-((px - x) ** 2 + (py - y) ** 2) / 0.00022))
-      at.forEach(([px, py, pz], i) => ((w += by[i]), (z += pz * by[i]), (mx += px * by[i]), (my += py * by[i])))
+      for (let i = 0, k = 0; i < many; i++, k += 3) {
+        const px = A[k], py = A[k + 1], t = (by[i] = exp(-((px - x) ** 2 + (py - y) ** 2) / 0.00022))
+        ;(w += t), (z += A[k + 2] * t), (mx += px * t), (my += py * t)
+      }
       ;(w = max(w, 1e-12)), (z /= w), (mx /= w), (my /= w)
-      at.forEach(([px, py, pz], i) => {
-        const u = px - mx, v = py - my, t = by[i] / w
-        ;(xx += u * u * t), (xy += u * v * t), (yy += v * v * t), (a += u * (pz - z) * t), (b += v * (pz - z) * t)
-      })
+      for (let i = 0, k = 0; i < many; i++, k += 3) {
+        const u = A[k] - mx, v = A[k + 1] - my, t = by[i] / w, h = A[k + 2] - z
+        ;(xx += u * u * t), (xy += u * v * t), (yy += v * v * t), (a += u * h * t), (b += v * h * t)
+      }
       const d = xx * yy - xy * xy
       table[n] = z + ((a * yy - b * xy) * (x - mx) + (b * xx - a * xy) * (y - my)) / d
     }

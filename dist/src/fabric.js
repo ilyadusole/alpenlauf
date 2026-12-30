@@ -1,6 +1,6 @@
 // What ski clothes are made of: how each fabric looks from close by, and how it falls. The weaves and the way cloth settles are
 // adapted from the author's own Clothes Simulator.
-import { min, max, hypot } from './math.js'
+import { min, max, hypot, clamp, mix } from './math.js'
 
 // `weave`: 0 plain, 1 twill, 2 satin, 3 knit, 4 felt, 5 corduroy. `size`: of a thread (m). `depth`: how much of it shows. `crease`: how
 // crumpled it is. `shine` and `fuzz`: how it takes the light. `stiff`: how well it keeps its shape. `ease`: how much longer it is
@@ -14,8 +14,17 @@ export const FABRICS = {
   cord: { weave: 5, size: 0.0065, depth: 1, crease: 0.35, shine: 0.05, fuzz: 0.7, stiff: 0.8, ease: 0.015 },
 }
 export const DOWN = { ...FABRICS.shell, crease: 0.4, shine: 0.55, stiff: 1, ease: 0 }
-/** What the clothes of a kit are made of: [jacket, trousers]. */
-export const stuffs = (kit) => [kit.cut === 'puffer' || kit.cut === 'vest' ? DOWN : FABRICS[kit.cloth] || FABRICS.shell, FABRICS[kit.weft] || FABRICS.shell]
+// The same cloth, softer or stiffer, glossier or more matt, and more or less creased: each from -1 to 1.
+const finish = (f, soft = 0, shine = 0, folds = 0) => ({
+  ...f, stiff: clamp(f.stiff - 0.45 * soft, 0.05, 1), ease: max(0, f.ease * (1 + 0.8 * soft) + 0.012 * soft),
+  shine: shine < 0 ? f.shine * (1 + shine) : mix(f.shine, 1, shine), fuzz: f.fuzz * (1 - max(0, shine)), depth: f.depth * (1 - 0.5 * max(0, shine)),
+  crease: folds < 0 ? f.crease * (1 + folds) : f.crease + 0.9 * folds + 0.25 * max(0, soft),
+})
+/** What the clothes of a kit are made of: [top, bottoms]. */
+export const stuffs = (kit) => [
+  finish(kit.cut === 'puffer' || kit.cut === 'vest' ? DOWN : FABRICS[kit.cloth] || FABRICS.shell, kit.topSoft, kit.topShine, kit.topFolds),
+  finish(FABRICS[kit.weft] || FABRICS.shell, kit.legSoft, kit.legShine, kit.legFolds),
+]
 
 // The height of the threads at `p`, counted in threads, from 0 to 1.
 export const WEAVE = /* glsl */ `

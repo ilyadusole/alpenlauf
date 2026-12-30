@@ -7,10 +7,11 @@ import * as T from 'three'
 import { BONES, boneIndex } from './skeleton.js'
 import { Fitting, PIECES } from './wardrobe.js'
 import { settle, stuffs } from './fabric.js'
-import { clamp, smooth, mix, min, max, abs, hypot } from './math.js'
+import { reach, sleeve, hemline } from './look.js'
+import { clamp, smooth, mix, min, max, abs, hypot, sin, cos } from './math.js'
 
 const DOWN = new T.Vector3(0, -1, 0), ACROSS = new T.Vector3(1, 0, 0), ANKLE = 0.1
-const JACKET = 1, TROUSERS = 2, GLOVES = 3, NECK = 4, STRAPS = 5 // what suit.js paints on them; 0 is everything else
+const JACKET = 1, TROUSERS = 2, GLOVES = 3, NECK = 4, STRAPS = 5, KNIT = 6, SKIRT = 7 // what suit.js paints on them; 0 is everything else
 
 // ---- The body, standing with its arms and legs straight down ----
 // For each bone of the body: how it is turned, and where it is, from how it was made.
@@ -102,34 +103,34 @@ function surface(body) {
 }
 const lerp = (a, b, t, i, j, k = 3) => Array.from({ length: k }, (_, c) => a[i * k + c] + (a[j * k + c] - a[i * k + c]) * t)
 
+// The outline around some points [x, z], and how far out it is in a direction, as a share of [x, z].
+function outline(points) {
+  const p = points.sort((a, b) => a[0] - b[0] || a[1] - b[1]), half = (all) => {
+    const h = []
+    for (const c of all) {
+      while (h.length > 1 && (h.at(-1)[0] - h.at(-2)[0]) * (c[1] - h.at(-2)[1]) - (h.at(-1)[1] - h.at(-2)[1]) * (c[0] - h.at(-2)[0]) <= 0) h.pop()
+      h.push(c)
+    }
+    return h.slice(0, -1)
+  }
+  return [...half(p), ...half(p.reverse())]
+}
+function extent(ring, x, z) {
+  for (let j = 0; j < ring.length; j++) {
+    const [ax, az] = ring[j], [bx, bz] = ring[(j + 1) % ring.length], ex = bx - ax, ez = bz - az, d = x * ez - z * ex
+    if (d < 1e-9) continue
+    const t = (ax * ez - az * ex) / d, u = (ax * z - az * x) / d
+    if (t > 0 && u >= -1e-6 && u <= 1 + 1e-6) return t
+  }
+  return 1
+}
 // A jacket doesn't go into the hollows of the body: around the trunk it lies on what comes out furthest, like a ribbon would.
 function span(Q, list) {
   const STEP = 0.016, slices = new Map(), at = (i) => Math.round(Q[i * 3 + 1] / STEP)
   for (const i of list) for (let k = at(i) - 1; k <= at(i) + 1; k++) slices.has(k) ? slices.get(k).push(i) : slices.set(k, [i])
-  const rings = new Map()
-  for (const [k, on] of slices) {
-    const p = on.map((i) => [Q[i * 3], Q[i * 3 + 2]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]), half = (all) => {
-      const h = []
-      for (const c of all) {
-        while (h.length > 1 && (h.at(-1)[0] - h.at(-2)[0]) * (c[1] - h.at(-2)[1]) - (h.at(-1)[1] - h.at(-2)[1]) * (c[0] - h.at(-2)[0]) <= 0) h.pop()
-        h.push(c)
-      }
-      return h.slice(0, -1)
-    }
-    rings.set(k, [...half(p), ...half(p.reverse())])
-  }
-  // How far out the ribbon is in the direction of [x, z].
-  const reach = (ring, x, z) => {
-    for (let j = 0; j < ring.length; j++) {
-      const [ax, az] = ring[j], [bx, bz] = ring[(j + 1) % ring.length], ex = bx - ax, ez = bz - az, d = x * ez - z * ex
-      if (d < 1e-9) continue
-      const t = (ax * ez - az * ex) / d, u = (ax * z - az * x) / d
-      if (t > 0 && u >= -1e-6 && u <= 1 + 1e-6) return t
-    }
-    return 1
-  }
+  const rings = new Map([...slices].map(([k, on]) => [k, outline(on.map((i) => [Q[i * 3], Q[i * 3 + 2]]))]))
   const out = list.map((i) => {
-    const f = Q[i * 3 + 1] / STEP, lo = Math.floor(f), [a, b] = [lo, lo + 1].map((k) => (rings.has(k) ? reach(rings.get(k), Q[i * 3], Q[i * 3 + 2]) : 1))
+    const f = Q[i * 3 + 1] / STEP, lo = Math.floor(f), [a, b] = [lo, lo + 1].map((k) => (rings.has(k) ? extent(rings.get(k), Q[i * 3], Q[i * 3 + 2]) : 1))
     return clamp(mix(a, b, f - lo), 1, 2.5)
   })
   list.forEach((i, n) => ((Q[i * 3] *= 1 + (out[n] - 1) * 0.94), (Q[i * 3 + 2] *= 1 + (out[n] - 1) * 0.94)))
@@ -240,40 +241,68 @@ function cloth(body, kit, only = () => true) {
   const list = [], kept = (body.cutOut ??= new Map()), { cut, fit, cloth, weft, hands, neck, back } = kit, make = (name, wanted, ...depends) => {
     if (!wanted || !only(name)) return
     const key = [name, ...depends].join()
+    // A slider makes a new one with every step.
+    if (kept.size > 24) kept.clear()
     if (!kept.has(key)) kept.set(key, cutters(body, kit)[name](list))
     list.push(kept.get(key))
   }
-  make('trousers', fit !== 'none', fit, weft, cut === 'none')
-  make('jacket', cut !== 'none', cut, cloth, neck === 'scarf')
+  const coat = [cut, cloth, neck === 'scarf', kit.topRoom, kit.topLong, kit.topArms, kit.topSoft], pants = [fit, weft, cut === 'none' || kit.topLong, kit.legRoom, kit.legLong, kit.legFlare, kit.legSoft]
+  make('skirt', fit === 'skirt', ...pants, cut)
+  make('trousers', fit !== 'none' && fit !== 'skirt', ...pants, cut)
+  make('warmers', warm(kit), reach(kit))
+  make('jacket', cut !== 'none', ...coat)
   make('hands', hands !== 'none', hands)
   make('neck', neck !== 'none', neck)
-  make('straps', back !== 'none', cut, cloth, neck === 'scarf')
+  make('straps', back !== 'none', ...coat)
   return list
 }
+const warm = (kit) => kit.calves === 'warmers' && reach(kit) < 0.6, below = (kit) => max(0.555, reach(kit) + 0.03) // leg warmers, and where they begin
+// How a setting from -1 to 1 changes something that is usually `v`.
+const vary = (by = 0, least, v, most) => (by < 0 ? mix(v, least, -by) : mix(v, most, by))
 function cutters(body, kit) {
-  const s = surface(body), { rest, limb, part } = s, arm = (i) => part[i] === 1 || part[i] === 3, N = s.N
-  const vest = kit.cut === 'vest', puffy = kit.cut === 'puffer' || vest, slim = kit.fit === 'slim', LEG = 0.8, ARM = 0.42, [coat, pants] = stuffs(kit), tight = (d) => smooth(0.035, 0.012, d)
+  const s = surface(body), { rest, limb, part, P } = s, arm = (i) => part[i] === 1 || part[i] === 3, N = s.N, { cut } = kit
+  const vest = cut === 'vest', puffy = cut === 'puffer' || vest, slim = kit.fit === 'slim', light = cut === 'tee', knit = cut === 'jumper', LEG = 0.8, ARM = 0.42, [coat, pants] = stuffs(kit), tight = (d) => smooth(0.035, 0.012, d)
+  const end = reach(kit), cuff = sleeve(kit), boots = end > 0.62 && kit.fit !== 'skirt'
+  // The hem of the top, and the waist of what is below it, which has to go up under it.
+  const hem = hemline(kit), waist = cut === 'none' || hem > 0.86 ? 1.035 : 0.95
   // Without a jacket the top is tucked into the trousers.
-  const shirt = (i) => (kit.cut === 'none' && !arm(i) ? 0.021 * smooth(0.86, 0.95, rest[i * 3 + 1]) : 0)
+  const shirt = (i) => (cut === 'none' && !arm(i) ? 0.021 * smooth(0.86, 0.95, rest[i * 3 + 1]) : 0)
   // How far trousers have to be off the skin to go over a boot, which comes further out at the front.
   const over = (i) => {
     const t = limb[i * 3 + 1]
-    return t < 0.42 || arm(i) ? 0 : smooth(0.42, 0.5, t) * max(0, mix(slim ? 0.068 : 0.074, 0.09 + 0.046 * max(0, N[i * 3 + 2]), smooth(0.48, 0.71, t)) - s.shank(i))
+    return !boots || t < 0.42 || arm(i) ? 0 : smooth(0.42, 0.5, t) * max(0, mix(slim ? 0.068 : 0.074, 0.09 + 0.046 * max(0, N[i * 3 + 2]), smooth(0.48, 0.71, t)) - s.shank(i))
   }
+  // What is under a top stays close, however wide it is further down.
+  const under = (i, off) => (cut === 'none' ? off : mix(off, min(off, light ? 0.011 : 0.019), smooth(hem - 0.05, hem - 0.005, rest[i * 3 + 1])))
+  const usual = slim ? 0.012 : kit.fit === 'shorts' ? 0.019 : 0.024, loose = vary(kit.legRoom, 0.006, usual, 0.062), close = vary(kit.legRoom, 0.0045, usual / 2, 0.03)
+  const legs = (i) => {
+    const t = limb[i * 3 + 1] / end, inner = max(0, -Math.sign(P[i * 3]) * N[i * 3])
+    // Between the legs there is not much room.
+    const wide = loose * (1 - 0.6 * inner * smooth(0.02, 0.05, loose)) * (1 - 0.65 * smooth(0.94, 1.03, rest[i * 3 + 1]))
+    return max(over(i), under(i, max(shirt(i), 0.0045, wide + (kit.legFlare || 0) * (kit.legFlare > 0 ? 0.055 : 0.02) * smooth(0.35, 1, t) * (1 - 0.5 * inner))))
+  }
+  const trunk = light ? 0.017 : knit ? 0.024 : puffy ? 0.05 : 0.031, off = vary(kit.topRoom, trunk * 0.5, trunk, trunk + 0.052), least = vary(kit.topRoom, 0.55, 1, 1.5) * (light ? 0.62 : knit ? 0.85 : 1)
   const { Hips: hips, LeftUpLeg, RightUpLeg, Neck: neck, Spine2: chest } = body.kit.boneAt, thighs = [LeftUpLeg, RightUpLeg], mitts = kit.hands === 'mittens'
   return {
   trousers: () => garment(s, TROUSERS, {
-    inside: (i, rest, limb) => (arm(i) ? -1 : min((kit.cut === 'none' ? 1.035 : 0.95) - rest[i * 3 + 1], (0.865 - limb[i * 3 + 1]) * LEG)),
-    stuff: pants, held: (i) => max(smooth(0.93, 0.99, rest[i * 3 + 1]), smooth(0.74, 0.84, limb[i * 3 + 1])),
+    inside: (i, rest, limb) => (arm(i) ? -1 : min(waist - rest[i * 3 + 1], (end - limb[i * 3 + 1]) * LEG)),
+    stuff: pants, held: (i) => max(smooth(0.93, 0.99, rest[i * 3 + 1]), boots ? smooth(0.74, 0.84, limb[i * 3 + 1]) : 0),
     // Close at the waist, and straight down over the boots.
-    off: (i) => max(over(i), shirt(i), (slim ? 0.012 : 0.024) * (1 - 0.65 * smooth(0.94, 1.03, rest[i * 3 + 1]))),
-    least: (i) => max(over(i), shirt(i), slim ? 0.007 : 0.012), rounds: 8,
+    off: legs, least: (i) => max(over(i), min(legs(i), max(shirt(i), close))), rounds: 8,
+  }),
+  skirt: () => skirt(s, body, { top: waist, end, stuff: pants, room: kit.legRoom || 0, flare: kit.legFlare || 0, off: (i) => under(i, max(shirt(i), 0.012)) }),
+  warmers: () => garment(s, KNIT, {
+    inside: (i, rest, limb) => (arm(i) ? -1 : min(limb[i * 3 + 1] - below(kit), 0.8 - limb[i * 3 + 1]) * LEG),
+    // Pushed down, so that they lie in folds, and over the top of the boots.
+    off: (i) => max(0.013 + 0.007 * sin(limb[i * 3 + 1] * 150 + P[i * 3] * 22), smooth(0.6, 0.68, limb[i * 3 + 1]) * (0.087 + 0.013 * max(0, N[i * 3 + 2]) + 0.006 * sin(limb[i * 3 + 1] * 150) - s.shank(i))),
+    least: (i) => max(0.008, smooth(0.62, 0.68, limb[i * 3 + 1]) * (0.082 + 0.012 * max(0, N[i * 3 + 2]) - s.shank(i))), rounds: 1,
   }),
   jacket: () => garment(s, JACKET, {
-    stuff: puffy ? null : coat, held: (i, d) => max(tight(d), arm(i) ? 0 : max(smooth(0.89, 0.85, rest[i * 3 + 1]), smooth(1.37, 1.42, rest[i * 3 + 1]))),
-    inside: (i, rest, limb) => min(rest[i * 3 + 1] - 0.838, (kit.neck === 'scarf' ? 1.42 : 1.436) - max(0, rest[i * 3 + 2]) * 0.1 - rest[i * 3 + 1], arm(i) ? ((vest ? 0.045 : 0.985) - limb[i * 3]) * ARM : 1),
-    off: (i) => (puffy ? 0.05 : 0.031) * (1 - 0.35 * smooth(0.25, 1, arm(i) ? limb[i * 3] : 0)) * (1 - 0.35 * smooth(1.36, 1.44, rest[i * 3 + 1]) * (arm(i) ? 0 : 1)),
-    least: (i) => (arm(i) ? 0.014 : mix(0.028, 0.02, smooth(0.95, 1.1, rest[i * 3 + 1]))), rounds: puffy ? 20 : 24,
+    // A shirt hangs free. Others are gathered at the hem and at the wrists.
+    stuff: puffy ? null : coat, held: (i, d) => (light ? (arm(i) ? 0 : smooth(1.3, 1.4, rest[i * 3 + 1])) : max(tight(d), arm(i) ? 0 : max(smooth(hem + 0.052, hem + 0.012, rest[i * 3 + 1]), smooth(1.37, 1.42, rest[i * 3 + 1])))),
+    inside: (i, rest, limb) => min(rest[i * 3 + 1] - hem, (light ? 1.425 : kit.neck === 'scarf' ? 1.42 : 1.436) - max(0, rest[i * 3 + 2]) * (light ? 0.24 : 0.1) - rest[i * 3 + 1], arm(i) ? (cuff - limb[i * 3]) * ARM : 1),
+    off: (i) => off * (1 - (light ? 0 : 0.35) * smooth(0.25, 1, arm(i) ? limb[i * 3] : 0)) * (1 - (light ? 0.6 : 0.35) * smooth(1.36, 1.44, rest[i * 3 + 1]) * (arm(i) ? 0 : 1)),
+    least: (i) => least * (arm(i) ? 0.014 : mix(0.028, 0.02, smooth(0.95, 1.1, rest[i * 3 + 1]))), rounds: puffy ? 20 : light ? 14 : 24,
     bridge: (i) => !arm(i) && rest[i * 3 + 1] < 1.3,
     // It hangs from the hips more than it goes with the thighs.
     follow: ({ bone, hold }, i) => {
@@ -296,6 +325,49 @@ function cutters(body, kit) {
     inside: (i, rest) => (arm(i) ? -1 : min(rest[i * 3 + 1] - 1.408, 1.476 - max(0, rest[i * 3 + 2] - 0.02) * 0.35 - rest[i * 3 + 1])), off: () => (kit.neck === 'scarf' ? 0.06 : 0.019), least: () => (kit.neck === 'scarf' ? 0.05 : 0.009), rounds: 5 }),
   straps: (pieces) => straps(s, body, pieces),
   }
+}
+
+// A skirt is a tube of its own: around the hips and both legs together, wider and with deeper folds towards the hem.
+function skirt(s, body, { top, end, stuff, room, flare, off }) {
+  const AROUND = 60, DOWN = 12, { P, N, rest, limb, n, part } = s, on = [], J = (name) => body.joints[body.kit.boneAt[name]], hip = J('LeftUpLeg').y, knee = J('LeftLeg').y, foot = J('LeftFoot').y
+  for (const i of new Set(s.index)) if (part[i] !== 1 && part[i] !== 3 && !s.eye[i] && rest[i * 3 + 1] < 1.1) on.push(i)
+  // Where the waist is on this body, and the hem.
+  let high = 0, far = 9
+  for (const i of on) if (abs(rest[i * 3 + 1] - top) < far) (far = abs(rest[i * 3 + 1] - top)), (high = P[i * 3 + 1])
+  const low = end < 0.5 ? mix(hip, knee, end * 2) : mix(knee, foot, end * 2 - 1), many = AROUND * DOWN, skin = new Float32Array(many * 3), up = new Float32Array(many * 3), Q = new Float32Array(many * 3), triangles = [], points = Array.from({ length: many }, (_, i) => i), wide = new Float32Array(AROUND)
+  for (let r = 0; r < DOWN; r++) {
+    const down = r / (DOWN - 1), y = mix(high, low, down), slice = on.filter((i) => abs(P[i * 3 + 1] - y) < 0.022), ring = outline(slice.map((i) => { const d = off(i); return [P[i * 3] + N[i * 3] * d, P[i * 3 + 2] + N[i * 3 + 2] * d] }))
+    for (let a = 0; a < AROUND; a++) {
+      const t = (a / AROUND) * 2 * Math.PI, x = sin(t), z = cos(t), body = extent(ring, x, z), k = (r * AROUND + a) * 3
+      // It hangs from where the hips are widest. A tight one goes in again below them.
+      wide[a] = max(body, r ? wide[a] - (y < hip ? 0.012 * max(0, -room) : 0) : 0)
+      const fold = max(0.1, 0.35 + room * 0.4 + flare * 0.4) * down, far = wide[a] + down * (0.03 + 0.05 * max(0, room) + 0.1 * max(-0.25, flare)) + 0.017 * fold * sin(t * 10 + 1.3 * sin(t * 3))
+      skin.set([x * body, y, z * body], k), up.set([x, 0, z], k), Q.set([x * far, y, z * far], k)
+      const b = (a + 1) % AROUND
+      if (r) triangles.push((r - 1) * AROUND + a, r * AROUND + a, r * AROUND + b, (r - 1) * AROUND + a, r * AROUND + b, (r - 1) * AROUND + b)
+    }
+  }
+  settle(Q, { P: skin, N: up, points, triangles, stiff: stuff.stiff, held: (i) => (i < AROUND * 2 ? 1 : 0), floor: () => 0.003, size: () => 1 + stuff.ease * 0.6, pull: () => [0, -1, 0], steps: 30 })
+  const M = new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(Q, 3)).setIndex(triangles)
+  M.computeVertexNormals()
+  const normal = M.attributes.normal.array, out = { position: [], normal: [], rest: [], wear: [], bone: [], hold: [], index: [] }, { Hips: hips, LeftUpLeg, RightUpLeg } = body.kit.boneAt
+  // Outside and inside. At the back it is sewn together, with a point for either end of the pattern.
+  for (const side of [1, -1]) {
+    const base = out.position.length / 3
+    for (let r = 0; r < DOWN; r++) for (let a = 0; a <= AROUND; a++) {
+      const c = (a + AROUND / 2) % AROUND, i = (r * AROUND + c) * 3, turn = (a / AROUND - 0.5) * 2 * Math.PI, y = Q[i + 1], t = (hip - y) / (hip - knee), left = smooth(-0.075, 0.075, Q[i])
+      for (let k = 0; k < 3; k++) out.position.push(Q[i + k] - (side < 0 ? normal[i + k] * 0.003 : 0)), out.normal.push(normal[i + k] * side)
+      out.rest.push(turn * 0.16, mix(top, 0.9 - end * 0.8, r / (DOWN - 1)), 0), out.wear.push(SKIRT, r / (DOWN - 1))
+      // Over the lap it goes with the thighs.
+      const with_ = smooth(-0.12, 0.42, t) * mix(0.8, 0.97, smooth(-0.6, 0.6, cos(turn))), l = Math.round(255 * with_ * left), g = Math.round(255 * with_ * (1 - left))
+      out.bone.push(hips, LeftUpLeg, RightUpLeg, 0), out.hold.push(255 - l - g, l, g, 0)
+    }
+    for (let r = 1; r < DOWN; r++) for (let a = 0; a < AROUND; a++) {
+      const w = AROUND + 1, [p, q, u, v] = [(r - 1) * w + a, r * w + a, r * w + a + 1, (r - 1) * w + a + 1].map((k) => k + base)
+      side > 0 ? out.index.push(p, q, u, p, u, v) : out.index.push(p, u, q, p, v, u)
+    }
+  }
+  return out
 }
 
 // The straps of a pack lie on what is worn under them: from the back over the shoulder and down to the ribs.
@@ -359,7 +431,7 @@ function gear(body, kit, joint, { up }, only = () => true) {
     // Both sides are drawn at once. Bodies are the same on both sides, but for how far apart those are.
     const x = joint[bone + 'R'][0] - b.x, start = f.pos.length
     move([0, b.y, b.z], [0, joint[bone + 'R'][1], joint[bone + 'R'][2]])
-    PIECES[piece](f, { ...kit, covered: kit.fit !== 'none' })
+    PIECES[piece](f, { ...kit, covered: kit.fit !== 'skirt' && reach(kit) > 0.62 })
     for (let i = start; i < f.pos.length; i += 3) f.pos[i] += Math.sign(f.pos[i]) * x
   }
   if (only('boots')) sided('boots', 'foot')
@@ -400,7 +472,7 @@ function gear(body, kit, joint, { up }, only = () => true) {
       f.on('head', () => f.pane(1.63, w + over, 2.12, 0.015, '#1b2129', { deep: d + over, back: 0.007, turn: Math.PI }))
     }
   }
-  if (kit.back !== 'none' && only('back')) move([0, 1.24, 0.13], [0, joint.neck[1] - 0.2, spine + ({ puffer: 0.05, vest: 0.05, none: 0.01 }[kit.cut] ?? 0.03)]), PIECES[kit.back](f, kit)
+  if (kit.back !== 'none' && only('back')) move([0, 1.24, 0.13], [0, joint.neck[1] - 0.2, spine + ({ puffer: 0.05, vest: 0.05, none: 0.01, tee: 0.017, jumper: 0.024 }[kit.cut] ?? 0.03) + (kit.cut === 'none' ? 0 : 0.04 * max(0, kit.topRoom || 0))]), PIECES[kit.back](f, kit)
   f.at.identity()
   return f
 }
@@ -484,20 +556,21 @@ export function skier(body, look) {
     for (let i = 0; i < g.position.length / 3; i++) put(g.position, g.normal, i, g.bone, g.hold, i, [1, 1, 1]), rest.push(g.rest[i * 3], g.rest[i * 3 + 1], g.rest[i * 3 + 2]), wear.push(g.wear[i * 2], g.wear[i * 2 + 1])
   }
   // Of the body only what the clothes leave open: the head, and the underlayers where there is nothing over them.
-  const { rest: R, limb, part } = s, arm = (i) => part[i] === 1 || part[i] === 3, tint = (c) => k.set(c).toArray(), warm = kit.under === 'thermals'
+  const { rest: R, limb, part } = s, arm = (i) => part[i] === 1 || part[i] === 3, tint = (c) => k.set(c).toArray(), thermal = kit.under === 'thermals'
+  const cuff = sleeve(kit), end = kit.fit === 'skirt' ? 0 : reach(kit), long = { long: 1, short: 0.2, bare: 0.01 }[kit.sleeves], tight = { long: 1, knee: 0.55, bare: 0.14 }[kit.tights]
   const shown = (i) => {
     const y = R[i * 3 + 1]
-    if (arm(i)) return limb[i * 3] < 0.95 ? kit.cut === 'none' || (kit.cut === 'vest' && limb[i * 3] > -0.05) : kit.hands === 'none'
+    if (arm(i)) return limb[i * 3] < 0.95 ? kit.cut === 'none' || limb[i * 3] > cuff - 0.095 : kit.hands === 'none'
     if (y > 1.4) return true
     if (limb[i * 3 + 1] > 0.92) return false
-    return y > 0.9 ? kit.cut === 'none' : kit.fit === 'none' || (kit.cut === 'none' && y > 0.98)
+    return y > 0.9 ? kit.cut === 'none' : kit.fit === 'none' || limb[i * 3 + 1] > end - 0.05
   }
   const { face } = look, skin = tint(face.skin), shirt = tint(kit.base), tights = tint(kit.leggings), white = tint('#e9e6e0'), iris = tint(face.eyes), lips = tint(face.lips || '#b0665a'), male = body.manly > 0.5
   const paint = (i) => {
     const [x, y, z] = [R[i * 3], R[i * 3 + 1], R[i * 3 + 2]]
     if (s.eye[i]) return z > 0.128 ? iris : white
     if (y > 1.4 && !arm(i)) return abs(y - 1.523) < 0.006 && z > 0.13 && abs(x) < 0.022 ? skin.map((v, c) => mix(v, lips[c], 0.7)) : skin
-    if (warm) return arm(i) ? (limb[i * 3] < 1 ? shirt : skin) : y > 0.96 ? shirt : tights
+    if (thermal) return arm(i) ? (limb[i * 3] < long ? shirt : skin) : y > 0.96 ? shirt : limb[i * 3 + 1] < tight ? tights : skin
     return y < 0.95 && y > 0.8 && limb[i * 3 + 1] < 0.1 ? tint('#172b49') : !male && y > 1.12 && y < 1.26 && !arm(i) ? tint('#172b49') : skin
   }
   const index = s.skin, seen = new Map(), base = start()
@@ -557,17 +630,17 @@ export function rebuild(d) {
 export function tuck(body, kit) {
   const { kit: K } = body, J = (k) => body.joints[K.boneAt[k]]
   const wrist = J('LeftHand'), elbow = J('LeftForeArm'), dir = wrist.clone().sub(elbow), long = dir.lengthSq(), arm = J('LeftArm'), first = elbow.clone().sub(arm), l1 = first.lengthSq(), v = new T.Vector3()
-  const hip = J('LeftUpLeg').y, neck = J('Neck').y - 0.012, foot = J('LeftFoot').y, waist = J('Spine').y
+  const cuff = kit && sleeve(kit), end = kit && (kit.fit === 'skirt' ? 0.03 : reach(kit)), knee = J('LeftLeg').y, hip = J('LeftUpLeg').y, neck = J('Neck').y - 0.012, foot = J('LeftFoot').y, waist = J('Spine').y
   const hidden = (X, y, z) => {
-    const x = abs(X), out = v.set(x, y, z).sub(arm).dot(first) / l1, sleeve = v.set(x, y, z).sub(elbow).dot(dir) / long
-    if (x > arm.x * 0.85 && y > hip - 0.12 && (out > -0.35 || sleeve > 0) && x > 0.13) {
-      if (x > arm.x + 0.05 && sleeve > 0.99) return kit.hands !== 'none' && sleeve > 1.03
-      if (sleeve > 0.86) return kit.cut !== 'none' && kit.cut !== 'vest'
-      return kit.cut === 'none' ? false : kit.cut === 'vest' ? out < -0.02 : true
+    const x = abs(X), out = v.set(x, y, z).sub(arm).dot(first) / l1, along = v.set(x, y, z).sub(elbow).dot(dir) / long
+    if (x > arm.x * 0.85 && y > hip - 0.12 && (out > -0.35 || along > 0) && x > 0.13) {
+      if (x > arm.x + 0.05 && along > 0.99) return kit.hands !== 'none' && along > 1.03
+      return kit.cut !== 'none' && (along > 0 ? 0.5 + 0.5 * along : 0.5 * out) < (cuff > 0.9 ? 1 : cuff - 0.05)
     }
     if (y > neck) return false
     if (y > waist - 0.02) return kit.cut !== 'none'
-    return y < foot + 0.09 || kit.fit !== 'none'
+    const t = y > knee ? (0.5 * (hip - y)) / (hip - knee) : 0.5 + (0.5 * (knee - y)) / (knee - foot)
+    return y < foot + 0.09 || (kit.fit !== 'none' && t < end - 0.05) || (warm(kit) && t > below(kit) + 0.04)
   }
   const thin = (geometry, all, hides) => {
     if (!geometry || !all) return

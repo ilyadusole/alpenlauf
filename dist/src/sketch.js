@@ -1,5 +1,5 @@
 // Small drawings of the clothes and the gear for the buttons of the designer, in the colours that are picked.
-import { ready } from './look.js'
+import { ready, reach, sleeve, hemline } from './look.js'
 
 const svg = (inside, box = '0 0 64 64') => `<svg viewBox="${box}" aria-hidden="true">${inside}</svg>`
 const shape = (d, fill, more = '') => `<path d="${d}" fill="${fill}" ${more}/>`
@@ -8,7 +8,7 @@ let made = 0 // every clip needs a name of its own
 const within = (d, inside) => `<clipPath id="cut${++made}"><path d="${d}"/></clipPath><g clip-path="url(#cut${made})">${inside}</g>`
 const SHADE = '#0f2a4326', LIGHT = '#ffffff40', NOTHING = line('M20 20 44 44M44 20 20 44', '#46627b', 3)
 
-const BODY = 'M23 9h18l7 5v41q-16 4-32 0V14z', SLEEVES = 'M16 14 8 21 4 46l8 3 6-20zM48 14l8 7 4 25-8 3-6-20z'
+const SLEEVES = 'M16 14 8 21 4 46l8 3 6-20zM48 14l8 7 4 25-8 3-6-20z'
 const PATTERN = {
   band: (c) => `<path d="M0 24h64v9H0z" fill="${c}"/>`,
   plain: () => '',
@@ -17,13 +17,16 @@ const PATTERN = {
   sash: (c) => `<path d="M0 44 64 6v14L0 58z" fill="${c}"/>`,
   peaks: (c) => `<path d="M0 36l9-9 7 6 9-12 9 11 7-7 10 10 13-9v9l-13 6-10-8-7 7-9-10-9 10-7-5-9 7z" fill="${c}"/>`,
   halves: (c) => `<path d="M32 0h32v64H32z" fill="${c}"/>`,
+  check: (c) => `<path d="M10 0h6v64h-6zM26 0h6v64h-6zM42 0h6v64h-6zM58 0h6v64h-6zM0 8h64v6H0zM0 24h64v6H0zM0 40h64v6H0z" fill="${c}" opacity=".55"/>`,
 }
+const SLEEVE = (far) => { const t = 7 + 26 * Math.min(1, far * 1.05); return `M16 14 8 21 ${(8 - t * 0.14).toFixed(1)} ${(16 + t).toFixed(1)}l8 3 ${(6 - t * 0.02).toFixed(1)}-20zM48 14l8 7 ${(t * 0.14).toFixed(1)} ${(t - 5).toFixed(1)}-8 3-6-20z` }
 function jacket(k) {
   if (k.cut === 'none') return svg(NOTHING)
-  const all = k.cut === 'vest' ? BODY : BODY + SLEEVES, down = k.cut !== 'shell'
+  const low = 55 + (0.85 - hemline(k)) * 60, down = k.cut === 'puffer' || k.cut === 'vest', knit = k.cut === 'jumper', light = k.cut === 'tee', wide = 2 * (k.topRoom || 0), body = `M23 9h18l7 5 ${wide.toFixed(1)} ${(low - 14).toFixed(1)}q-${16 + wide} 4-${32 + 2 * wide} 0L16 14z`, all = k.cut === 'vest' ? body : body + (sleeve(k) > 0.9 ? SLEEVES : SLEEVE(sleeve(k)))
   return svg(within(all, `<path d="M0 0h64v64H0z" fill="${k.jacket}"/>${PATTERN[k.pattern](k.panel, k.trim)}
     ${down ? line('M2 19q30 5 60 0M2 27q30 5 60 0M2 35q30 5 60 0M2 43q30 5 60 0M2 51q30 5 60 0', SHADE, 2) : ''}
-    ${shape('M48 14v44H37q8-20 4-49z', SHADE)}`) + line('M32 10v46', k.trim, 2.5) + shape('M22 9q10 8 20 0l1 4q-11 8-22 0z', k.trim))
+    ${knit ? line(`M14 ${low - 3}h36`, k.trim, 5) : ''}
+    ${shape('M48 14v44H37q8-20 4-49z', SHADE)}`) + (knit || light ? '' : line('M32 10v46', k.trim, 2.5)) + (light ? line('M23 9q9 8 18 0', k.trim, 3) : shape('M22 9q10 8 20 0l1 4q-11 8-22 0z', k.trim)))
 }
 const FABRIC = {
   shell: () => line('M8 50 50 8M20 58 58 20', LIGHT, 3), down: () => '',
@@ -34,10 +37,17 @@ const FABRIC = {
   cord: () => line('M12 6v52M19 6v52M26 6v52M33 6v52M40 6v52M47 6v52M54 6v52', SHADE, 3),
 }
 const fabric = (name, colour) => svg(within('M10 8q22-5 44 0 5 24 0 48-22 5-44 0-5-24 0-48z', `<path d="M0 0h64v64H0z" fill="${colour}"/>${FABRIC[name]()}`))
+const LEGS = (k) => {
+  if (k.fit === 'none') return ''
+  const y = 8 + 52 * Math.min(1, reach(k) * 1.15), t = (y - 6) / 52, wide = 3 * (k.legRoom || 0) + 3 * (k.legFlare || 0) * t, out = (k.fit === 'slim' ? 3 : 7) * t + wide, gap = Math.max(1.5, 4 * t - wide * 0.5), n = (v) => v.toFixed(1)
+  if (k.fit === 'skirt') return `M20 6h24l${n(8 + 4 * wide)} ${n(y - 6)}q-${n(20 + 4 * wide)} 5-${n(40 + 8 * wide)} 0z`
+  return `M20 6h24L${n(44 + out)} ${n(y)}H${n(32 + gap)}L32 ${n(Math.min(y - 2, 26))} ${n(32 - gap)} ${n(y)}H${n(20 - out)}z`
+}
+const WARMERS = (k) => within('M17 40h11l1 20H15zM36 40h11l2 20H35z', `<path d="M0 0h64v64H0z" fill="${k.warmers}"/>` + line('M10 45h44M10 50h44M10 55h44', SHADE, 2))
 function trousers(k) {
-  if (k.fit === 'none') return svg(NOTHING)
-  const d = k.fit === 'slim' ? 'M20 6h24l3 52h-9l-6-34-6 34h-9z' : 'M19 6h26l7 52H36l-4-32-4 32H12z'
-  return svg(within(d, `<path d="M0 0h64v64H0z" fill="${k.trousers}"/>${k.legs === 'stripe' ? `<path d="M10 0h13l-6 64H4zM54 0H41l6 64h13z" fill="${k.stripe}"/>` : ''}${k.legs === 'knees' ? `<path d="M8 32h20v10H8zM36 32h20v10H36z" fill="${k.stripe}"/>` : ''}${shape('M32 6h20v54H40z', SHADE)}`) + line('M20 9h24', SHADE, 3))
+  const d = LEGS(k), warm = k.calves === 'warmers' && reach(k) < 0.6 ? WARMERS(k) : ''
+  if (!d) return svg(warm || NOTHING)
+  return svg(within(d, `<path d="M0 0h64v64H0z" fill="${k.trousers}"/>${k.legs === 'check' ? PATTERN.check(k.stripe) : ''}${k.legs === 'stripe' ? `<path d="M10 0h13l-6 64H4zM54 0H41l6 64h13z" fill="${k.stripe}"/>` : ''}${k.legs === 'knees' ? `<path d="M8 32h20v10H8zM36 32h20v10H36z" fill="${k.stripe}"/>` : ''}${k.fit === 'skirt' ? line('M27 8l-5 54M37 8l5 54M32 8v54', SHADE, 2) : shape('M32 6h20v54H40z', SHADE)}`) + line('M20 9h24', SHADE, 3) + warm)
 }
 const DOME = 'M9 38Q8 12 32 10t23 28q-1 6-6 7H15q-5-1-6-7z'
 const HEADS = {
@@ -73,12 +83,19 @@ function skis(k) {
 }
 const UNDER = {
   thermals: (k) => shape('M24 8h16l5 3 8 20-5 2-6-12v14H22V21l-6 12-5-2 8-20z', k.base) + shape('M22 37h20l2 22h-8l-4-14-4 14h-8z', k.leggings),
+  long: (k) => shape(SLEEVE(1) + 'M24 9h16l8 5v41q-16 4-32 0V14z', k.base) + line('M24 9q8 8 16 0', SHADE, 3),
+  short: (k) => shape(SLEEVE(0.25) + 'M24 9h16l8 5v41q-16 4-32 0V14z', k.base) + line('M24 9q8 8 16 0', SHADE, 3),
+  bare: (k) => shape('M19 9h7q6 9 12 0h7l3 14v32q-16 4-32 0V23z', k.base),
   swim: (k) => shape('M19 16q6 0 12 8-6 5-14 2zM45 16q-6 0-12 8 6 5 14 2zM16 42h32q-5 10-16 14-11-4-16-14z', k.base),
 }
+const TIGHTS = { long: 0.87, knee: 0.52, bare: 0.16 }
 const DRAW = {
   cut: jacket, pattern: jacket, cloth: (k) => fabric(k.cloth, k.jacket),
   fit: trousers, legs: trousers, weft: (k) => fabric(k.weft, k.trousers),
-  planks: skis, sheet: skis,
+  planks: skis, sheet: skis, calves: (k) => svg(k.calves === 'warmers' ? WARMERS(k) : NOTHING),
+  sleeves: (k) => svg(UNDER[k.sleeves](k)),
+  // Drawn as what they are: slim, and as long as they go.
+  tights: (k) => { const e = TIGHTS[k.tights]; return svg(shape(LEGS({ fit: 'loose', legRoom: -0.6, legLong: (e - 0.865) / 0.305 }), k.leggings)) },
 }
 const PARTS = { head: HEADS, eyewear: EYES, neck: NECKS, hands: HANDS, back: PACKS, under: UNDER }
 

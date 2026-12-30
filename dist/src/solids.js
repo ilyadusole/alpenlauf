@@ -210,7 +210,7 @@ void main() {
   float fres = pow(1.0 - sat(dot(n, view)), 5.0), glass = step(0.5, vKind) * step(vKind, 1.5), metal = step(1.5, vKind) * step(vKind, 2.5);
   float shine = max(uShine, max(glass, metal * 0.5));
   #ifdef SUITED
-    if (vWear.x > 0.5) shine = 0.015 + 0.11 * uTouch[vWear.x < 1.5 ? 0 : 1].x;
+    if (vWear.x > 0.5) shine = 0.015 + (vWear.x < 1.5 ? 0.11 * uTouch[0].x : vWear.x < 2.5 || vWear.x > 6.5 ? 0.11 * uTouch[1].x : 0.0);
   #endif
   col += (skyColor(normalize(vec3(r.x, abs(r.y), r.z))) * (0.04 + 0.7 * fres) + uSunColor * pow(sat(dot(r, uSunDir)), 90.0) * 5.0 * sun) * shine;
   if (glass > 0.5) {

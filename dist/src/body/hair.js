@@ -34,16 +34,19 @@ function once(kit) {
     if (kit.eye[i] || kit.part[i] || y < 1.47 || l < 0.065 || (abs(x) > 0.076 && y > 1.5 && y < 1.607)) continue
     points.push([i, d.map((v) => v / l)])
   }
+  const Q = Float64Array.from(points.flatMap(([, q]) => q))
   for (let a = 0; a <= RINGS; a++) for (let b = 0; b < RAYS; b++) {
     const t = (a / RINGS) * REACH, p = (b / RAYS) * 2 * PI, d = [sin(t) * sin(p), cos(t), sin(t) * cos(p)]
     // The four nearest.
     const near = [[0, 9], [0, 9], [0, 9], [0, 9]]
-    for (const [i, q] of points) {
-      const x = q[0] - d[0], y = q[1] - d[1], z = q[2] - d[2], r = x * x + y * y + z * z
-      if (r >= near[3][1]) continue
+    let worst = 9
+    for (let j = 0, m = 0; j < points.length; j++, m += 3) {
+      const x = Q[m] - d[0], y = Q[m + 1] - d[1], z = Q[m + 2] - d[2], r = x * x + y * y + z * z
+      if (r >= worst) continue
       let k = 3
       for (; k && near[k - 1][1] > r; k--) near[k] = near[k - 1]
-      near[k] = [i, r]
+      near[k] = [points[j][0], r]
+      worst = near[3][1]
     }
     const best = near.map(([i, r]) => [i, 1 / (r + 0.0004)])
     const sum = best.reduce((s, [, w]) => s + w, 0)

@@ -38,12 +38,13 @@ export const SWATCHES = {
 
 // The clothes and the gear: what there is to choose from, and which colours each part has.
 export const CHOICES = {
-  cut: ['Jacket', { shell: 'Shell', puffer: 'Down jacket', vest: 'Down vest', none: 'No jacket' }],
+  cut: ['Top', { shell: 'Jacket', puffer: 'Down jacket', vest: 'Down vest', jumper: 'Jumper', tee: 'T-shirt', none: 'Nothing' }],
   cloth: ['Fabric', { shell: 'Hardshell', soft: 'Softshell', satin: 'Satin', wool: 'Wool' }],
-  pattern: ['Pattern', { band: 'Chest band', plain: 'Plain', yoke: 'Shoulders', stripes: 'Stripes', sash: 'Sash', peaks: 'Peaks', halves: 'Halves' }],
-  fit: ['Trousers', { loose: 'Loose', slim: 'Slim', none: 'No trousers' }],
+  pattern: ['Pattern', { band: 'Chest band', plain: 'Plain', yoke: 'Shoulders', stripes: 'Stripes', sash: 'Sash', peaks: 'Peaks', halves: 'Halves', check: 'Tartan' }],
+  fit: ['Bottoms', { loose: 'Loose', slim: 'Slim', shorts: 'Shorts', skirt: 'Skirt', none: 'Nothing' }],
   weft: ['Fabric', { shell: 'Hardshell', soft: 'Softshell', denim: 'Denim', cord: 'Corduroy' }],
-  legs: ['Pattern', { plain: 'Plain', stripe: 'Side stripe', knees: 'Knee panels' }],
+  legs: ['Pattern', { plain: 'Plain', stripe: 'Side stripe', knees: 'Knee panels', check: 'Tartan' }],
+  calves: ['Calves', { none: 'Nothing', warmers: 'Leg warmers' }],
   head: ['Headwear', { helmet: 'Helmet', visor: 'Visor helmet', beanie: 'Bobble hat', headband: 'Headband', none: 'Bare head' }],
   eyewear: ['Eyes', { goggles: 'Goggles', wide: 'Wide lens', shades: 'Sunglasses', none: 'Nothing' }],
   neck: ['Neck', { scarf: 'Scarf', gaiter: 'Neck warmer', none: 'Nothing' }],
@@ -52,11 +53,50 @@ export const CHOICES = {
   planks: ['Skis', { piste: 'Piste', race: 'Race', powder: 'Powder', twin: 'Twin tip' }],
   sheet: ['Top sheet', { tips: 'Colour tips', stripes: 'Stripes', chevrons: 'Chevrons', plain: 'Plain' }],
   under: ['Underlayers', { thermals: 'Thermals', swim: 'Bikini' }],
+  sleeves: ['Base layer', { long: 'Long sleeves', short: 'Short sleeves', bare: 'Sleeveless' }],
+  tights: ['Legs', { long: 'Long tights', knee: 'To the knee', bare: 'Bare legs' }],
+}
+// How a top and bottoms are cut and what their cloth is like: each from -1 to 1, and 0 is how that piece usually is.
+export const TAILORING = {
+  top: ['Cut', { topRoom: ['Fit', 'tight', 'baggy'], topLong: ['Length', 'short', 'long'], topArms: ['Sleeves', 'short', 'long'] }, 'Cloth', { topSoft: ['Softness', 'stiff', 'soft'], topShine: ['Sheen', 'matt', 'glossy'], topFolds: ['Creases', 'smooth', 'crumpled'] }],
+  legs: ['Cut', { legRoom: ['Fit', 'tight', 'baggy'], legLong: ['Length', 'short', 'long'], legFlare: ['Hem', 'narrow', 'wide'] }, 'Cloth', { legSoft: ['Softness', 'stiff', 'soft'], legShine: ['Sheen', 'matt', 'glossy'], legFolds: ['Creases', 'smooth', 'crumpled'] }],
+}
+export const AMOUNT = Object.values(TAILORING).flatMap(([, a, , b]) => [...Object.keys(a), ...Object.keys(b)])
+/** How far down the leg bottoms go: 0 is the hip, 0.5 the knee, 1 the ankle. */
+export function reach({ fit, legLong = 0 }) {
+  const by = (short, usual, long) => (legLong < 0 ? usual + (usual - short) * legLong : usual + (long - usual) * legLong)
+  return fit === 'none' ? 0 : fit === 'shorts' ? by(0.24, 0.38, 0.56) : fit === 'skirt' ? by(0.24, 0.34, 0.7) : by(0.56, 0.865, 0.9)
+}
+/** How far down the arm a top goes: 0 is the shoulder, 0.5 the elbow, 1 the wrist. */
+export function sleeve({ cut, topArms = 0 }) {
+  if (cut === 'none') return 0
+  if (cut === 'vest') return 0.045
+  const [short, usual, long] = cut === 'tee' ? [0.1, 0.3, 0.7] : [0.3, 0.985, 0.995]
+  return topArms < 0 ? usual + (usual - short) * topArms : usual + (long - usual) * topArms
+}
+/** How high the hem of a top is on the average body (m). */
+export const hemline = ({ cut, topLong = 0 }) => {
+  const usual = cut === 'tee' ? 0.855 : cut === 'jumper' ? 0.862 : 0.838
+  return topLong < 0 ? usual + (usual - 0.985) * topLong : usual + (0.8 - usual) * topLong
+}
+/** Whether choice `n` of `k` can be seen with the rest of what is worn. */
+export function offers(k, kit, n) {
+  const down = kit.cut === 'puffer' || kit.cut === 'vest', end = reach(kit)
+  if (n === 'knees') return end > 0.6 && kit.fit !== 'skirt'
+  if (n === 'none' && k === 'calves') return true
+  if (k === 'cloth') return kit.cut !== 'none' && !down
+  if (k === 'pattern') return kit.cut !== 'none'
+  if (k === 'weft' || k === 'legs') return kit.fit !== 'none'
+  if (k === 'calves') return end < 0.6
+  if (k === 'topArms') return sleeve(kit) > 0.05
+  if (k.startsWith('top')) return kit.cut !== 'none' && !(down && (k === 'topSoft' || k === 'topFolds'))
+  if (/^leg[A-Z]/.test(k)) return kit.fit !== 'none'
+  return true
 }
 // The places of the wardrobe: [title, choices, colours, where to look].
 export const PLACES = {
-  jacket: ['Jacket', ['cut', 'cloth', 'pattern'], { jacket: 'Main', panel: 'Pattern', trim: 'Zip and edges' }, { at: 0.72, zoom: 1.75 }],
-  trousers: ['Trousers', ['fit', 'weft', 'legs'], { trousers: 'Main', stripe: 'Pattern' }, { at: 0.36, zoom: 1.6, yaw: 0.9 }],
+  jacket: ['Top', ['cut', 'cloth', 'pattern'], { jacket: 'Main', panel: 'Pattern', trim: 'Edges' }, { at: 0.72, zoom: 1.75 }, 'top'],
+  trousers: ['Bottoms', ['fit', 'calves', 'weft', 'legs'], { trousers: 'Main', stripe: 'Pattern', warmers: 'Leg warmers' }, { at: 0.36, zoom: 1.6, yaw: 0.9 }, 'legs'],
   head: ['Head', ['head', 'eyewear', 'neck'], { helmet: 'Headwear', band: 'Band', goggles: 'Lens', scarf: 'Neck' }, { at: 0.9, zoom: 4 }],
   gear: ['Gear', ['hands', 'back'], { glove: 'Hands', boots: 'Boots', buckle: 'Buckles', pack: 'Pack' }, { at: 0.5, zoom: 1.1, yaw: 2.4 }],
   skis: ['Skis', ['planks', 'sheet'], { skis: 'Skis', tips: 'Pattern', poles: 'Poles' }, { at: 0.5, zoom: 0.86, yaw: 0.95 }],
@@ -68,12 +108,13 @@ export const OUTFITS = {
   glacier: { name: 'Glacier', jacket: '#1fa5b8', panel: '#eafcff', trim: '#0d5a78', trousers: '#20262e', boots: '#2e3a45', buckle: '#8ff0ff', helmet: '#f4f7f8', band: '#1fa5b8', goggles: '#5fd3ff', glove: '#20262e', skis: '#1c8fd0', tips: '#eafcff', poles: '#c9d4da', pack: '#22404e', scarf: '#ff7a59', skin: '#8a5a3c' },
   alpenrose: { name: 'Alpenrose', jacket: '#c2255c', panel: '#ffd8e4', trim: '#7d1138', trousers: '#ece6dc', boots: '#5b3850', buckle: '#ffd43b', helmet: '#2b2130', band: '#ff8fb1', goggles: '#c77dff', glove: '#2b2130', skis: '#e64980', tips: '#ffe066', poles: '#2b2130', pack: '#4a2f45', scarf: '#ffe066', skin: '#e3b08e' },
   retro: { name: 'Retro 86', jacket: '#ffd43b', panel: '#5f3dc4', trim: '#12b886', trousers: '#5f3dc4', boots: '#f03e3e', buckle: '#ffffff', helmet: '#12b886', band: '#ffd43b', goggles: '#ff6bd6', glove: '#f03e3e', skis: '#12b886', tips: '#ff6bd6', poles: '#ffd43b', pack: '#3b2a7a', scarf: '#ff6bd6', skin: '#6b4429' },
+  spring: { name: 'Late spring', jacket: '#ff8fb1', panel: '#fffaf2', trim: '#c2255c', trousers: '#3f78b5', stripe: '#fffaf2', warmers: '#ffcf4f', boots: '#fffaf2', buckle: '#ff8fb1', helmet: '#ffcf4f', band: '#c2255c', goggles: '#ff7a59', glove: '#c2255c', skis: '#ffcf4f', tips: '#1fa5b8', poles: '#fffaf2', pack: '#1fa5b8', scarf: '#1fa5b8', skin: '#d3a087' },
 }
-const STYLES = { classic: {}, glacier: { pattern: 'yoke', legs: 'stripe', eyewear: 'wide', planks: 'race', sheet: 'chevrons' }, alpenrose: { cut: 'puffer', pattern: 'peaks', head: 'beanie', planks: 'powder' }, retro: { pattern: 'stripes', legs: 'stripe', head: 'headband', eyewear: 'shades', neck: 'gaiter', planks: 'twin', sheet: 'stripes' } }
+const STYLES = { classic: {}, glacier: { pattern: 'yoke', legs: 'stripe', eyewear: 'wide', planks: 'race', sheet: 'chevrons' }, alpenrose: { cut: 'puffer', pattern: 'peaks', head: 'beanie', planks: 'powder' }, retro: { pattern: 'stripes', legs: 'stripe', head: 'headband', eyewear: 'shades', neck: 'gaiter', planks: 'twin', sheet: 'stripes' }, spring: { cut: 'tee', cloth: 'soft', pattern: 'stripes', fit: 'shorts', weft: 'denim', calves: 'warmers', head: 'headband', eyewear: 'shades', neck: 'none', hands: 'none', back: 'none', planks: 'twin', sheet: 'stripes', sleeves: 'bare', tights: 'bare' } }
 /** All of the clothes of a ready-made outfit. */
 export function ready(name) {
   const { name: _, skin, ...colours } = OUTFITS[name]
-  return { ...Object.fromEntries(Object.entries(CHOICES).map(([k, [, list]]) => [k, Object.keys(list)[0]])), stripe: colours.panel, base: '#30343d', leggings: '#20262e', ...colours, ...STYLES[name] }
+  return { ...Object.fromEntries(AMOUNT.map((k) => [k, 0])), ...Object.fromEntries(Object.entries(CHOICES).map(([k, [, list]]) => [k, Object.keys(list)[0]])), stripe: colours.panel, warmers: colours.scarf, base: '#30343d', leggings: '#20262e', ...colours, ...STYLES[name] }
 }
 const KIT = ready('classic')
 export const FRESH_FACE = { skin: '#d3a087', eyes: '#5b4030', lips: '', brows: 0.5, freckles: 0.1, stubble: 0.4, hair: '#2e1f17', style: '' }
@@ -87,7 +128,7 @@ export function tidy(look) {
   return {
     body: pick(look.body, SLIDERS, (k, v) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, ...range(k)) : undefined)),
     face: { ...FRESH_FACE, ...pick(look.face, Object.keys(FRESH_FACE), (k, v) => (k in AMOUNTS ? (typeof v === 'number' && Number.isFinite(v) ? clamp(v) : undefined) : k === 'style' ? (v === '' || Object.hasOwn(HAIR, v) ? v : undefined) : colour(v) || (k === 'lips' && v === '') ? v : undefined)) },
-    kit: { ...KIT, ...pick(look.kit, Object.keys(KIT), (k, v) => ((k in CHOICES ? typeof v === 'string' && Object.hasOwn(CHOICES[k][1], v) : colour(v)) ? v : undefined)) },
+    kit: { ...KIT, ...pick(look.kit, Object.keys(KIT), (k, v) => ((AMOUNT.includes(k) ? typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1 : k in CHOICES ? typeof v === 'string' && Object.hasOwn(CHOICES[k][1], v) : colour(v)) ? v : undefined)) },
   }
 }
 /** Someone to start from, in a ready-made outfit. */
@@ -96,7 +137,11 @@ export const start = (outfit) => ({ body: {}, face: { ...FRESH_FACE, skin: OUTFI
 /** Another outfit by chance, with colours that go together: it takes those of two that somebody chose. */
 export function surprise(rnd = Math.random) {
   const any = (list) => list[Math.floor(rnd() * list.length)], names = Object.keys(OUTFITS), out = ready(any(names)), other = ready(any(names))
-  for (const k of ['cut', 'cloth', 'pattern', 'fit', 'weft', 'legs', 'head', 'eyewear', 'neck', 'hands', 'planks', 'sheet']) out[k] = any(Object.keys(CHOICES[k][1]).filter((n) => n !== 'none'))
+  for (const k of ['cut', 'cloth', 'pattern', 'fit', 'calves', 'weft', 'legs', 'head', 'eyewear', 'neck', 'hands', 'planks', 'sheet']) out[k] = any(Object.keys(CHOICES[k][1]).filter((n) => n !== 'none'))
+  // Bare legs and arms go with shorts and a skirt, now and then.
+  const warm = out.fit === 'shorts' || out.fit === 'skirt' || out.cut === 'tee'
+  Object.assign(out, { tights: warm && rnd() < 0.6 ? 'bare' : 'long', sleeves: out.cut === 'tee' ? 'bare' : 'long', topRoom: rnd() - 0.4, legRoom: rnd() - 0.4 })
+  if (!offers('legs', out, out.legs)) out.legs = 'plain'
   const [main, second, third] = [any(COLOURS), any(COLOURS), any(COLOURS)]
-  return { ...out, jacket: main, panel: second === main ? '#fffaf2' : second, stripe: second, trousers: rnd() < 0.5 ? other.trousers : third, helmet: other.helmet, band: main, skis: second, tips: third, glove: other.glove, scarf: third }
+  return { ...out, jacket: main, panel: second === main ? '#fffaf2' : second, stripe: second, trousers: rnd() < 0.5 ? other.trousers : third, helmet: other.helmet, band: main, skis: second, tips: third, glove: other.glove, scarf: third, warmers: second }
 }

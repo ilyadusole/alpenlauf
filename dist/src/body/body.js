@@ -63,10 +63,11 @@ const ends = (k) => (k === 'bust' ? [FLAT, 2.4] : [-1.5, k === 'fatSeat' ? 2.4 :
 // `uneven` is how different the left and the right breast are, as they are on most people: 0 is not at all, and below 0 the other way round.
 export const DEFAULTS = { frame: 0, age: 25, fat: null, fatAt: null, ...Object.fromEntries(SLIDERS.map((s) => [s, 0])), bust: null, uneven: 0 }
 
-export async function loadBodies(url = new URL('./body.bin', import.meta.url)) {
+/** `rounds`: how often its long edges are divided, 7 for a bare body seen from close by. Fewer are ready sooner. */
+export async function loadBodies(url = new URL('./body.bin', import.meta.url), { rounds = 7 } = {}) {
   const r = await fetch(url)
   if (!r.ok) throw new Error(`The body data did not load: ${r.status} ${url}`)
-  return new Bodies(await unpack(await r.arrayBuffer()))
+  return new Bodies(await unpack(await r.arrayBuffer()), rounds)
 }
 /** For body data that is already in memory. */
 export const readBodies = async (buffer) => new Bodies(await unpack(buffer))
@@ -89,7 +90,7 @@ function normals(t, p, n) {
 
 // What all bodies share: the shapes, the triangles, the weights and the movements.
 class Bodies {
-  constructor(buffer) {
+  constructor(buffer, rounds) {
     const { head, bytes, numbers } = open(buffer)
     const half = (this.half = head.middle + head.left), n = half + head.bones.length * 2
     this.middle = head.middle
@@ -176,13 +177,13 @@ class Bodies {
     normals(this.lods[0].array, this.rest.array, up)
     this.skin = new Skin(this, flex ?? [], head.flex?.unit ?? 0, up)
     this.shapes.front = front(this)
-    this.#refine()
+    this.#refine(rounds)
     this.flex = lifted(this, flex, head.flex?.unit)
   }
   // Long edges show as corners in the outline of an arm or a shoulder. Each gets a point in its middle, on the
   // curve between its ends, and then so do the edges that are still long. These points come after `count`, up
   // to `total`, and only the full mesh has them.
-  #refine() {
+  #refine(rounds) {
     this.coarse = this.lods[0].array
     this.total = this.count
     this.rounds = []
@@ -190,7 +191,7 @@ class Bodies {
     const cleft = (i, R = this.rest.array) => abs(R[i * 3]) < 0.08 && R[i * 3 + 1] > 0.77 && R[i * 3 + 1] < 0.99 && R[i * 3 + 2] < -0.01
     const belly = (i, R = this.rest.array) => abs(R[i * 3]) < 0.085 && R[i * 3 + 1] > 0.9 && R[i * 3 + 1] < 1.22 && R[i * 3 + 2] > 0.02
     const back = (i, R = this.rest.array) => abs(R[i * 3]) < 0.13 && R[i * 3 + 1] > 0.98 && R[i * 3 + 1] < 1.34 && R[i * 3 + 2] < -0.02
-    for (const [longest, here] of [[0.0145], [0.0145], [0.0125], [0.0075, belly], [0.0095, back], [0.006, cleft], [0.005, cleft]]) {
+    for (const [longest, here] of [[0.0145], [0.0145], [0.0125], [0.0075, belly], [0.0095, back], [0.006, cleft], [0.005, cleft]].slice(0, rounds)) {
       const R = this.rest.array, mids = new Map(), ends = [], fine = [], from = this.total, index = this.lods[0].array
       const mid = (a, b) => {
         const key = min(a, b) * 65536 + max(a, b)
@@ -489,6 +490,9 @@ export class Body extends T.Group {
     this.playing = null
     this.kept = new Map() // how bones were before they were turned on top of the movement
     const { clothes, moves, ...body } = settings
+    // Dressed before the shape is made, or everything would be made twice.
+    for (const k in clothes) this.dress[k] && typeof this.dress[k] === 'object' && clothes[k] ? Object.assign(this.dress[k], clothes[k]) : (this.dress[k] = clothes[k])
+    this.#dressed()
     if (moves) this.move(moves)
     this.set(body)
     if (clothes) this.wear(clothes)
