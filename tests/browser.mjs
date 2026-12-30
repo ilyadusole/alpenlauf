@@ -1502,6 +1502,34 @@ const tests = [
     await page.waitForFunction(() => window.lauftal && document.body.classList.contains('ready'), null, { timeout: 60000 })
     assert.equal((await mine()).points, one.points, 'nothing had to be made again')
   }, { designer: true, hasTouch: true }),
+  () => visit('a finger scrolls the designer without changing anything', async (page) => {
+    await page.click('#dressing')
+    await page.waitForFunction(() => lauftal.room, null, { timeout: 60000 })
+    await page.evaluate(() => lauftal.room.go('outfit', 'trousers'))
+    const touch = await page.context().newCDPSession(page), send = (type, touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints })
+    // Drags from the middle of something, and tells how far the panel is scrolled and what the first slider says.
+    const drag = async (selector, dx, dy) => {
+      const { x, y } = await page.evaluate((s) => {
+        const e = document.querySelector('#designer ' + s)
+        if (s.startsWith('.')) e.scrollIntoView()
+        const r = e.getBoundingClientRect()
+        return { x: r.x + r.width / 2 + (s.startsWith('.') ? 60 : 0), y: r.y + r.height / 2 }
+      }, selector)
+      const top = await page.evaluate(() => document.querySelector('#designer [data-is=panel]').scrollTop)
+      await send('touchStart', [{ x, y }])
+      for (let i = 1; i <= 8; i++) await send('touchMove', [{ x: x + (dx * i) / 8, y: y + (dy * i) / 8 }])
+      await send('touchEnd', [])
+      await page.waitForTimeout(300)
+      return page.evaluate((top) => [document.querySelector('#designer [data-is=panel]').scrollTop - top, lauftal.room.look.kit.legRoom], top)
+    }
+    assert.deepEqual((await drag('.slide input', 0, 0))[1], 0, 'a tap')
+    const [down, still] = await drag('.slide input', 4, -90)
+    assert.ok(down > 40 && still === 0, `a swipe: ${down}, ${still}`)
+    const [, less] = await drag('.slide input', -70, 5)
+    assert.ok(less < -0.2 && less > -0.8, `sideways: ${less}`)
+    const [far, same] = await drag('[data-is=bar] i', 0, 80)
+    assert.ok(far > 100 && same === less, `the bar: ${far}, ${same}`)
+  }, { designer: true, hasTouch: true, isMobile: true, viewport: { width: 390, height: 780 } }),
   () => visit('without the designer there is a choice of outfits', async (page) => {
     const loaded = []
     page.on('request', (r) => loaded.push(r.url()))

@@ -6,6 +6,7 @@ import { FIGURES } from './body/figures.js'
 import { FACES } from './body/face.js'
 import { bustOf } from './body/bust.js'
 import { sew, skier, standing, frame, sticks, tuck } from './tailor.js'
+import { scrollBar } from './scroll-bar.js'
 import { Stance, POSES } from './stance.js'
 import { suitMaterial } from './suit.js'
 import { AREAS, FEATURES, ENDS, range, HAIR, AMOUNTS, SWATCHES, CHOICES, PLACES, COLOURS, OUTFITS, TAILORING, UNDERLAYER, meant, offers, ready, start, surprise, tidy } from './look.js'
@@ -187,7 +188,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   }
 
   // ---- The controls ----
-  const panel = $('panel'), press = (text, on, act, more = {}) => {
+  const panel = $('panel'), bar = scrollBar(panel, $('bar')), press = (text, on, act, more = {}) => {
     const b = el('button', { type: 'button', ...more, onclick: () => (click(), act()) })
     if (text) b.append(text)
     b.setAttribute('aria-pressed', on)
@@ -258,7 +259,28 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     input.addEventListener('keydown', (e) => /^(Arrow|Page|Home|End)/.test(e.key) && !e.repeat && remember())
     input.oninput = () => write(+input.value)
     fields.push(field)
-    return el('label', { className: 'slide' }, el('b', { textContent: label }), out, input, ...(ends ? [el('small', { textContent: ends[0] }), el('small', { textContent: ends[1] })] : []))
+    // A finger that scrolls lands on sliders all the time. So with touch a slider only moves along with a finger that goes sideways,
+    // by as much as the finger, wherever in its row that is. See `.slide input` in style.css, which takes the finger off the slider itself.
+    let grip = null
+    return el('label', {
+      className: 'slide',
+      onpointerdown: (e) => (grip = e.pointerType === 'touch' && e.target !== input ? { x: e.clientX, y: e.clientY, at: null } : null),
+      onpointermove(e) {
+        if (!grip) return
+        const dx = e.clientX - grip.x
+        if (grip.at === null) {
+          if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(e.clientY - grip.y)) return
+          remember()
+          grip = { x: e.clientX, y: e.clientY, at: +input.value }
+          e.currentTarget.setPointerCapture(e.pointerId)
+          return
+        }
+        const was = input.value
+        input.value = grip.at + (dx / (input.clientWidth - 26)) * (most - least)
+        if (input.value !== was) input.oninput()
+      },
+      onpointerup: () => (grip = null), onpointercancel: () => (grip = null),
+    }, el('b', { textContent: label }), out, input, ...(ends ? [el('small', { textContent: ends[0] }), el('small', { textContent: ends[1] })] : []))
   }
   const sliders = (list) => Object.entries(list).map(([k, label]) => slider(label, range(k), () => value(k), (v) => {
     look.body[k] = v
@@ -349,6 +371,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     panel.replaceChildren(...pages[place]())
     show()
     panel.scrollTop = top
+    bar.update()
     panel.querySelectorAll('.dyes, .things').forEach((e, i) => (e.scrollLeft = rows[i] || 0))
     if (at >= 0) panel.querySelectorAll('button, input')[at]?.focus({ preventScroll: true })
   }
@@ -418,6 +441,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     dress()
     build()
     panel.scrollTop = 0
+    bar.update()
   }
 
   // ---- Turning, and coming closer ----
@@ -511,6 +535,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     // This canvas can't be drawn on any more: the next visit needs a new one.
     canvas.replaceWith(canvas.cloneNode())
     panel.replaceChildren()
+    bar.end()
   }
   const finish = () => {
     if (over) return

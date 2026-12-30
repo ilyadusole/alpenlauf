@@ -187,9 +187,11 @@ tr + tr { border-top: 1.5px solid #d3e1ec }
 #designer [data-is=places] button { flex: none; min-height: 44px; padding: 4px 11px; color: var(--soft); border-bottom: 4px solid transparent }
 #designer [data-is=places] .held { background: linear-gradient(#ffc9b5, #ffc9b5) no-repeat 0 0 / 0 100%; animation: held 4.2s .8s linear forwards } @keyframes held { to { background-size: 100% 100% } }
 #designer [data-is=places] button[aria-pressed=true] { color: var(--ink); border-color: var(--signal) }
-#designer [data-is=panel] { flex: 1; overflow: hidden auto; overscroll-behavior: contain; padding: 4px 18px calc(var(--b) + 6px) 28px }
+#designer [data-is=panel] { flex: 1; overflow: hidden auto; overscroll-behavior: contain; padding: 4px 40px calc(var(--b) + 6px) 28px; scrollbar-width: none } #designer [data-is=panel]::-webkit-scrollbar { display: none }
+#designer [data-is=bar] { position: absolute; right: env(safe-area-inset-right); bottom: calc(var(--b) + 6px); width: 34px; touch-action: none; cursor: pointer } #designer [data-is=bar]::before { content: ''; position: absolute; inset: 0 13px; background: #dfeaf2 }
+#designer [data-is=bar] i { position: absolute; top: 0; left: 11px; width: 12px; background: var(--ink) }
 #designer h3 { font-size: 17px; margin: 16px 0 8px } #designer h3:first-child { margin-top: 4px }
-#designer .things { display: flex; gap: 8px; overflow-x: auto; margin: 0 -18px 0 -28px; padding: 4px 18px 6px 28px; scrollbar-width: none }
+#designer .things { display: flex; gap: 8px; overflow-x: auto; margin: 0 0 0 -28px; padding: 4px 18px 6px 28px; scrollbar-width: none }
 #designer .things button { flex: none; width: 88px; padding: 9px 4px 7px; background: #e3eef6; font-size: 14px; line-height: 1.1; display: grid; gap: 5px; justify-items: center; align-content: start }
 #designer .things svg { width: 54px; height: 54px }
 #designer .things button[aria-pressed=true], #designer .sets button[aria-pressed=true] { background: #fff; box-shadow: 0 0 0 3px var(--ink) }
@@ -215,6 +217,7 @@ tr + tr { border-top: 1.5px solid #d3e1ec }
 #designer .slide input::-moz-range-track { height: 6px; background: linear-gradient(90deg, var(--ink) var(--at), #cfdfeb var(--at)) }
 #designer .slide input::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -10px; border-radius: 50%; border: 5px solid #fff; background: var(--signal); box-shadow: 0 1px 6px #0f2a4366 }
 #designer .slide input::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; border: 5px solid #fff; background: var(--signal); box-shadow: 0 1px 6px #0f2a4366 }
+@media (pointer: coarse) { #designer .slide { touch-action: pan-y } #designer .slide input { pointer-events: none } }
 #designer .slide small { font-size: 14px; color: var(--soft); margin-top: -5px } #designer .slide small:last-child { text-align: right }
 #designer [data-is=wait] { position: absolute; left: 0; right: calc(var(--board) - 20px); top: 48%; text-align: center; font-size: 20px }
 #designer:not(.busy) [data-is=wait] { display: none } #designer.busy :is(section, header, [data-is=poses]) { visibility: hidden }
@@ -224,7 +227,7 @@ tr + tr { border-top: 1.5px solid #d3e1ec }
   #designer section { inset: 54% 0 0; width: auto; clip-path: polygon(0 18px, 100% 0, 100% 100%, 0 100%); padding: 0 }
   #designer [data-is=poses] { right: 0; bottom: calc(46% - 6px); padding-bottom: 8px }
   #designer header { right: var(--r); pointer-events: none } #designer header button { pointer-events: auto } #designer header .sign { margin-right: auto }
-  #designer [data-is=rooms] { padding: 14px 0 0 } #designer [data-is=places] { padding-left: 12px } #designer [data-is=panel] { padding-left: 18px } #designer .things { margin-left: -18px; padding-left: 18px }
+  #designer [data-is=rooms] { padding: 14px 0 0 } #designer [data-is=places] { padding-left: 12px } #designer [data-is=panel] { padding-left: 18px } #designer .things { margin-left: -18px; padding-left: 18px } #designer [data-is=bar] { right: 0 }
   #designer [data-is=wait] { right: 0; top: 30% }
 }
 
