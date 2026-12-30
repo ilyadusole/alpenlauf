@@ -1,0 +1,583 @@
+// Ski clothes for any body of body/body.js. Clothes are cut from the surface of the body itself: a part of it is lifted off the
+// skin, evened out, and gets a clean edge. So they fit everyone, and move with the same bones.
+//
+// `sew` makes them on the standing body of the designer. `skier` turns body, clothes and gear into the one light mesh that goes
+// down the mountain, on the few bones of skeleton.js.
+import * as T from 'three'
+import { BONES, boneIndex } from './skeleton.js'
+import { Fitting, PIECES } from './wardrobe.js'
+import { settle, stuffs } from './fabric.js'
+import { clamp, smooth, mix, min, max, abs, hypot } from './math.js'
+
+const DOWN = new T.Vector3(0, -1, 0), ACROSS = new T.Vector3(1, 0, 0), ANKLE = 0.1
+const JACKET = 1, TROUSERS = 2, GLOVES = 3, NECK = 4, STRAPS = 5 // what suit.js paints on them; 0 is everything else
+
+// ---- The body, standing with its arms and legs straight down ----
+// For each bone of the body: how it is turned, and where it is, from how it was made.
+const MITT = [0, 62, 78, 40]
+export function standing(body) {
+  const { kit } = body, J = body.joints, at = kit.boneAt, turn = [], place = [], q = () => new T.Quaternion()
+  const aim = (a, b) => q().setFromUnitVectors(J[at[b]].clone().sub(J[at[a]]).normalize(), DOWN)
+  kit.bones.forEach(({ name, parent }, i) => {
+    const s = name.startsWith('Left') ? 'Left' : 'Right', f = s === 'Left' ? 1 : -1, part = name.replace(/^(Left|Right)/, '')
+    let own = parent < 0 ? q() : turn[parent].clone()
+    if (part === 'Arm') own = aim(s + 'Arm', s + 'ForeArm')
+    else if (part === 'ForeArm') own = aim(s + 'ForeArm', s + 'Hand')
+    else if (part === 'UpLeg') own = aim(s + 'UpLeg', s + 'Leg')
+    else if (part === 'Leg') own = aim(s + 'Leg', s + 'Foot')
+    else if (part === 'Foot') own = q()
+    else if (/^Hand(Index|Middle|Ring|Pinky)\d/.test(part)) own.multiply(q().setFromAxisAngle(new T.Vector3(0, 0, 1), -f * MITT[+part.at(-1)] * (Math.PI / 180))) // around the grip of a pole
+    turn[i] = own
+    place[i] = parent < 0 ? J[i].clone() : J[i].clone().sub(J[parent]).applyQuaternion(turn[parent]).add(place[parent])
+  })
+  // Feet flat, with the ankle where the boot has it.
+  const up = ANKLE - (place[at.LeftFoot].y + place[at.RightFoot].y) / 2
+  for (const p of place) p.y += up
+  const matrix = kit.bones.map((_, i) => new T.Matrix4().compose(place[i], turn[i], new T.Vector3(1, 1, 1)).multiply(new T.Matrix4().makeTranslation(-J[i].x, -J[i].y, -J[i].z)))
+  return { matrix, place, up }
+}
+
+// The game's skier has fewer bones, and faces the other way.
+const ROLE = { Hips: 'hips', Spine: 'spine', Spine1: 'spine', Spine2: 'chest', Neck: 'neck', Head: 'head', Shoulder: 'chest', Arm: 'upperArm', ForeArm: 'foreArm', Hand: 'hand', UpLeg: 'thigh', Leg: 'shin', Foot: 'foot', ToeBase: 'foot' }
+const role = (name) => {
+  const [, side, part] = name.match(/^(Left|Right)?(.*)$/), r = ROLE[part] || (part.startsWith('Hand') && 'hand')
+  return boneIndex[r + (side && !['chest', 'hips'].includes(r) ? side[0] : '')]
+}
+const about = (v) => [-v.x, v.y, -v.z]
+function joints(body, { place }) {
+  const at = body.kit.boneAt, P = (n) => about(place[at[n]]), out = { hips: P('Hips'), spine: P('Spine'), neck: P('Neck'), head: P('Head') }
+  out.chest = about(place[at.Spine1].clone().lerp(place[at.Spine2], 0.6))
+  for (const s of ['Left', 'Right']) {
+    const k = s[0], hand = P(s + 'Hand')
+    Object.assign(out, { ['upperArm' + k]: P(s + 'Arm'), ['foreArm' + k]: P(s + 'ForeArm'), ['hand' + k]: hand, ['pole' + k]: [hand[0], hand[1] - 0.075, hand[2] - 0.012], ['thigh' + k]: P(s + 'UpLeg'), ['shin' + k]: P(s + 'Leg'), ['foot' + k]: P(s + 'Foot') })
+  }
+  return out
+}
+
+// ---- Cloth ----
+// Everything the body can tell about its surface, with only as many points as it has from a few metres away.
+function surface(body) {
+  const { kit } = body, skin = kit.lods[1].array, g = body.mesh.geometry.attributes, n = kit.count
+  if (!kit.sides) {
+    // Points in the same place are one for the cloth, or it would come apart there.
+    const first = new Map(), R = kit.rest.array
+    const index = (kit.sewn = skin.map((i) => {
+      const key = [0, 1, 2].map((c) => Math.round(R[i * 3 + c] * 2e4)).join()
+      if (!first.has(key)) first.set(key, i)
+      return first.get(key)
+    }))
+    const near = Array.from({ length: n }, () => new Set())
+    for (let i = 0; i < index.length; i += 3) for (let e = 0; e < 3; e++) near[index[i + e]].add(index[i + ((e + 1) % 3)]), near[index[i + ((e + 1) % 3)]].add(index[i + e])
+    kit.sides = near.map((s) => [...s])
+  }
+  const index = kit.sewn
+  // Where each point is, measured along this body's own bones, but in the numbers of the average one: so an edge or a
+  // stripe at some height is straight on everyone. For arms and legs also how far along they are: 0.5 is the elbow or the knee.
+  const J = (name) => body.joints[kit.boneAt[name]], M = (name) => kit.joints[kit.boneAt[name]], P = g.position.array, rest = new Float32Array(n * 3), limb = new Float32Array(n * 3)
+  const steps = ['LeftFoot', 'LeftLeg', 'LeftUpLeg', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head'].map((name) => [J(name).y, M(name).y]), wide = M('LeftArm').x / J('LeftArm').x
+  const level = (y) => {
+    let k = 1
+    while (k < steps.length - 1 && y > steps[k][0]) k++
+    const [a, b] = [steps[k - 1], steps[k]]
+    return y < steps[0][0] ? y : y > b[0] ? b[1] + y - b[0] : mix(a[1], b[1], (y - a[0]) / (b[0] - a[0]))
+  }
+  const chain = (names) => {
+    const [a, b, c] = names.map(J), u = b.clone().sub(a), v = c.clone().sub(b), p = new T.Vector3(), U = u.lengthSq(), V = v.lengthSq()
+    return (x, y, z) => 0.5 * min(1, p.set(x, y, z).sub(a).dot(u) / U) + 0.5 * max(0, p.set(x, y, z).sub(b).dot(v) / V)
+  }
+  const arms = chain(['LeftArm', 'LeftForeArm', 'LeftHand']), legs = chain(['LeftUpLeg', 'LeftLeg', 'LeftFoot'])
+  // Writes where [x, y, z] is into `rest` and `limb`. `own`: it belongs to an arm.
+  const measure = (i, x, y, z, own, rest, limb) => {
+    ;(rest[i * 3] = x * wide), (rest[i * 3 + 1] = own ? kit.rest.array[i * 3 + 1] : level(y)), (rest[i * 3 + 2] = z)
+    ;(limb[i * 3] = arms(abs(x), y, z)), (limb[i * 3 + 1] = legs(abs(x), y, z))
+  }
+  const own = (i) => kit.part[i] === 1 || kit.part[i] === 3, dir = (a, b) => J(b).clone().sub(J(a)).normalize()
+  for (let i = 0; i < n; i++) measure(i, P[i * 3], P[i * 3 + 1], P[i * 3 + 2], own(i), rest, limb)
+  // How far the skin is from the middle of the shin.
+  const knee = J('LeftLeg'), shin = dir('LeftLeg', 'LeftFoot'), v = new T.Vector3()
+  const shank = (i) => v.set(abs(P[i * 3]), P[i * 3 + 1], P[i * 3 + 2]).sub(knee).cross(shin).length()
+  // Which way things fall from each part of an arm once it hangs down.
+  const falls = [dir('LeftArm', 'LeftForeArm'), dir('LeftForeArm', 'LeftHand')]
+  return { kit, index, skin, shank, n, near: kit.sides, P, N: g.normal.array, rest, limb, own, measure, falls, bone: kit.skinIndex.array, hold: kit.skinWeight.array, part: kit.part, eye: kit.eye }
+}
+const lerp = (a, b, t, i, j, k = 3) => Array.from({ length: k }, (_, c) => a[i * k + c] + (a[j * k + c] - a[i * k + c]) * t)
+
+// A jacket doesn't go into the hollows of the body: around the trunk it lies on what comes out furthest, like a ribbon would.
+function span(Q, list) {
+  const STEP = 0.016, slices = new Map(), at = (i) => Math.round(Q[i * 3 + 1] / STEP)
+  for (const i of list) for (let k = at(i) - 1; k <= at(i) + 1; k++) slices.has(k) ? slices.get(k).push(i) : slices.set(k, [i])
+  const rings = new Map()
+  for (const [k, on] of slices) {
+    const p = on.map((i) => [Q[i * 3], Q[i * 3 + 2]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]), half = (all) => {
+      const h = []
+      for (const c of all) {
+        while (h.length > 1 && (h.at(-1)[0] - h.at(-2)[0]) * (c[1] - h.at(-2)[1]) - (h.at(-1)[1] - h.at(-2)[1]) * (c[0] - h.at(-2)[0]) <= 0) h.pop()
+        h.push(c)
+      }
+      return h.slice(0, -1)
+    }
+    rings.set(k, [...half(p), ...half(p.reverse())])
+  }
+  // How far out the ribbon is in the direction of [x, z].
+  const reach = (ring, x, z) => {
+    for (let j = 0; j < ring.length; j++) {
+      const [ax, az] = ring[j], [bx, bz] = ring[(j + 1) % ring.length], ex = bx - ax, ez = bz - az, d = x * ez - z * ex
+      if (d < 1e-9) continue
+      const t = (ax * ez - az * ex) / d, u = (ax * z - az * x) / d
+      if (t > 0 && u >= -1e-6 && u <= 1 + 1e-6) return t
+    }
+    return 1
+  }
+  const out = list.map((i) => {
+    const f = Q[i * 3 + 1] / STEP, lo = Math.floor(f), [a, b] = [lo, lo + 1].map((k) => (rings.has(k) ? reach(rings.get(k), Q[i * 3], Q[i * 3 + 2]) : 1))
+    return clamp(mix(a, b, f - lo), 1, 2.5)
+  })
+  list.forEach((i, n) => ((Q[i * 3] *= 1 + (out[n] - 1) * 0.94), (Q[i * 3 + 2] *= 1 + (out[n] - 1) * 0.94)))
+}
+
+// `inside(i, rest, limb)` is how far a point is inside of the garment, in metres, and below 0 outside. `off(i)`: how far the cloth is off the
+// skin, `least` of it however much it is evened out, in `rounds`. With `stuff` (see fabric.js) it then hangs from where it is `held`.
+function garment(s, kind, { inside, off, least, rounds, hem = 0.7, stuff, held, bridge, follow, close }) {
+  const { P, N, near, index, n } = s, at = s.rest.slice(), far = s.limb.slice(), from = new Float32Array(n).fill(-1), Q = new Float32Array(P.subarray(0, n * 3)), used = []
+  for (const i of new Set(index)) {
+    from[i] = inside(i, s.rest, s.limb)
+    if (from[i] < -0.09 || s.eye[i]) continue
+    used.push(i)
+    const d = off(i)
+    for (let c = 0; c < 3; c++) Q[i * 3 + c] += N[i * 3 + c] * d
+  }
+  if (bridge) span(Q, used.filter(bridge))
+  for (let round = 0; round < rounds; round++) {
+    const was = Q.slice()
+    for (const i of used) {
+      const list = near[i], k = i * 3
+      let x = 0, y = 0, z = 0
+      for (const j of list) (x += was[j * 3]), (y += was[j * 3 + 1]), (z += was[j * 3 + 2])
+      const m = 0.55 / list.length
+      Q[k] = was[k] * 0.45 + x * m, Q[k + 1] = was[k + 1] * 0.45 + y * m, Q[k + 2] = was[k + 2] * 0.45 + z * m
+      const high = (Q[k] - P[k]) * N[k] + (Q[k + 1] - P[k + 1]) * N[k + 1] + (Q[k + 2] - P[k + 2]) * N[k + 2], more = least(i) - high
+      if (more > 0) for (let c = 0; c < 3; c++) Q[k + c] += N[k + c] * more
+    }
+  }
+  if (stuff) {
+    const mine = new Uint8Array(n), triangles = [], { limb, own, falls } = s
+    for (const i of used) mine[i] = 1
+    for (let i = 0; i < index.length; i += 3) if (mine[index[i]] && mine[index[i + 1]] && mine[index[i + 2]]) triangles.push(index[i], index[i + 1], index[i + 2])
+    settle(Q, {
+      P, N, points: used, triangles, stiff: stuff.stiff, held: (i) => held(i, from[i]), floor: least,
+      // Sleeves and legs are cut longer than the limb.
+      size: (a, b) => {
+        const [x, y, z] = [0, 1, 2].map((c) => abs(Q[a * 3 + c] - Q[b * 3 + c])), l = hypot(x, y, z) || 1
+        return 1 + stuff.ease * (own(a) ? 1 : (y / l) ** 2)
+      },
+      pull: (i) => (own(i) ? ((d, side) => [d.x * side, d.y, d.z])(falls[limb[i * 3] < 0.5 ? 0 : 1], Math.sign(P[i * 3])) : [0, -1, 0]),
+    })
+  }
+  for (const i of used) {
+    s.measure(i, Q[i * 3], Q[i * 3 + 1], Q[i * 3 + 2], s.own(i), at, far)
+    if (!close) from[i] = inside(i, at, far)
+  }
+  const M = new Float32Array(n * 3)
+  for (let i = 0; i < index.length; i += 3) {
+    const [a, b, c] = [index[i] * 3, index[i + 1] * 3, index[i + 2] * 3]
+    const ux = Q[b] - Q[a], uy = Q[b + 1] - Q[a + 1], uz = Q[b + 2] - Q[a + 2], vx = Q[c] - Q[a], vy = Q[c + 1] - Q[a + 1], vz = Q[c + 2] - Q[a + 2]
+    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx
+    for (const k of [a, b, c]) (M[k] += x), (M[k + 1] += y), (M[k + 2] += z)
+  }
+  for (let k = 0; k < M.length; k += 3) {
+    const l = 1 / (hypot(M[k], M[k + 1], M[k + 2]) || 1)
+    ;(M[k] *= l), (M[k + 1] *= l), (M[k + 2] *= l)
+  }
+  // Cut along the edge, where `inside` is 0.
+  const out = { position: [], normal: [], rest: [], wear: [], bone: [], hold: [], index: [] }, whole = new Map(), cuts = new Map()
+  const put = (p, m, rest, along, i) => {
+    out.position.push(...p), out.normal.push(...m), out.rest.push(...rest), out.wear.push(kind, along)
+    for (let k = 0; k < 4; k++) out.bone.push(s.bone[i * 4 + k]), out.hold.push(s.hold[i * 4 + k])
+    follow?.(out, i)
+    return out.position.length / 3 - 1
+  }
+  const along = (i) => (s.part[i] === 1 || s.part[i] === 3 ? far[i * 3] : far[i * 3 + 1])
+  const point = (i) => {
+    if (!whole.has(i)) whole.set(i, put(lerp(Q, Q, 0, i, i), lerp(M, M, 0, i, i), lerp(at, at, 0, i, i), along(i), i))
+    return whole.get(i)
+  }
+  const edge = (i, j) => {
+    const key = min(i, j) * 65536 + max(i, j)
+    if (!cuts.has(key)) {
+      const [a, b] = i < j ? [i, j] : [j, i], t = from[a] / (from[a] - from[b]), near = t < 0.5 ? a : b, m = lerp(M, M, t, a, b), l = 1 / (hypot(...m) || 1)
+      const p = lerp(Q, Q, t, a, b), r = lerp(at, at, t, a, b), length = mix(along(a), along(b), t), skin = lerp(P, P, t, a, b), normal = m.map((v) => v * l)
+      // The hem turns back to the skin, so that the cloth has a thickness.
+      const outer = put(p, normal, r, length, near), rim = put(p, normal, r, length, near), inner = put(p.map((v, c) => mix(v, skin[c], hem)), normal, r, length, near)
+      cuts.set(key, [outer, rim, inner])
+    }
+    return cuts.get(key)
+  }
+  const rims = []
+  for (let i = 0; i < index.length; i += 3) {
+    const t = [index[i], index[i + 1], index[i + 2]], ins = t.map((v) => from[v] > 0), count = ins.filter(Boolean).length
+    if (!count) continue
+    if (count === 3) {
+      out.index.push(...t.map(point))
+      continue
+    }
+    const k = count === 1 ? ins.indexOf(true) : ins.indexOf(false), [a, b, c] = [t[k], t[(k + 1) % 3], t[(k + 2) % 3]], x = edge(a, b), y = edge(a, c)
+    if (count === 1) out.index.push(point(a), x[0], y[0]), rims.push([x, y])
+    else out.index.push(x[0], point(b), point(c), x[0], point(c), y[0]), rims.push([y, x])
+  }
+  const a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3(), turned = new Map()
+  for (const [x, y] of rims) {
+    out.index.push(x[1], x[2], y[2], x[1], y[2], y[1])
+    a.fromArray(out.position, x[1] * 3), b.fromArray(out.position, x[2] * 3).sub(a), c.fromArray(out.position, y[2] * 3).sub(a)
+    b.cross(c).normalize()
+    for (const v of [x[1], x[2], y[1], y[2]]) turned.set(v, (turned.get(v) || new T.Vector3()).add(b))
+  }
+  for (const [v, m] of turned) m.normalize().toArray(out.normal, v * 3)
+  return out
+}
+
+// The clothes of `kit` (see look.js), cut for this body, as [garment, ...]. Each is kept until the body changes (`body.cutOut`).
+function cloth(body, kit, only = () => true) {
+  const list = [], kept = (body.cutOut ??= new Map()), { cut, fit, cloth, weft, hands, neck, back } = kit, make = (name, wanted, ...depends) => {
+    if (!wanted || !only(name)) return
+    const key = [name, ...depends].join()
+    if (!kept.has(key)) kept.set(key, cutters(body, kit)[name](list))
+    list.push(kept.get(key))
+  }
+  make('trousers', fit !== 'none', fit, weft, cut === 'none')
+  make('jacket', cut !== 'none', cut, cloth, neck === 'scarf')
+  make('hands', hands !== 'none', hands)
+  make('neck', neck !== 'none', neck)
+  make('straps', back !== 'none', cut, cloth, neck === 'scarf')
+  return list
+}
+function cutters(body, kit) {
+  const s = surface(body), { rest, limb, part } = s, arm = (i) => part[i] === 1 || part[i] === 3, N = s.N
+  const vest = kit.cut === 'vest', puffy = kit.cut === 'puffer' || vest, slim = kit.fit === 'slim', LEG = 0.8, ARM = 0.42, [coat, pants] = stuffs(kit), tight = (d) => smooth(0.035, 0.012, d)
+  // Without a jacket the top is tucked into the trousers.
+  const shirt = (i) => (kit.cut === 'none' && !arm(i) ? 0.021 * smooth(0.86, 0.95, rest[i * 3 + 1]) : 0)
+  // How far trousers have to be off the skin to go over a boot, which comes further out at the front.
+  const over = (i) => {
+    const t = limb[i * 3 + 1]
+    return t < 0.42 || arm(i) ? 0 : smooth(0.42, 0.5, t) * max(0, mix(slim ? 0.068 : 0.074, 0.09 + 0.046 * max(0, N[i * 3 + 2]), smooth(0.48, 0.71, t)) - s.shank(i))
+  }
+  const { Hips: hips, LeftUpLeg, RightUpLeg, Neck: neck, Spine2: chest } = body.kit.boneAt, thighs = [LeftUpLeg, RightUpLeg], mitts = kit.hands === 'mittens'
+  return {
+  trousers: () => garment(s, TROUSERS, {
+    inside: (i, rest, limb) => (arm(i) ? -1 : min((kit.cut === 'none' ? 1.035 : 0.95) - rest[i * 3 + 1], (0.865 - limb[i * 3 + 1]) * LEG)),
+    stuff: pants, held: (i) => max(smooth(0.93, 0.99, rest[i * 3 + 1]), smooth(0.74, 0.84, limb[i * 3 + 1])),
+    // Close at the waist, and straight down over the boots.
+    off: (i) => max(over(i), shirt(i), (slim ? 0.012 : 0.024) * (1 - 0.65 * smooth(0.94, 1.03, rest[i * 3 + 1]))),
+    least: (i) => max(over(i), shirt(i), slim ? 0.007 : 0.012), rounds: 8,
+  }),
+  jacket: () => garment(s, JACKET, {
+    stuff: puffy ? null : coat, held: (i, d) => max(tight(d), arm(i) ? 0 : max(smooth(0.89, 0.85, rest[i * 3 + 1]), smooth(1.37, 1.42, rest[i * 3 + 1]))),
+    inside: (i, rest, limb) => min(rest[i * 3 + 1] - 0.838, (kit.neck === 'scarf' ? 1.42 : 1.436) - max(0, rest[i * 3 + 2]) * 0.1 - rest[i * 3 + 1], arm(i) ? ((vest ? 0.045 : 0.985) - limb[i * 3]) * ARM : 1),
+    off: (i) => (puffy ? 0.05 : 0.031) * (1 - 0.35 * smooth(0.25, 1, arm(i) ? limb[i * 3] : 0)) * (1 - 0.35 * smooth(1.36, 1.44, rest[i * 3 + 1]) * (arm(i) ? 0 : 1)),
+    least: (i) => (arm(i) ? 0.014 : mix(0.028, 0.02, smooth(0.95, 1.1, rest[i * 3 + 1]))), rounds: puffy ? 20 : 24,
+    bridge: (i) => !arm(i) && rest[i * 3 + 1] < 1.3,
+    // It hangs from the hips more than it goes with the thighs.
+    follow: ({ bone, hold }, i) => {
+      const share = N[i * 3 + 2] < 0 ? 0.88 : 0.5
+      for (let k = bone.length - 4; k < bone.length; k++) {
+        if (!thighs.includes(bone[k])) continue
+        const off = Math.round(hold[k] * share), hip = bone.indexOf(hips, bone.length - 4), free = hip >= 0 ? hip : hold.indexOf(0, hold.length - 4)
+        if (free >= 0) (hold[k] -= off), (hold[free] += off), (bone[free] = hips)
+      }
+    },
+  }),
+  hands: () => garment(s, GLOVES, { inside: (i, rest, limb) => (arm(i) ? (limb[i * 3] - 0.9) * ARM : -1), off: () => (mitts ? 0.02 : 0.009), least: () => (mitts ? 0.01 : 0.006), rounds: mitts ? 9 : 2 }),
+  neck: () => garment(s, NECK, {
+    close: true, // cut along the body, because the cloth folds under the jaw
+    // It goes with the neck and the chest, and not with the jaw.
+    follow({ bone, hold }, i) {
+      const k = bone.length - 4, up = Math.round(255 * smooth(1.4, 1.455, rest[i * 3 + 1]))
+      bone.splice(k, 4, neck, chest, 0, 0), hold.splice(k, 4, up, 255 - up, 0, 0)
+    },
+    inside: (i, rest) => (arm(i) ? -1 : min(rest[i * 3 + 1] - 1.408, 1.476 - max(0, rest[i * 3 + 2] - 0.02) * 0.35 - rest[i * 3 + 1])), off: () => (kit.neck === 'scarf' ? 0.06 : 0.019), least: () => (kit.neck === 'scarf' ? 0.05 : 0.009), rounds: 5 }),
+  straps: (pieces) => straps(s, body, pieces),
+  }
+}
+
+// The straps of a pack lie on what is worn under them: from the back over the shoulder and down to the ribs.
+function straps(s, body, pieces) {
+  const coat = pieces.find((g) => g.wear[0] === JACKET) || { position: s.P.subarray(0, s.n * 3), bone: s.bone, hold: s.hold }, P = coat.position, shoulder = body.joints[body.kit.boneAt.LeftArm], x = shoulder.x * 0.56, many = P.length / 3
+  const middle = [shoulder.y - 0.1, shoulder.z - 0.01], line = [], out = { position: [], normal: [], rest: [], wear: [], bone: [], hold: [], index: [] }
+  // Around the shoulder in steps: the outermost point of the cloth in each direction.
+  for (let k = 0; k <= 15; k++) {
+    const a = -0.55 + (k / 15) * 4.7, up = Math.sin(a), ahead = -Math.cos(a)
+    let far = 0, on = 0
+    for (let i = 0; i < many; i++) {
+      const dy = P[i * 3 + 1] - middle[0], dz = P[i * 3 + 2] - middle[1], along = dy * up + dz * ahead
+      if (abs(P[i * 3] - x) < 0.03 && along > far && abs(dy * ahead - dz * up) < 0.03) (far = along), (on = i)
+    }
+    if (far > 0.03) line.push({ x: x + (k > 9 ? ((k - 9) / 6) ** 1.6 * shoulder.x * 0.42 : 0), y: middle[0] + up * (far + 0.004), z: middle[1] + ahead * (far + 0.004), up, ahead, on })
+  }
+  // A padded band: its top, and both edges.
+  const side = [[-1, 0, -1, 0], [-1, 1, -1, 0], [-1, 1, 0, 1], [1, 1, 0, 1], [1, 1, 1, 0], [1, 0, 1, 0]]
+  for (const s of [1, -1]) {
+    const base = out.position.length / 3
+    for (const p of line)
+      for (const [w, h, nx, n] of side) {
+        out.position.push(s * p.x + w * 0.0165, p.y + p.up * h * 0.009, p.z + p.ahead * h * 0.009)
+        out.normal.push(nx, n * p.up, n * p.ahead), out.rest.push(0, 0, 0), out.wear.push(STRAPS, 0)
+        // It moves with the cloth it lies on. The other side has the same points, but for left and right.
+        const at = s > 0 ? p.on : nearest(P, -P[p.on * 3], P[p.on * 3 + 1], P[p.on * 3 + 2])
+        for (let k = 0; k < 4; k++) out.bone.push(coat.bone[at * 4 + k]), out.hold.push(coat.hold[at * 4 + k])
+      }
+    for (let i = 1; i < line.length; i++)
+      for (const j of [0, 2, 4]) {
+        const [a, b, c, d] = [(i - 1) * 6 + j, (i - 1) * 6 + j + 1, i * 6 + j + 1, i * 6 + j].map((v) => base + v)
+        out.index.push(a, c, b, a, d, c)
+      }
+  }
+  return out
+}
+function nearest(P, x, y, z) {
+  let best = 0, far = Infinity
+  for (let i = 0; i < P.length; i += 3) {
+    const d = (P[i] - x) ** 2 + (P[i + 1] - y) ** 2 + (P[i + 2] - z) ** 2
+    if (d < far) (far = d), (best = i / 3)
+  }
+  return best
+}
+
+// ---- The gear: what wardrobe.js draws on its own standing figure, moved to where this body has its feet, hands and head ----
+function gear(body, kit, joint, { up }, only = () => true) {
+  const f = new Fitting(), m = new T.Matrix4(), { P, rest, eye, n, index } = surface(body)
+  let wide = 0, front = 0, behind = 0, eyeY = 0, eyes = 0, spine = 0
+  for (const i of new Set(index)) {
+    const y = rest[i * 3 + 1]
+    if (eye[i]) (eyeY += P[i * 3 + 1]), eyes++
+    else if (y > 1.6) (wide = max(wide, abs(P[i * 3]))), (front = max(front, P[i * 3 + 2])), (behind = min(behind, P[i * 3 + 2]))
+    else if (y > 1.15 && y < 1.32 && abs(rest[i * 3]) < 0.1) spine = max(spine, -P[i * 3 + 2])
+  }
+  const size = clamp(max(wide / 0.092, (front - behind) / 0.222), 0.8, 1.15) * 0.94, middle = (front + behind) / 2
+  // From a place on the drawn figure to one on this body, `k` times as large.
+  const move = (from, to, k = 1) => f.at.makeTranslation(...to).multiply(m.makeScale(k, k, k)).multiply(new T.Matrix4().makeTranslation(-from[0], -from[1], -from[2]))
+  const sided = (piece, bone) => {
+    const b = BONES[boneIndex[bone + 'R']]
+    // Both sides are drawn at once. Bodies are the same on both sides, but for how far apart those are.
+    const x = joint[bone + 'R'][0] - b.x, start = f.pos.length
+    move([0, b.y, b.z], [0, joint[bone + 'R'][1], joint[bone + 'R'][2]])
+    PIECES[piece](f, { ...kit, covered: kit.fit !== 'none' })
+    for (let i = start; i < f.pos.length; i += 3) f.pos[i] += Math.sign(f.pos[i]) * x
+  }
+  if (only('boots')) sided('boots', 'foot')
+  if (only('skis')) sided('skis', 'foot')
+  if (only('poles')) sided('poles', 'pole')
+  const head = [0, eyeY / eyes + up, -middle]
+  const hat = only('head') ? kit.head : ''
+  if (hat === 'helmet' || hat === 'visor') move([0, 1.622, 0], head, size), PIECES.helmet(f, kit), hat === 'visor' && PIECES.visor(f, kit)
+  // A band goes over the hair, where there is much of it.
+  const { hair } = body.dress, full = (hair.style ?? (body.sort.short ? 'short' : 'long')) !== 'short' && hair.style !== 'none'
+  if (hat === 'headband') {
+    // It fits tightly, so it is made for this forehead.
+    const eye = eyeY / eyes, more = full ? 0.017 : hair.style === 'none' ? 0.003 : 0.009
+    let side = 0, from = 0, to = 0
+    for (let i = 0; i < n; i++) {
+      const y = P[i * 3 + 1] - eye
+      if (y > 0.022 && y < 0.075 && abs(P[i * 3]) < 0.12) (side = max(side, abs(P[i * 3]))), (from = max(from, P[i * 3 + 2])), (to = min(to, P[i * 3 + 2]))
+    }
+    f.at.makeTranslation(0, head[1], -(from + to) / 2).multiply(m.makeScale((side + more) / 0.117, size, ((from - to) / 2 + more) / 0.131)).multiply(new T.Matrix4().makeTranslation(0, -1.622, -0.009))
+    PIECES.headband(f, kit)
+  }
+  if (hat === 'beanie') {
+    move([0, 1.622, 0], head, size * 0.94)
+    f.on('head', () => {
+      f.tube(0, [[1.638, 0.137, 0.152, kit.band, -0.01], [1.645, 0.143, 0.158, kit.band, -0.01], [1.683, 0.142, 0.157, kit.band, -0.012], [1.69, 0.137, 0.152, kit.band, -0.012]], 24)
+      f.tube(0, [[1.68, 0.134, 0.149, kit.helmet, -0.012], [1.72, 0.13, 0.145, kit.helmet, -0.014], [1.755, 0.112, 0.127, kit.helmet, -0.017], [1.785, 0.078, 0.09, kit.helmet, -0.02], [1.8, 0.035, 0.042, kit.helmet, -0.022]], 24)
+      f.ball(0, 1.822, 0.022, 0.036, kit.band, [1, 1, 1], 12)
+    })
+  }
+  // Goggles sit on the face, so they follow how far forward it is.
+  if (kit.head !== 'visor' && kit.eyewear !== 'none' && only('eyewear')) {
+    move([0, 1.622, kit.eyewear === 'shades' ? -0.132 : -0.118], [0, head[1], -front - (kit.eyewear === 'shades' ? 0.003 : 0.002)], size * 0.97)
+    PIECES[kit.eyewear](f, kit)
+    // The strap, over the helmet or the hat, or in the hair.
+    if (kit.eyewear !== 'shades') {
+      const [w, d] = { helmet: [0.152, 0.174], beanie: [0.139, 0.153], headband: [0.12, 0.134] }[kit.head] || [0.119, 0.13], over = full && (kit.head === 'none' || kit.head === 'headband') ? 0.012 : 0
+      move([0, 1.622, 0], head, size)
+      f.on('head', () => f.pane(1.63, w + over, 2.12, 0.015, '#1b2129', { deep: d + over, back: 0.007, turn: Math.PI }))
+    }
+  }
+  if (kit.back !== 'none' && only('back')) move([0, 1.24, 0.13], [0, joint.neck[1] - 0.2, spine + ({ puffer: 0.05, vest: 0.05, none: 0.01 }[kit.cut] ?? 0.03)]), PIECES[kit.back](f, kit)
+  f.at.identity()
+  return f
+}
+
+// ---- For the designer: on the skeleton of the body itself ----
+/** Clothes and gear as one mesh for `body.skeleton`: `aRest` and `aWear` tell suit.js what to paint. `only(name)` leaves things out. */
+export function sew(body, kit, only) {
+  const stand = standing(body), joint = joints(body, stand), pieces = cloth(body, kit, only), f = gear(body, kit, joint, stand, only)
+  const position = [], normal = [], colour = [], rest = [], wear = [], bone = [], hold = [], index = []
+  for (const g of pieces) {
+    const base = position.length / 3
+    for (const v of g.index) index.push(base + v)
+    const more = (a, b) => { for (const v of b) a.push(v) }
+    more(position, g.position), more(normal, g.normal), more(rest, g.rest), more(wear, g.wear), more(bone, g.bone), more(hold, g.hold)
+    for (let i = 0; i < g.position.length; i++) colour.push(1)
+  }
+  // Gear is drawn on the standing body: back to how the body was made.
+  const { boneAt, bones } = body.kit, mine = BONES.map(({ name }) => {
+    const [, r, k] = name.match(/^(.*?)([LR])?$/), s = k === 'L' ? 'Left' : 'Right'
+    return boneAt[{ hips: 'Hips', spine: 'Spine', chest: 'Spine2', neck: 'Neck', head: 'Head', upperArm: s + 'Arm', foreArm: s + 'ForeArm', hand: s + 'Hand', pole: s + 'Hand', thigh: s + 'UpLeg', shin: s + 'Leg', foot: s + 'Foot' }[r]]
+  }), back = bones.map((_, i) => stand.matrix[i].clone().invert()), p = new T.Vector3(), q = new T.Vector3(), a = new T.Vector3(), base = position.length / 3
+  for (const v of f.index) index.push(base + v)
+  for (let i = 0; i < f.kind.length; i++) {
+    const A = mine[f.bones[i * 2]], B = mine[f.bones[i * 2 + 1]], w = f.weight[i]
+    p.set(-f.pos[i * 3], f.pos[i * 3 + 1], -f.pos[i * 3 + 2])
+    const o = p.clone().set(-f.nor[i * 3], f.nor[i * 3 + 1], -f.nor[i * 3 + 2]), pole = BONES[f.bones[i * 2]].name
+    // On the mountain a pole has a bone of its own. Here it goes through the fist, square to the arm.
+    if (pole.startsWith('pole')) a.set(...joint[pole]), a.set(-a.x, a.y, -a.z), p.sub(a).applyAxisAngle(ACROSS, Math.PI / 2).add(a), o.applyAxisAngle(ACROSS, Math.PI / 2)
+    q.copy(p).applyMatrix4(back[A]).lerp(a.copy(p).applyMatrix4(back[B]), w)
+    position.push(q.x, q.y, q.z)
+    o.transformDirection(back[w > 0.5 ? B : A])
+    normal.push(o.x, o.y, o.z)
+    colour.push(f.col[i * 3], f.col[i * 3 + 1], f.col[i * 3 + 2])
+    rest.push(0, 0, 0)
+    wear.push(0, f.kind[i])
+    bone.push(A, B, 0, 0)
+    hold.push(Math.round((1 - w) * 255), 255 - Math.round((1 - w) * 255), 0, 0)
+  }
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(position, 3))
+  g.setAttribute('normal', new T.Float32BufferAttribute(normal, 3))
+  g.setAttribute('color', new T.Float32BufferAttribute(colour, 3))
+  g.setAttribute('aRest', new T.Float32BufferAttribute(rest, 3))
+  g.setAttribute('aWear', new T.Float32BufferAttribute(wear, 2))
+  g.setAttribute('skinIndex', new T.Uint8BufferAttribute(bone, 4))
+  g.setAttribute('skinWeight', new T.Uint8BufferAttribute(hold, 4, true))
+  g.setIndex(index)
+  return g
+}
+
+// ---- For the mountain ----
+/** The skier as plain lists of numbers, which can be stored: how the mesh is made, and where the bones are. */
+export function skier(body, look) {
+  const stand = standing(body), joint = joints(body, stand), { kit } = look, s = surface(body), pieces = cloth(body, kit), f = gear(body, kit, joint, stand)
+  const roles = body.kit.bones.map(({ name }) => role(name)), soft = body.kit.soft.map(({ a, b, t = 0.5 }) => [a, b, t]), many = roles.length
+  const rest = new Array(f.pos.length).fill(0), wear = f.kind.flatMap(() => [0, 0]), p = new T.Vector3(), q = new T.Vector3(), o = new T.Vector3(), k = new T.Color()
+  // One point of the surface of the body: as it stands, on two bones.
+  const put = (P, N, i, bone, hold, h, colour, kind = 0) => {
+    const by = new Map()
+    for (let c = 0; c < 4; c++) {
+      const w = hold[h * 4 + c] / 255, b = bone[h * 4 + c]
+      if (!w) continue
+      for (const [n, share] of b < many ? [[b, w]] : [[soft[b - many][0], w * (1 - soft[b - many][2])], [soft[b - many][1], w * soft[b - many][2]]]) by.set(n, (by.get(n) || 0) + share)
+    }
+    p.set(0, 0, 0), q.set(0, 0, 0)
+    const has = new Map()
+    for (const [n, w] of by) {
+      p.addScaledVector(o.fromArray(P, i * 3).applyMatrix4(stand.matrix[n]), w)
+      q.addScaledVector(o.fromArray(N, i * 3).transformDirection(stand.matrix[n]), w)
+      has.set(roles[n], (has.get(roles[n]) || 0) + w)
+    }
+    q.normalize()
+    const [a, b = a] = [...has].sort((x, y) => y[1] - x[1])
+    f.pos.push(-p.x, p.y, -p.z), f.nor.push(-q.x, q.y, -q.z), f.col.push(...colour), f.kind.push(kind), f.bones.push(a[0], b[0]), f.weight.push(a === b ? 0 : b[1] / (a[1] + b[1]))
+  }
+  const start = () => f.kind.length
+  for (const g of pieces) {
+    const base = start()
+    f.parts.push([f.index.length, 1])
+    for (const v of g.index) f.index.push(base + v)
+    for (let i = 0; i < g.position.length / 3; i++) put(g.position, g.normal, i, g.bone, g.hold, i, [1, 1, 1]), rest.push(g.rest[i * 3], g.rest[i * 3 + 1], g.rest[i * 3 + 2]), wear.push(g.wear[i * 2], g.wear[i * 2 + 1])
+  }
+  // Of the body only what the clothes leave open: the head, and the underlayers where there is nothing over them.
+  const { rest: R, limb, part } = s, arm = (i) => part[i] === 1 || part[i] === 3, tint = (c) => k.set(c).toArray(), warm = kit.under === 'thermals'
+  const shown = (i) => {
+    const y = R[i * 3 + 1]
+    if (arm(i)) return limb[i * 3] < 0.95 ? kit.cut === 'none' || (kit.cut === 'vest' && limb[i * 3] > -0.05) : kit.hands === 'none'
+    if (y > 1.4) return true
+    if (limb[i * 3 + 1] > 0.92) return false
+    return y > 0.9 ? kit.cut === 'none' : kit.fit === 'none' || (kit.cut === 'none' && y > 0.98)
+  }
+  const { face } = look, skin = tint(face.skin), shirt = tint(kit.base), tights = tint(kit.leggings), white = tint('#e9e6e0'), iris = tint(face.eyes), lips = tint(face.lips || '#b0665a'), male = body.manly > 0.5
+  const paint = (i) => {
+    const [x, y, z] = [R[i * 3], R[i * 3 + 1], R[i * 3 + 2]]
+    if (s.eye[i]) return z > 0.128 ? iris : white
+    if (y > 1.4 && !arm(i)) return abs(y - 1.523) < 0.006 && z > 0.13 && abs(x) < 0.022 ? skin.map((v, c) => mix(v, lips[c], 0.7)) : skin
+    if (warm) return arm(i) ? (limb[i * 3] < 1 ? shirt : skin) : y > 0.96 ? shirt : tights
+    return y < 0.95 && y > 0.8 && limb[i * 3 + 1] < 0.1 ? tint('#172b49') : !male && y > 1.12 && y < 1.26 && !arm(i) ? tint('#172b49') : skin
+  }
+  const index = s.skin, seen = new Map(), base = start()
+  f.parts.push([f.index.length, 1])
+  for (let i = 0; i < index.length; i += 3) {
+    const t = [index[i], index[i + 1], index[i + 2]]
+    if (!t.some(shown)) continue
+    for (const v of t) {
+      if (!seen.has(v)) {
+        seen.set(v, base + seen.size)
+        put(s.P, s.N, v, s.bone, s.hold, v, paint(v))
+        rest.push(0, 0, 0), wear.push(0, 0)
+      }
+      f.index.push(seen.get(v))
+    }
+  }
+  // Hair, without the loose locks. It hangs from the head, and over the shoulders it stays with the chest.
+  const hair = body.locks?.geometry, head = body.kit.boneAt.Head, chest = body.kit.boneAt.Spine2
+  if (hair?.index) {
+    const all = hair.userData.whole ?? hair.index, end = hair.userData.solid ?? all.count, H = all.array, P = hair.attributes.position.array, N = hair.attributes.normal.array, map = new Map(), from = start(), neck = body.joints[body.kit.boneAt.Neck].y, colour = tint(face.hair), top = capped(body, kit)
+    f.parts.push([f.index.length, 1])
+    for (let i = 0; i < end; i += 3) {
+      const t = [H[i], H[i + 1], H[i + 2]]
+      if (t.some((v) => top(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]))) continue
+      for (const v of t) {
+        if (!map.has(v)) {
+          map.set(v, from + map.size)
+          const down = Math.round(255 * smooth(neck + 0.03, neck - 0.06, P[v * 3 + 1]))
+          put(P, N, v, [head, chest, 0, 0], [255 - down, down, 0, 0], 0, colour)
+          rest.push(0, 0, 0), wear.push(0, 0)
+        }
+        f.index.push(map.get(v))
+      }
+    }
+  }
+  const g = f.geometry(), n = f.kind.length, list = (name) => g.attributes[name].array
+  return { joints: joint, tall: body.tall + stand.up, position: list('position'), normal: list('normal'), aPaint: list('aPaint'), aBones: Uint8Array.from(f.bones), aWeight: Uint8Array.from(f.weight, (w) => Math.round(w * 255)), aRest: Float32Array.from(rest), aWear: Float32Array.from(wear), index: n > 65535 ? Uint32Array.from(f.index) : Uint16Array.from(f.index) }
+}
+/** Whether a point of the hair is under the helmet or the hat, which leave no room for it. */
+export function capped(body, kit) {
+  if (kit.head === 'none' || kit.head === 'headband') return () => false
+  const { P, eye, index } = surface(body)
+  let y = 0, n = 0
+  for (const i of new Set(index)) if (eye[i]) (y += P[i * 3 + 1]), n++
+  const rim = y / n + (kit.head === 'beanie' ? 0.022 : -0.045)
+  return (hx, hy, hz) => hy > rim - (kit.head !== 'beanie' ? 0 : 0.25 * max(0, 0.03 - hz)) && hz < 0.2
+}
+/** The mesh of a stored skier. */
+export function rebuild(d) {
+  const g = new T.BufferGeometry(), set = (name, size, norm = false) => g.setAttribute(name, new T.BufferAttribute(d[name], size, norm))
+  set('position', 3), set('normal', 4, true), set('aPaint', 4, true), set('aBones', 2), set('aWeight', 1, true), set('aRest', 3), set('aWear', 2)
+  g.setIndex(new T.BufferAttribute(d.index, 1))
+  return g
+}
+
+/** Leaves out what the clothes hide of the body, its underlayers and its hair, so that nothing pokes through. Without `kit` all of it is back. */
+export function tuck(body, kit) {
+  const { kit: K } = body, J = (k) => body.joints[K.boneAt[k]]
+  const wrist = J('LeftHand'), elbow = J('LeftForeArm'), dir = wrist.clone().sub(elbow), long = dir.lengthSq(), arm = J('LeftArm'), first = elbow.clone().sub(arm), l1 = first.lengthSq(), v = new T.Vector3()
+  const hip = J('LeftUpLeg').y, neck = J('Neck').y - 0.012, foot = J('LeftFoot').y, waist = J('Spine').y
+  const hidden = (X, y, z) => {
+    const x = abs(X), out = v.set(x, y, z).sub(arm).dot(first) / l1, sleeve = v.set(x, y, z).sub(elbow).dot(dir) / long
+    if (x > arm.x * 0.85 && y > hip - 0.12 && (out > -0.35 || sleeve > 0) && x > 0.13) {
+      if (x > arm.x + 0.05 && sleeve > 0.99) return kit.hands !== 'none' && sleeve > 1.03
+      if (sleeve > 0.86) return kit.cut !== 'none' && kit.cut !== 'vest'
+      return kit.cut === 'none' ? false : kit.cut === 'vest' ? out < -0.02 : true
+    }
+    if (y > neck) return false
+    if (y > waist - 0.02) return kit.cut !== 'none'
+    return y < foot + 0.09 || kit.fit !== 'none'
+  }
+  const thin = (geometry, all, hides) => {
+    if (!geometry || !all) return
+    if (!kit) return geometry.setIndex(all)
+    const P = geometry.attributes.position.array, I = all.array, list = [], gone = (i) => hides(P[i * 3], P[i * 3 + 1], P[i * 3 + 2])
+    for (let i = 0; i < I.length; i += 3) if (!gone(I[i]) || !gone(I[i + 1]) || !gone(I[i + 2])) list.push(I[i], I[i + 1], I[i + 2])
+    geometry.setIndex(list)
+  }
+  const whole = (g) => (g ? (g.userData.whole ??= g.index) : null)
+  thin(body.mesh.geometry, K.lods[0], hidden)
+  thin(body.clothes?.geometry, whole(body.clothes?.geometry), hidden)
+  thin(body.locks?.geometry, whole(body.locks?.geometry), kit && capped(body, kit))
+}

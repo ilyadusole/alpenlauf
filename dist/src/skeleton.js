@@ -31,7 +31,7 @@ function swing(o, goal, stiff, damp, dt) {
   }
   return o.x
 }
-const THIGH = 0.41, SHIN = 0.39, ANKLE = 0.1
+const ANKLE = 0.1, LEG = 0.8 // of the standing figure above
 
 const DOWN = new T.Vector3(0, -1, 0)
 export class Skeleton {
@@ -40,18 +40,32 @@ export class Skeleton {
     this.root.matrixAutoUpdate = false
     this.bone = {}
     for (const b of BONES) {
-      const o = (this.bone[b.name] = new T.Bone()), up = b.parent && BONES[boneIndex[b.parent]]
+      const o = (this.bone[b.name] = new T.Bone())
       o.name = b.name
-      o.position.set(b.x - (up?.x || 0), b.y - (up?.y || 0), b.z - (up?.z || 0))
       o.rotation.order = 'ZYX'
-      ;(up ? this.bone[b.parent] : this.root).add(o)
+      ;(b.parent ? this.bone[b.parent] : this.root).add(o)
     }
     this.uniform = { value: BONES.map(() => new T.Matrix4()) }
-    this.rest = BONES.map((b) => new T.Matrix4().makeTranslation(-b.x, -b.y, -b.z))
+    this.rest = BONES.map(() => new T.Matrix4())
+    this.fit()
     this.p = { lean: 0, twist: 0, tuck: 0, air: 0, sit: 0, grab: 0, spread: 0, wobble: 0, plant: 0, flex: 0.3, crash: 0, sink: 0, hill: 0 }
     this.arms = [-1, 1].map(() => ({ raise: 0.4, v: 0, swing: 0.8, w: 0 }))
     this.feet = [-1, 1].map(() => ({ lift: 0, pitch: 0 }))
     this.reset()
+  }
+  // Takes on someone's proportions: where each bone is on them when they stand, as [x, y, z] by its name.
+  fit(joints) {
+    const at = (b) => joints?.[b.name] || [b.x, b.y, b.z]
+    for (const [i, b] of BONES.entries()) {
+      const [x, y, z] = at(b), [px, py, pz] = b.parent ? at(BONES[boneIndex[b.parent]]) : [0, 0, 0]
+      this.bone[b.name].position.set(x - px, y - py, z - pz)
+      this.rest[i].makeTranslation(-x, -y, -z)
+    }
+    const { thighR, shinR, footR } = this.bone
+    this.hipJoint = thighR.position.clone()
+    this.thigh = -shinR.position.y
+    this.shin = -footR.position.y
+    this.legs = (this.thigh + this.shin) / LEG // how long they are, compared with the standing figure above
   }
   reset() {
     this.up = null
@@ -136,7 +150,9 @@ export class Skeleton {
     const nod = swing(this.nod, clamp(-this.hipV * 0.09, -0.2, 0.2), 90, 17, dt)
     const pitch = (0.16 + flex * 0.72 + p.tuck * 0.42 - p.air * 0.12 - s.brake * 0.12) * (1 - p.sit) * (1 - 0.6 * p.crash), L = p.lean
     const over = clamp(L + hill * 0.55, -1, 1) // how far the hips are to the side of the feet
-    B.hips.position.set(sin(over) * h * 0.92 + beat * 0.07, cos(over * 0.9) * h, mix(0.0 + flex * 0.32 + s.brake * 0.07, 0.16, p.sit))
+    // The boots are the same for everyone; what is above them is as long as the legs are.
+    const tall = 0.12 + (h - 0.12) * this.legs, low = -0.02 - this.hipJoint.y // hips that are higher over the leg joints
+    B.hips.position.set(sin(over) * tall * 0.92 + beat * 0.07, cos(over * 0.9) * tall + low, mix(0.0 + flex * 0.32 + s.brake * 0.07, 0.16, p.sit) * this.legs - this.hipJoint.z)
     B.hips.rotation.set(-pitch * 0.42, p.twist * 0.25, -L * 0.6 - hill * 0.25 + behind * 0.25)
     // The upper body stays quieter than the legs: more upright, and turned down the hill.
     const jolt = -nod * 0.5
@@ -146,7 +162,7 @@ export class Skeleton {
     B.head.rotation.set(pitch * 0.45 + nod * 0.35, -p.twist * 0.5 + s.edge * 0.42 + s.spinRate * 0.09 * air, body * 0.12)
 
     // ---- Legs ----
-    const HQ = B.hips.quaternion, stance = 0.145 + 0.02 * flex + 0.05 * abs(L) + 0.05 * p.air + 0.04 * s.brake + 0.03 * p.wobble, hipAt = new T.Vector3(), ankle = new T.Vector3(), dir = new T.Vector3(), fore = new T.Vector3(), foot = new T.Vector3(), M = new T.Matrix4(), tq = new T.Quaternion(), sq = new T.Quaternion(), fq = new T.Quaternion(), e = new T.Euler()
+    const HQ = B.hips.quaternion, stance = 0.145 + 0.02 * flex + 0.05 * abs(L) + 0.05 * p.air + 0.04 * s.brake + 0.03 * p.wobble, hipAt = new T.Vector3(), ankle = new T.Vector3(), dir = new T.Vector3(), { thigh: THIGH, shin: SHIN } = this, fore = new T.Vector3(), foot = new T.Vector3(), M = new T.Matrix4(), tq = new T.Quaternion(), sq = new T.Quaternion(), fq = new T.Quaternion(), e = new T.Euler()
     for (const [i, o] of [-1, 1].entries()) {
       const k = i ? 'R' : 'L', F = this.feet[i], inner = o * over > 0 ? 1 : 0
       foot.set(o * stance, 0, inner * -abs(over) * 0.24 - beat * o * 0.2 - 0.34 * p.sit)
@@ -168,7 +184,7 @@ export class Skeleton {
       e.set(F.pitch - p.air * 0.12 * (1 - late) + late * 0.1 + p.grab * 0.2 * o + p.crash * 0.4 * o, -s.brake * o * 0.14 * -1 - skating * o * 0.3 + p.grab * o * 0.26 + p.crash * o * 0.5, -L * 0.95, 'YXZ')
       fq.setFromEuler(e)
       ankle.set(0, ANKLE, 0).applyQuaternion(fq).add(foot)
-      hipAt.set(o * 0.1, -0.02, 0).applyQuaternion(HQ).add(B.hips.position)
+      hipAt.set(o * this.hipJoint.x, this.hipJoint.y, this.hipJoint.z).applyQuaternion(HQ).add(B.hips.position)
       dir.copy(ankle).sub(hipAt)
       const d = clamp(dir.length(), 0.16, THIGH + SHIN - 0.004), a = (THIGH * THIGH - SHIN * SHIN + d * d) / (2 * d), out = sqrt(max(0, THIGH * THIGH - a * a))
       dir.normalize()

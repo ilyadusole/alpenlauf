@@ -1,6 +1,8 @@
 // What is kept between visits. The stored text may come from an older version, or be damaged, so
 // every field is checked by itself: a bad one goes back to its default and the rest is kept.
-const FRESH = { best: {}, bells: [], trails: [], links: [], score: 0, top: 0, down: 0, view: 'chase', time: 'morning', weather: '', sound: true, meter: false, spare: false, tier: '', own: {}, outfit: 'classic' }
+import { tidy } from './look.js'
+
+const FRESH = { best: {}, bells: [], trails: [], links: [], score: 0, top: 0, down: 0, view: 'chase', time: 'morning', weather: '', sound: true, meter: false, spare: false, tier: '', own: {}, outfit: 'classic', look: null }
 
 const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const amount = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0
@@ -48,6 +50,8 @@ export function readSave(text, choices) {
     sound: yes,
     meter: yes,
     spare: yes,
+    // Someone from the designer: see look.js.
+    look: (v) => tidy(v) ?? undefined,
     // Graphics settings picked by themselves; graphics.js knows which exist.
     own: (v) => (plain(v) ? Object.fromEntries(Object.entries(v).filter(([, l]) => typeof l === 'string')) : undefined),
   }

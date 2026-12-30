@@ -50,7 +50,12 @@ A gamepad works too. Touch devices get on-screen buttons, and you drag to steer.
 | `light.js`, `weather.js` | Sky, shadows, haze, bloom, weather and time of day. |
 | `trees.js`, `solids.js`, `props.js`, `lifts.js` | Forest (models up close, then pictures of 1, 4 and 16 trees out to the horizon), village, signs, lights and lifts. |
 | `skeleton.js` | The skier's 19 named bones and how they move: knees that absorb bumps, arms that keep the balance. |
-| `wardrobe.js` | Body, clothes and gear fitted to those bones. An outfit is plain data (`OUTFITS`), and a new garment is one function in `PIECES`, ready for an outfit designer. |
+| `wardrobe.js` | Gear, and the body and clothes of the simple skier and the crowd, fitted to those bones. A new piece of gear is one function in `PIECES`. |
+| `look.js` | A design as plain data: sliders, choices, colours, the ready-made outfits, and the check that a stored one is safe. |
+| `designer.js`, `sketch.js` | The changing room, where you design the skier, and the small drawings on its buttons. Loaded only when it is opened. |
+| `tailor.js`, `fabric.js`, `suit.js` | Cuts clothes for any body, lets the cloth settle on it, and paints pattern, weave and folds. `skier()` makes the lighter model for the slope. |
+| `closet.js` | Keeps that model in the browser, so that it doesn't have to be made at every visit. |
+| `body/` | The bodies, copied unchanged from Body Studio. |
 | `people.js` | The skier you play, and everyone else on the mountain. |
 | `ski-sound.js`, `audio.js` | How the skis sound on each snow, at each speed and in each turn, and the sounds themselves, made on the spot. |
 | `effects.js`, `camera.js`, `map.js`, `input.js` | Powder, snowfall, views, piste map and controls. |
@@ -87,6 +92,7 @@ See [credits](dist/credits.html). Trees, lifts, chalets, other skiers, snowfall 
 The game's own code is under the [MIT licence](LICENSE). Other people's work in this repository keeps its own:
 
 - Three.js: [MIT](dist/vendor/THREE-LICENSE.txt)
+- `dist/src/body/body.bin`: made from MakeHuman's data, CC0
 - The Barlow lettering: [SIL Open Font License](dist/Barlow-LICENSE.txt)
 - The rock and snow scans by [Poly Haven](https://polyhaven.com): CC0
 - The map data of the earlier game: see [its credits](classic/map/credits.html)

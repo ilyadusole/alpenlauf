@@ -1,0 +1,62 @@
+// The design of a skier: only what is safe gets through, everything on offer exists, and cloth stays on the body.
+import assert from 'node:assert/strict'
+import { tidy, start, ready, surprise, range, SLIDERS, CHOICES, PLACES, OUTFITS } from '../dist/src/look.js'
+import { settle, stuffs, FABRICS } from '../dist/src/fabric.js'
+import { sketch, outfit } from '../dist/src/sketch.js'
+
+for (const bad of [null, undefined, 1, 'x', [], {}, { body: {}, face: {} }, { body: [], face: {}, kit: {} }]) assert.equal(tidy(bad), null)
+const odd = tidy({ body: { age: 5, height: NaN, waist: 99, constructor: 1, bust: '1' }, face: { skin: 'red', hair: '#ABCDEF', brows: 9, style: 'mohawk' }, kit: { cut: 'constructor', cloth: 'wool', jacket: '#123', panel: '#012345', under: 'nothing', extra: 1 } })
+assert.deepEqual(odd.body, { age: 18, waist: range('waist')[1] }, 'everyone is an adult, and no slider goes past its end')
+assert.deepEqual([odd.face.skin, odd.face.hair, odd.face.brows, odd.face.style], ['#d3a087', '#ABCDEF', 1, ''])
+const usual = ready('classic')
+assert.deepEqual([odd.kit.cut, odd.kit.cloth, odd.kit.jacket, odd.kit.panel, odd.kit.under], [usual.cut, 'wool', usual.jacket, '#012345', 'thermals'])
+assert.deepEqual(Object.keys(odd.kit).sort(), Object.keys(usual).sort())
+assert.deepEqual(tidy(JSON.parse(JSON.stringify(odd))), odd, 'nothing changes the second time')
+assert.equal(new Set(SLIDERS).size, SLIDERS.length)
+
+const whole = (kit, name) => {
+  for (const [k, [, list]] of Object.entries(CHOICES)) assert.ok(Object.hasOwn(list, kit[k]), `${name}: ${k} is ${kit[k]}`)
+  for (const [, , colours] of Object.values(PLACES)) for (const c in colours) assert.match(kit[c], /^#[0-9a-f]{6}$/i, `${name}: ${c}`)
+}
+for (const name in OUTFITS) {
+  whole(ready(name), name)
+  assert.equal(ready(name).under, 'thermals')
+  assert.deepEqual(tidy(start(name)), start(name))
+  assert.match(outfit(name), /^<svg/)
+}
+let seed = 7
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+for (let i = 0; i < 300; i++) {
+  const kit = surprise(rnd)
+  whole(kit, 'by chance')
+  assert.equal(kit.under, 'thermals')
+}
+// Every choice has a drawing, whatever else is picked.
+for (const [k, [, list]] of Object.entries(CHOICES)) for (const n in list) for (const cut of Object.keys(CHOICES.cut[1])) {
+  const s = sketch(k, n, { ...usual, cut })
+  assert.ok(s.startsWith('<svg') && !/undefined|NaN/.test(s), `${k} ${n}`)
+}
+for (const cut of Object.keys(CHOICES.cut[1])) for (const cloth of Object.keys(CHOICES.cloth[1])) assert.ok(stuffs({ ...usual, cut, cloth }).every((f) => f && f.stiff > 0))
+
+// A sheet of cloth around a post: it hangs down in folds, and never goes into the post.
+for (const [name, stuff] of Object.entries(FABRICS)) {
+  const around = 24, down = 12, R = 0.1, P = new Float32Array(around * down * 3), N = P.slice(), Q = P.slice(), triangles = [], points = []
+  for (let r = 0; r < down; r++) for (let a = 0; a < around; a++) {
+    const i = r * around + a, t = (a / around) * 2 * Math.PI, x = Math.cos(t), z = Math.sin(t)
+    points.push(i)
+    P.set([x * R, 1 - r * 0.03, z * R], i * 3), N.set([x, 0, z], i * 3), Q.set([x * (R + 0.02), 1 - r * 0.03, z * (R + 0.02)], i * 3)
+    if (r) for (const v of [i, i - around, r * around + ((a + 1) % around), i - around, i - around - a + ((a + 1) % around), r * around + ((a + 1) % around)]) triangles.push(v)
+  }
+  const was = Q.slice()
+  settle(Q, { P, N, points, triangles, stiff: stuff.stiff, size: () => 1 + stuff.ease, pull: () => [0, -1, 0], held: (i) => (i < around ? 1 : 0), floor: () => 0.005 })
+  let moved = 0
+  for (const i of points) {
+    const off = Math.hypot(Q[i * 3], Q[i * 3 + 2])
+    assert.ok(off > R + 0.0035 && off < R + 0.12, `${name}: ${off.toFixed(3)} m from the middle`)
+    const by = Math.hypot(...[0, 1, 2].map((c) => Q[i * 3 + c] - was[i * 3 + c]))
+    if (i < around) assert.ok(by < 0.012, `${name} is held at the top, but moved ${by}`)
+    moved = Math.max(moved, by)
+  }
+  assert.ok(moved > 0.002, `${name} hangs`)
+}
+console.log('Designs and cloth: all checks passed')

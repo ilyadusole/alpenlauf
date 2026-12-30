@@ -1397,6 +1397,64 @@ const tests = [
     for (const v of all) assert.ok(v.drawn === v.count && v.sent === (v.count ? v.needed : 0), say)
     assert.deepEqual(all.map((v) => v.count > 0), [true, false, false, true], say)
   }, { draw: true }),
+  () => visit('design a skier, ski as them, and find them again', async (page) => {
+    const open = async (button) => {
+      await page.click(button)
+      await page.waitForFunction(() => lauftal.room, null, { timeout: 60000 })
+    }
+    const closed = () => page.waitForFunction(() => !document.getElementById('designer').open && !lauftal.room, null, { timeout: 60000 })
+    await open('#dressing')
+    const seen = await page.evaluate(() => {
+      const room = lauftal.room, by = {}, q = (s) => [...document.querySelectorAll('#designer ' + s)], tap = (s, text) => q(s).find((b) => b.textContent.trim() === text).click()
+      // Every page has something to change, with a name, and all of it can be drawn.
+      for (const first of ['Outfit', 'Body', 'Face']) {
+        tap('[data-is=rooms] button', first)
+        for (const text of q('[data-is=places] button').map((b) => b.textContent)) {
+          tap('[data-is=places] button', text)
+          room.draw(0.02)
+          by[first + ' ' + text] = [q('[data-is=panel] :is(button, input)').length, q('button, input').filter((b) => !(b.textContent || b.ariaLabel || b.getAttribute('aria-label'))).length, room.renderer.info.render.triangles]
+        }
+      }
+      tap('[data-is=rooms] button', 'Outfit')
+      tap('.sets button', 'Retro 86')
+      const retro = room.look.kit.jacket
+      document.querySelector('[data-is=undo]').click()
+      const back = room.look.kit.jacket
+      tap('.sets button', 'Glacier')
+      tap('[data-is=places] button', 'Underlayers')
+      const plain = q('.things button').length
+      for (let i = 0; i < 5; i++) q('h3')[0].click()
+      return { by, retro, back, plain, hidden: q('.things button').map((b) => b.textContent.trim()), under: room.look.kit.under, gl: room.renderer.getContext().getError() }
+    })
+    for (const [name, [controls, nameless, triangles]] of Object.entries(seen.by)) assert.ok(controls > 0 && nameless === 0 && triangles > 5000, `${name}: ${controls}, ${nameless}, ${triangles}`)
+    assert.equal(Object.keys(seen.by).length, 22)
+    assert.ok(seen.retro !== seen.back)
+    assert.deepEqual([seen.plain, seen.hidden, seen.under, seen.gl], [0, ['Thermals', 'Bikini'], 'thermals', 0])
+    // The keys of the game do nothing in here.
+    await page.keyboard.press('m')
+    assert.equal(await page.evaluate(() => document.getElementById('map').open), false)
+    await page.click('#designer [data-is=done]')
+    await closed()
+    const mine = () => page.evaluate(() => ({ cut: lauftal.saved.look?.kit.pattern, points: lauftal.skier.mesh.geometry.attributes.position.count, focus: document.activeElement.id }))
+    const one = await mine()
+    assert.deepEqual([one.cut, one.focus], ['yoke', 'dressing'])
+    await dropIn(page)
+    await run(page, 30)
+    // Again from the pause menu; Escape closes the room and leaves you there.
+    await page.click('#pausebtn')
+    await open('#outfit')
+    await page.keyboard.press('Escape')
+    await closed()
+    assert.deepEqual(await page.evaluate(() => [document.getElementById('pause').open, document.body.classList.contains('paused')]), [true, true])
+    assert.equal((await mine()).points, one.points)
+    // The next visit finds them ready, without loading the bodies.
+    const loaded = []
+    page.on('request', (r) => loaded.push(r.url()))
+    await page.reload()
+    await page.waitForFunction(() => window.lauftal && document.body.classList.contains('ready'), null, { timeout: 60000 })
+    assert.equal((await mine()).points, one.points)
+    assert.ok(!loaded.some((u) => /body\.bin|designer\.js/.test(u)), 'nothing had to be made again')
+  }),
   ...['{"bells":null,"best":null,"score":"abc","outfit":"constructor"}', '{oops'].map((save) => () => visit('damaged save ' + save, async (page) => {
     await page.click('#openmap')
     assert.ok(await page.isVisible('#map'))

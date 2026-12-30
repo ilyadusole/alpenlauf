@@ -11,7 +11,9 @@ import { Weather, TIMES, WEATHERS } from './weather.js'
 import { Forest } from './trees.js'
 import { Props } from './props.js'
 import { Lifts } from './lifts.js'
-import { Skier, Crowd, OUTFITS } from './people.js'
+import { Skier, Crowd } from './people.js'
+import { OUTFITS } from './look.js'
+import { take, keep } from './closet.js'
 import { Powder, Spindrift, Snowfall, Smoke } from './effects.js'
 import { Eye, VIEWS } from './camera.js'
 import { Sound } from './audio.js'
@@ -108,6 +110,21 @@ async function start() {
   const powder = new Powder(stage, quality.powder), drift = new Spindrift(world, stage, quality.drift), flakes = new Snowfall(stage, quality.flakes)
   new Smoke(stage, props.chimneys)
   const skier = new Skier(stage, world, OUTFITS[saved.outfit]), eye = new Eye(stage.camera, world), sound = new Sound()
+  // Someone from the designer is kept ready to be drawn. After an update they have to be made again, and if that
+  // fails you ski as the simple skier, who needs nothing else.
+  if (saved.look) {
+    try {
+      let made = await take(saved.look)
+      if (!made) {
+        await wait(0.8, 'Getting you dressed')
+        made = (await import('./designer.js').then((d) => d.make(saved.look)))
+        keep(saved.look, made)
+      }
+      skier.become(made, saved.look.kit)
+    } catch (e) {
+      console.warn(e)
+    }
+  }
   const backdrop = quality.lite ? new Backdrop(stage, terrain, forest) : null
   stage.lighten()
   await wait(0.9, 'Printing the piste map')
@@ -133,7 +150,7 @@ async function start() {
   // ---- State ----
   let lost = false // the picture: see below
   const since = cameBack() || {}
-  let mode = 'lobby', paused = false, mapOpen = false, p = spawn(world, HOME.x, HOME.z - 40, 0), left = 0, clock = 0, was = null
+  let mode = 'lobby', paused = false, mapOpen = false, dressing = false, p = spawn(world, HOME.x, HOME.z - 40, 0), left = 0, clock = 0, was = null
   let attempt = null, atHome = false, ride = null, filled = 0, onPiste = null, near = null, banked = 0
   const idle = { steer: 0, tuck: 0, brake: 0, jump: false, sharp: false }
   const session = { points: 0, runs: 0 }
@@ -394,8 +411,8 @@ async function start() {
   const hide = (dialog) => (dialog.close ? dialog.close() : dialog.removeAttribute('open'))
   function refresh() {
     needsDraw = true
-    const dialog = lost ? $('gone') : mapOpen ? $('map') : paused ? $('pause') : null
-    for (const d of [$('map'), $('pause')]) if (d.open && d !== dialog) hide(d)
+    const dialog = lost ? $('gone') : dressing ? $('designer') : mapOpen ? $('map') : paused ? $('pause') : null
+    for (const d of [$('designer'), $('map'), $('pause')]) if (d.open && d !== dialog) hide(d)
     if (dialog && !dialog.open) show(dialog)
     $('again').hidden = mode !== 'ski'
     document.body.classList.toggle('paused', paused)
@@ -417,12 +434,13 @@ async function start() {
     $('changed').textContent = changed ? `${changed} changed` : ''
     $('useown').hidden = write(tidy(draft, tier, touch)) === write(own)
     $('dropown').hidden = !changed
-    $('outfit').textContent = OUTFITS[saved.outfit].name
+    $('outfit').textContent = saved.look ? 'Change your design' : OUTFITS[saved.outfit].name
     for (const b of document.querySelectorAll('#peaks button')) b.setAttribute('aria-pressed', b.dataset.id === peak.id)
   }
   const cycle = (list, now) => list[(list.indexOf(now) + 1) % list.length]
   const act = {
     pause(opener = document.activeElement) {
+      if (dressing) return room?.finish()
       if (mapOpen) return act.map()
       if (mode === 'lobby') return
       paused = !paused
@@ -498,14 +516,14 @@ async function start() {
   }
   // While the picture is dark nothing new opens: you are already on your way somewhere else.
   const fading = (name) => blackout && !mapOpen && !paused && /^(map|pause|view)$/.test(name)
-  const input = new Input($('view'), (name) => lost || fading(name) || (mapOpen && /^(time|weather|meter)$/.test(name)) || act[name]?.(), () => mode !== 'lobby' && !paused && !mapOpen)
+  const input = new Input($('view'), (name) => lost || (dressing && name !== 'pause') || fading(name) || (mapOpen && /^(time|weather|meter)$/.test(name)) || act[name]?.(), () => mode !== 'lobby' && !paused && !mapOpen && !dressing)
   for (const id of ['map', 'pause']) {
     $(id).addEventListener('cancel', (e) => {
       e.preventDefault()
       act[id]()
     })
     // A phone's back gesture can close it without asking.
-    $(id).addEventListener('close', () => !$(id).open && !lost && (id === 'map' ? mapOpen : paused && !mapOpen) && act[id]())
+    $(id).addEventListener('close', () => !$(id).open && !lost && !dressing && (id === 'map' ? mapOpen : paused && !mapOpen) && act[id]())
   }
 
   // The piste map, with every top as a button.
@@ -648,12 +666,59 @@ async function start() {
     save()
     refresh()
   })
-  click('outfit', () => {
-    saved.outfit = cycle(Object.keys(OUTFITS), saved.outfit)
-    skier.dress(OUTFITS[saved.outfit])
-    save()
+  // ---- The changing room ----
+  let room = null
+  async function changing(opener) {
+    if (dressing || lost || blackout) return
+    dressing = true
+    input.clear()
+    $('designer').classList.add('busy')
     refresh()
+    const leave = () => {
+      room = null
+      dressing = false
+      refresh()
+      focus(opener)
+    }
+    try {
+      const { design } = await import('./designer.js')
+      await new Promise((r) => setTimeout(r, 60)) // the words that it opens have to be seen first
+      const opened = await design($('designer'), {
+        look: saved.look, outfit: saved.outfit, click: () => (sound.wake(), sound.click()),
+        done(look, made) {
+          if (made) {
+            saved.look = look
+            skier.become(made, look.kit)
+            keep(look, made)
+            save()
+          }
+          leave()
+          if (!made) toast('That did not work', 'You keep the skier you had')
+        },
+        plain() {
+          saved.look = null
+          skier.dress(OUTFITS[saved.outfit])
+          save()
+          leave()
+        },
+      })
+      if (lost) return opened.finish()
+      room = opened
+      $('designer').classList.remove('busy')
+      $('designer').querySelector('[data-is=done]').focus({ preventScroll: true })
+    } catch (e) {
+      console.warn(e)
+      leave()
+      toast('The changing room is closed', 'It did not load. Check your connection and try again')
+    }
+  }
+  click('dressing', () => changing($('dressing')))
+  click('outfit', () => changing($('outfit')))
+  $('designer').addEventListener('cancel', (e) => {
+    e.preventDefault()
+    room?.finish()
   })
+  $('designer').addEventListener('close', () => dressing && !$('designer').open && !lost && (room ? room.finish() : show($('designer'))))
   click('sound', () => {
     saved.sound = sound.toggle()
     sound.click() // heard only if it is on now
@@ -1003,7 +1068,7 @@ async function start() {
     if (!needsDraw && !pace.due(now, last)) return
     const ms = now - last, dt = clamp(ms / 1000, 0.001, 0.05)
     last = now
-    if (document.hidden || lost) return
+    if (document.hidden || lost || dressing) return
     const from = performance.now()
     if (saved.meter) card.begin()
     tick(dt)
@@ -1036,7 +1101,7 @@ async function start() {
     if (paused) $('own').firstElementChild.focus()
   }
   // Handles for the tests and for tinkering in the console.
-  window.lauftal = { emit, deform, forest, crowd, pace, terrain, backdrop, meter, measure, skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
+  window.lauftal = { get room() { return room }, changing, emit, deform, forest, crowd, pace, terrain, backdrop, meter, measure, skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }
   if (!asked.has('still')) requestAnimationFrame((t) => {
     last = t
     loop(t)

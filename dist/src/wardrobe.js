@@ -1,21 +1,15 @@
 // Body, clothes and gear for the skeleton in skeleton.js. Each piece is a function that draws itself on
-// the standing figure and says which bones it follows. An outfit is plain data (see OUTFITS): colours,
+// the standing figure and says which bones it follows. An outfit is plain data (see look.js): colours,
 // and optionally its own list of pieces to wear. A new garment is one more function in PIECES.
 import * as T from 'three'
 import { Solids } from './solids.js'
 import { BONES, boneIndex } from './skeleton.js'
-import { smooth, sin, cos, TAU } from './math.js'
+import { smooth, clamp, mix, sin, cos, abs, min, max, TAU } from './math.js'
 
-export const OUTFITS = {
-  classic: { name: 'Classic', jacket: '#ea5a23', panel: '#fffaf2', trim: '#c42712', trousers: '#23456f', boots: '#3f6289', buckle: '#ffbc2e', helmet: '#264468', band: '#ff5426', goggles: '#ffba38', glove: '#172b49', skis: '#ff4d22', tips: '#ffcf4f', poles: '#172b49', pack: '#395353', scarf: '#ffcf4f', skin: '#c98f6c' },
-  glacier: { name: 'Glacier', jacket: '#1fa5b8', panel: '#eafcff', trim: '#0d5a78', trousers: '#20262e', boots: '#2e3a45', buckle: '#8ff0ff', helmet: '#f4f7f8', band: '#1fa5b8', goggles: '#5fd3ff', glove: '#20262e', skis: '#1c8fd0', tips: '#eafcff', poles: '#c9d4da', pack: '#22404e', scarf: '#ff7a59', skin: '#8a5a3c' },
-  alpenrose: { name: 'Alpenrose', jacket: '#c2255c', panel: '#ffd8e4', trim: '#7d1138', trousers: '#ece6dc', boots: '#5b3850', buckle: '#ffd43b', helmet: '#2b2130', band: '#ff8fb1', goggles: '#c77dff', glove: '#2b2130', skis: '#e64980', tips: '#ffe066', poles: '#2b2130', pack: '#4a2f45', scarf: '#ffe066', skin: '#e3b08e' },
-  retro: { name: 'Retro 86', jacket: '#ffd43b', panel: '#5f3dc4', trim: '#12b886', trousers: '#5f3dc4', boots: '#f03e3e', buckle: '#ffffff', helmet: '#12b886', band: '#ffd43b', goggles: '#ff6bd6', glove: '#f03e3e', skis: '#12b886', tips: '#ff6bd6', poles: '#ffd43b', pack: '#3b2a7a', scarf: '#ff6bd6', skin: '#6b4429' },
-}
 export const EVERYTHING = ['body', 'trousers', 'jacket', 'gloves', 'boots', 'helmet', 'goggles', 'pack', 'skis', 'poles']
 
 // Draws on the resting figure and keeps track of the bones.
-class Fitting extends Solids {
+export class Fitting extends Solids {
   constructor() {
     super()
     this.bones = []
@@ -60,6 +54,37 @@ class Fitting extends Solids {
   tube(x, rings, sides = 14) {
     return this.skin(rings.map(([y, w, d, colour, z = 0]) => ({ points: Array.from({ length: sides }, (_, j) => [x + w * cos((j / sides) * TAU), y, d * sin((j / sides) * TAU) - z]), colour: () => colour })))
   }
+  // A curved pane around the front of the head: `reach` to either side (radians), and half as `high` there as in the middle.
+  pane(y, r, reach, high, colour, { deep = r, back = 0, nose = 0, slant = 0, turn = 0 } = {}) {
+    const n = 22, rows = 7
+    return this.skin(Array.from({ length: rows }, (_, k) => ({
+      points: Array.from({ length: n }, (_, j) => {
+        const a = (j / (n - 1)) * 2 - 1, round = (1 - abs(a) ** 5) ** 0.5, v = (k / (rows - 1)) * 2 - 1, bridge = v < 0 ? 1 - nose * Math.exp(-((a / 0.16) ** 2)) : 1, bulge = 1 - 0.09 * v * v
+        return [sin(a * reach + turn) * r * bulge, y + v * high * round * bridge, back - cos(a * reach + turn) * deep * bulge + slant * v]
+      }),
+      colour: () => colour,
+    })), { closed: false, cap: false })
+  }
+  // The shell of a helmet around [0, y, z], open over the face: `brow` and `nape` are how low it comes at the front and at the back.
+  dome(y, z, [w, h, d], brow, nape, colour, rows = 11, sides = 32) {
+    const low = (a) => mix(nape, brow, smooth(-0.1, 0.5, cos(a)))
+    return this.skin(Array.from({ length: rows }, (_, k) => ({
+      points: Array.from({ length: sides }, (_, j) => {
+        const a = (j / sides) * TAU, bottom = Math.acos(clamp((low(a) - y) / h, -1, 1)), t = bottom * (1 - k / (rows - 1)) + 0.001, r = sin(t) * (1 + 0.04 * cos(2 * a) * sin(t))
+        return [sin(a) * w * r, y + cos(t) * h, z - cos(a) * d * r]
+      }),
+      colour: () => colour,
+    })), { cap: false })
+  }
+  // A flat band along a line that stands off the chest.
+  strip(line, half, colour) {
+    const across = [half, 0, 0], up = line.map((_, i) => {
+      const [a, b] = [line[max(0, i - 1)], line[min(line.length - 1, i + 1)]], d = [b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d) || 1
+      return [d[1] / l, -d[0] / l]
+    })
+    const out = line[2][2] > 0 === up[2][1] > 0 ? 1 : -1, ring = (p, [uy, uz]) => [[-1, 0], [-1, 1], [1, 1], [1, 0]].map(([s, h]) => [p[0] + s * across[0], p[1] + out * uy * h * 0.009, p[2] + out * uz * h * 0.009])
+    return this.skin(line.map((p, i) => ({ points: ring(p, up[i]), colour: () => colour })))
+  }
   geometry() {
     const g = super.geometry()
     g.setAttribute('aBones', new T.Float32BufferAttribute(this.bones, 2))
@@ -69,7 +94,7 @@ class Fitting extends Solids {
 }
 
 const both = (f) => [['L', -1], ['R', 1]].forEach(([k, s]) => f(k, s))
-const PIECES = {
+export const PIECES = {
   body(f, o) {
     f.on('head', () => f.ball(0, 1.6, -0.025, 1, o.skin, [0.108, 0.13, 0.118], 16).ball(0, 1.588, -0.14, 1, o.skin, [0.02, 0.026, 0.026], 8))
     f.along(['chest', 'neck', 'head'], 0.05, () => f.tube(0, [[1.4, 0.075, 0.075, o.skin], [1.48, 0.062, 0.064, o.skin], [1.56, 0.066, 0.07, o.skin]], 10))
@@ -104,42 +129,112 @@ const PIECES = {
     }))
   },
   boots(f, o) {
+    // Around the foot, from the heel to the toes: rings of [height, half width, front, back].
+    const sole = (f, x, rings, colour) => f.skin(rings.map(([y, w, front, back]) => ({ points: Array.from({ length: 18 }, (_, j) => {
+      const a = (j / 18) * TAU, c = cos(a), z = c > 0 ? c ** 0.8 * front : -((-c) ** 0.65) * back, s = sin(a)
+      return [x + Math.sign(s) * abs(s) ** 0.62 * w * (1 - 0.14 * smooth(0, -0.12, z)), y, -z]
+    }), colour: () => colour })))
     both((k, s) => {
-      const x = s * 0.1
+      const x = s * 0.1, dark = '#1b2129'
       f.on('foot' + k, () => {
-        f.box(x, 0.095, -0.02, 0.09, 0.05, 0.33, '#1b2129').box(x, 0.135, -0.02, 0.108, 0.08, 0.27, o.boots).ball(x, 0.13, -0.14, 1, o.boots, [0.055, 0.048, 0.06], 10)
-        for (const z of [-0.09, -0.02]) f.box(x, 0.177, z, 0.114, 0.014, 0.028, o.buckle)
+        sole(f, x, [[0.068, 0.043, 0.182, 0.125], [0.09, 0.047, 0.186, 0.128]], dark)
+        sole(f, x, [[0.088, 0.05, 0.176, 0.112], [0.112, 0.054, 0.176, 0.11], [0.138, 0.054, 0.164, 0.102], [0.158, 0.052, 0.13, 0.094], [0.176, 0.05, 0.09, 0.088], [0.2, 0.05, 0.062, 0.084]], o.boots)
+        // Buckles: a strap over the shell, and its lever on the outside.
+        for (const [y, z, w] of [[0.153, 0.112, 0.053], [0.177, 0.066, 0.052]]) {
+          f.pipe([[x - s * w, y - 0.026, -z], [x - s * w * 0.72, y + 0.006, -z], [x, y + 0.016, -z], [x + s * w * 0.72, y + 0.006, -z], [x + s * w, y - 0.022, -z]], 0.0052, o.buckle, 5)
+          f.box(x + s * (w + 0.004), y - 0.012, -z, 0.01, 0.034, 0.024, o.buckle)
+        }
       })
-      f.along(['foot' + k, 'shin' + k], 0.03, () => f.tube(x, [[0.12, 0.066, 0.082, o.boots], [0.2, 0.068, 0.078, o.boots], [0.33, 0.08, 0.088, o.boots, 0.012]], 12))
-      f.on('shin' + k, () => { for (const y of [0.225, 0.285]) f.box(x, y, -0.07, 0.115, 0.018, 0.05, o.buckle) })
+      f.along(['foot' + k, 'shin' + k], 0.03, () => {
+        // The cuff, which leans forward, with the tongue in it. Under trousers it ends lower, so that it can't come through them.
+        if (o.covered) return f.tube(x, [[0.17, 0.057, 0.066, o.boots, -0.004], [0.21, 0.06, 0.068, o.boots], [0.25, 0.058, 0.062, o.boots, 0.004], [0.27, 0.05, 0.052, dark, 0.004]], 18)
+        f.tube(x, [[0.17, 0.057, 0.066, o.boots, -0.004], [0.21, 0.06, 0.07, o.boots], [0.27, 0.064, 0.074, o.boots, 0.008], [0.325, 0.068, 0.079, o.boots, 0.016], [0.335, 0.064, 0.075, dark, 0.017]], 18)
+        f.tube(x, [[0.2, 0.04, 0.03, dark, 0.026], [0.3, 0.043, 0.03, dark, 0.05], [0.345, 0.041, 0.028, dark, 0.062]], 12)
+      })
+      f.on('shin' + k, () => {
+        for (const [y, z] of o.covered ? [[0.222, 0.072]] : [[0.232, 0.077], [0.292, 0.089]]) {
+          f.pipe([[x - s * 0.063, y, -z * 0.2], [x - s * 0.044, y, -z * 0.8], [x, y, -z - 0.004], [x + s * 0.044, y, -z * 0.8], [x + s * 0.066, y, -z * 0.2]], 0.0058, o.buckle, 5)
+          f.box(x + s * 0.068, y, -z * 0.12, 0.01, 0.022, 0.044, o.buckle)
+        }
+      })
     })
   },
   helmet(f, o) {
     f.on('head', () => {
-      f.ball(0, 1.662, 0.006, 1, o.helmet, [0.152, 0.146, 0.168], 20).tube(0, [[1.628, 0.157, 0.17, o.band, -0.008], [1.65, 0.157, 0.17, o.band, -0.008]], 20)
-      both((k, s) => f.ball(s * 0.126, 1.585, 0.012, 1, o.trim, [0.035, 0.068, 0.06], 10))
+      f.dome(1.662, 0.006, [0.146, 0.145, 0.167], 1.678, 1.572, o.helmet).dome(1.662, 0.006, [0.137, 0.136, 0.157], 1.674, 1.568, '#20262e', 6)
+      // A band around it, room to breathe, a peak, and soft pads over the ears.
+      f.pane(1.702, 0.1445, Math.PI, 0.008, o.band, { deep: 0.166, back: 0.006 })
+      for (const x of [-0.052, 0, 0.052]) for (const z of [-0.075, 0.04]) f.ball(x, 1.662 + 0.145 * Math.sqrt(1 - (x / 0.146) ** 2 - ((z - 0.006) / 0.167) ** 2) - 0.002, z, 1, '#141a22', [0.009, 0.007, 0.03], 8)
+      f.pane(1.682, 0.146, 1.0, 0.007, o.helmet, { deep: 0.178, back: 0.008 })
+      both((k, s) => f.ball(s * 0.112, 1.592, 0.012, 1, '#20262e', [0.027, 0.066, 0.056], 14).ball(s * 0.133, 1.588, 0.014, 1, o.band, [0.008, 0.019, 0.019], 10))
+      both((k, s) => f.pipe([[s * 0.11, 1.54, 0.0], [s * 0.078, 1.497, -0.045], [0, 1.476, -0.078]], 0.0045, '#20262e'))
     })
   },
   goggles(f, o) {
     f.on('head', () => {
-      f.ball(0, 1.626, -0.108, 1, '#1b2129', [0.114, 0.058, 0.062], 14)
+      f.pane(1.622, 0.119, 1.02, 0.053, '#1b2129', { deep: 0.128, back: -0.004, nose: 0.34 })
       f.as = 2
-      f.ball(0, 1.626, -0.12, 1, o.goggles, [0.106, 0.05, 0.064], 16)
+      f.pane(1.623, 0.1195, 0.93, 0.043, o.goggles, { deep: 0.135, back: -0.004, nose: 0.3 })
       f.as = 0
+    })
+  },
+  // One curved lens over most of the face.
+  wide(f, o) {
+    f.on('head', () => {
+      f.pane(1.624, 0.121, 1.16, 0.064, '#f4f7f8', { deep: 0.131, back: -0.004, nose: 0.3 })
+      f.as = 2
+      f.pane(1.625, 0.1215, 1.1, 0.057, o.goggles, { deep: 0.139, back: -0.004, nose: 0.27 })
+      f.as = 0
+    })
+  },
+  shades(f, o) {
+    f.on('head', () => {
+      f.as = 2
+      both((k, s) => f.ball(s * 0.034, 1.618, -0.128, 1, o.goggles, [0.0325, 0.024, 0.011], 12))
+      f.as = 0
+      f.bar([-0.012, 1.622, -0.138], [0.012, 1.622, -0.138], 0.0035, '#1b2129')
+      both((k, s) => f.pipe([[s * 0.062, 1.622, -0.122], [s * 0.084, 1.622, -0.09], [s * 0.093, 1.618, 0.0]], 0.0035, '#1b2129'))
+    })
+  },
+  // A visor that belongs to the helmet.
+  visor(f, o) {
+    f.on('head', () => {
+      f.as = 2
+      f.pane(1.612, 0.148, 1.3, 0.072, o.goggles, { deep: 0.176, back: 0.0, nose: 0.16, slant: 0.004 })
+      f.as = 0
+      both((k, s) => f.ball(s * 0.148, 1.648, -0.03, 1, o.band, [0.012, 0.024, 0.024], 10))
+    })
+  },
+  headband(f, o) {
+    f.on('head', () => f.tube(0, [[1.645, 0.112, 0.126, o.helmet, -0.008], [1.65, 0.117, 0.131, o.helmet, -0.008], [1.665, 0.117, 0.131, o.band, -0.009], [1.68, 0.116, 0.13, o.helmet, -0.01], [1.695, 0.115, 0.128, o.helmet, -0.011], [1.7, 0.109, 0.122, o.helmet, -0.011]], 24))
+  },
+  // The big one, with a handle to pull when an avalanche starts.
+  airbag(f, o) {
+    f.on('chest', () => {
+      f.box(0, 1.22, 0.185, 0.27, 0.4, 0.14, o.pack).ball(0, 1.41, 0.185, 1, o.pack, [0.136, 0.05, 0.07], 12).box(0, 1.12, 0.265, 0.2, 0.17, 0.035, o.pack)
+      for (const x of [-0.07, 0.07]) f.box(x, 1.24, 0.258, 0.02, 0.36, 0.008, o.buckle)
+      f.box(0, 1.33, 0.258, 0.1, 0.03, 0.01, '#fffaf2')
     })
   },
   pack(f, o) {
     f.on('chest', () => {
       f.ball(0, 1.24, 0.19, 1, o.pack, [0.142, 0.19, 0.085], 16).ball(0, 1.15, 0.245, 1, o.pack, [0.112, 0.078, 0.045], 12)
-      both((k, s) => f.bar([s * 0.085, 1.1, 0.262], [s * 0.085, 1.37, 0.236], 0.01, o.buckle).pipe([[s * 0.11, 1.4, 0.1], [s * 0.112, 1.42, 0.02], [s * 0.114, 1.4, -0.095], [s * 0.118, 1.34, -0.136], [s * 0.122, 1.26, -0.143], [s * 0.128, 1.17, -0.135], [s * 0.15, 1.09, -0.108]], 0.014, o.pack))
+      both((k, s) => f.bar([s * 0.085, 1.1, 0.262], [s * 0.085, 1.37, 0.236], 0.01, o.buckle))
+      if (!o.back) both((k, s) => f.pipe([[s * 0.11, 1.4, 0.1], [s * 0.112, 1.42, 0.02], [s * 0.114, 1.4, -0.095], [s * 0.118, 1.34, -0.136], [s * 0.122, 1.26, -0.143], [s * 0.128, 1.17, -0.135], [s * 0.15, 1.09, -0.108]], 0.014, o.pack))
     })
   },
   skis(f, o) {
+    // How wide and how long (m), how far the tip reaches up, and whether the tail does too.
+    const [w, l, tip, tail] = { race: [0.8, 1.12, 0.8], powder: [1.32, 1.04, 1.25], twin: [1.08, 0.94, 1, 1] }[o.planks] || [1, 1, 1]
     both((k, s) => f.on('foot' + k, () => {
-      const x = s * 0.1
-      f.box(x, 0.022, 0.02, 0.096, 0.018, 1.6, '#141a22').box(x, 0.034, 0.02, 0.09, 0.01, 1.58, o.skis)
-      for (const z of [0.6, 0.67, -0.62]) f.box(x, 0.041, z, 0.092, 0.006, 0.045, o.tips)
-      f.box(x, 0.05, -0.84, 0.092, 0.018, 0.16, o.tips, [0.32, 0, 0]).box(x, 0.095, -0.95, 0.078, 0.016, 0.09, o.tips, [0.7, 0, 0])
+      const x = s * 0.1, front = 0.02 - 0.78 * l, sheet = o.sheet || 'tips'
+      f.box(x, 0.022, 0.02, 0.096 * w, 0.018, 1.6 * l, '#141a22').box(x, 0.034, 0.02, 0.09 * w, 0.01, 1.58 * l, o.skis)
+      if (sheet === 'tips') for (const z of [0.6 * l, 0.67 * l, -0.62 * l]) f.box(x, 0.041, z, 0.092 * w, 0.006, 0.045, o.tips)
+      if (sheet === 'stripes') for (const d of [-0.026, 0, 0.026]) f.box(x + d * w, 0.041, 0.02, 0.011 * w, 0.004, 1.56 * l, o.tips)
+      if (sheet === 'chevrons') for (const z of [-0.66, -0.58, -0.5, 0.42, 0.5, 0.58, 0.66]) for (const d of [-1, 1]) f.box(x + d * 0.021 * w, 0.041, z * l, 0.05 * w, 0.005, 0.02, o.tips, [0, d * 0.6, 0])
+      const end = (z, way, high) => f.box(x, 0.05 * high, z - way * 0.06, 0.092 * w, 0.018, 0.16, o.tips, [way * 0.32 * high, 0, 0]).box(x, 0.095 * high, z - way * 0.17, 0.078 * w, 0.016, 0.09, o.tips, [way * 0.7 * high, 0, 0])
+      end(front, 1, tip)
+      if (tail) end(0.02 + 0.78 * l, -1, 0.95)
       f.box(x, 0.06, -0.21, 0.07, 0.05, 0.09, '#20262e').box(x, 0.065, 0.17, 0.07, 0.06, 0.1, '#20262e')
     }))
   },

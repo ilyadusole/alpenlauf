@@ -3,6 +3,7 @@
 import * as T from 'three'
 import { U, COMMON, SHADOW } from './light.js'
 import { enough, patches } from './cull.js'
+import { SUIT } from './suit.js'
 
 // The graphics card has its own copy of a shape that never changes, so ours can go.
 export function release(g) {
@@ -169,6 +170,9 @@ attribute vec3 iTint;
 uniform mat4 uBones[BONES]; attribute vec2 aBones; attribute float aWeight;
 #endif
 varying vec3 vPos, vN, vColor, vLocal; varying float vKind;
+#ifdef SUITED
+attribute vec3 aRest; attribute vec2 aWear; varying vec3 vRest; varying vec2 vWear;
+#endif
 void main() {
   vec4 p = vec4(position, 1.0); vec3 n = normal;
   #ifdef USE_INSTANCING
@@ -185,20 +189,29 @@ void main() {
     // Pure white parts take the tint: jackets, cabins.
     vColor = mix(color, iTint, step(2.97, color.r + color.g + color.b));
   #endif
+  #ifdef SUITED
+    vRest = aRest; vWear = aWear;
+  #endif
   gl_Position = projectionMatrix * viewMatrix * p;
 }`
-const FRAGMENT = COMMON + SHADOW + /* glsl */ `
-varying vec3 vPos, vN, vColor, vLocal; varying float vKind;
+const FRAGMENT = COMMON + SHADOW + '#ifdef SUITED\n' + SUIT + '\n#endif\n' + /* glsl */ `varying vec3 vPos, vN, vColor, vLocal; varying float vKind;
 uniform float uCap, uShine, uOpacity;
 void main() {
   vec3 view = normalize(cameraPosition - vPos), n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0);
+  vec3 c = vColor;
+  #ifdef SUITED
+    if (vWear.x > 0.5) { float high; c = suitColour(high); n = suitBump(n, vPos, high); }
+  #endif
   float sun = sunlight(vPos, n), dist = distance(cameraPosition, vPos);
-  vec3 lamps = lampLight(vPos, n), c = vColor;
+  vec3 lamps = lampLight(vPos, n);
   float grain = vnoise(vPos.xz * 7.0 + vPos.y * 9.0);
   vec3 col = solidLight(c * (0.94 + 0.12 * grain), n, sun, 0.9) + c * lamps;
   vec3 r = reflect(-view, n);
   float fres = pow(1.0 - sat(dot(n, view)), 5.0), glass = step(0.5, vKind) * step(vKind, 1.5), metal = step(1.5, vKind) * step(vKind, 2.5);
   float shine = max(uShine, max(glass, metal * 0.5));
+  #ifdef SUITED
+    if (vWear.x > 0.5) shine = 0.015 + 0.11 * uTouch[vWear.x < 1.5 ? 0 : 1].x;
+  #endif
   col += (skyColor(normalize(vec3(r.x, abs(r.y), r.z))) * (0.04 + 0.7 * fres) + uSunColor * pow(sat(dot(r, uSunDir)), 90.0) * 5.0 * sun) * shine;
   if (glass > 0.5) {
     float lit = step(0.32, hash21(floor(vPos.xz * 0.45) + floor(vPos.y * 0.4)));
@@ -210,10 +223,10 @@ void main() {
   col = mix(col, snowLight(vec3(0.9, 0.925, 0.95), n, view, sun, 1.0, 0.6, 0.0) + 0.9 * lamps, cap);
   gl_FragColor = vec4(haze(col, vPos), uOpacity < 1.0 ? uOpacity : AWAY(vPos));
 }`
-export function solidMaterial({ cap = 1, shine = 0.12, opacity = 1, tinted = false, double = false, bones } = {}) {
+export function solidMaterial({ cap = 1, shine = 0.12, opacity = 1, tinted = false, double = false, bones, suit } = {}) {
   return new T.ShaderMaterial({
-    uniforms: { ...U, uCap: { value: cap }, uShine: { value: shine }, uOpacity: { value: opacity }, ...(bones && { uBones: bones }) },
-    vertexShader: VERTEX, fragmentShader: FRAGMENT, defines: { ...(tinted && { TINTED: 1 }), ...(bones && { BONES: bones.value.length }) },
+    uniforms: { ...U, uCap: { value: cap }, uShine: { value: shine }, uOpacity: { value: opacity }, ...(bones && { uBones: bones }), ...suit },
+    vertexShader: VERTEX, fragmentShader: FRAGMENT, defines: { ...(tinted && { TINTED: 1 }), ...(bones && { BONES: bones.value.length }), ...(suit && { SUITED: 1 }) },
     side: double ? T.DoubleSide : T.FrontSide, transparent: opacity < 1, depthWrite: opacity >= 1,
   })
 }

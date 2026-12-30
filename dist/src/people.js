@@ -3,7 +3,8 @@ import * as T from 'three'
 import { Solids, solidMaterial, depthMaterial } from './solids.js'
 import { Skeleton } from './skeleton.js'
 import { dress } from './wardrobe.js'
-export { OUTFITS } from './wardrobe.js'
+import { rebuild } from './tailor.js'
+import { suitUniforms, dye } from './suit.js'
 import { clamp, mix, ease, sin, cos, abs, min, max, PI, TAU, atan2, turnTo, hypot, random } from './math.js'
 
 // Your skier: one mesh, dressed from an outfit, that follows the bones of a skeleton.
@@ -12,7 +13,8 @@ export class Skier {
     this.stage = stage
     this.world = world
     this.skeleton = new Skeleton()
-    this.mesh = new T.Mesh(new T.BufferGeometry(), solidMaterial({ shine: 0.22, cap: 0, bones: this.skeleton.uniform }))
+    this.suit = suitUniforms()
+    this.mesh = new T.Mesh(new T.BufferGeometry(), solidMaterial({ shine: 0.22, cap: 0, bones: this.skeleton.uniform, suit: this.suit }))
     this.mesh.frustumCulled = false
     this.mesh.matrixAutoUpdate = false
     this.outfit = outfit
@@ -26,7 +28,19 @@ export class Skier {
     this.outfit = o
     this.mesh.geometry.dispose()
     this.mesh.geometry = dress(o)
+    this.skeleton.fit()
+    this.scarfless = false
     if (this.scarf) this.scarf.material.uniforms.uColour.value.set(o.scarf)
+  }
+  // Someone from the designer: `made` is what tailor.js made of them, and `kit` their clothes.
+  become(made, kit) {
+    this.mesh.geometry.dispose()
+    this.mesh.geometry = rebuild(made)
+    this.skeleton.fit(made.joints)
+    dye(this.suit, kit)
+    this.scarfless = kit.neck !== 'scarf'
+    this.scarf.material.uniforms.uColour.value.set(kit.scarf)
+    this.show(this.mesh.visible)
   }
   reset() {
     this.skeleton.reset()
@@ -75,7 +89,8 @@ export class Skier {
     this.#wave(min(dt, 0.05), wind, s.speed < 3)
   }
   show(on) {
-    this.mesh.visible = this.scarf.visible = on
+    this.mesh.visible = on
+    this.scarf.visible = on && !this.scarfless
   }
 }
 

@@ -5,10 +5,10 @@ import { readSave, keepKnown, merge } from '../dist/src/save.js'
 const choices = { view: ['chase', 'wide'], time: ['morning', 'night'], weather: ['blue', 'storm'], tier: ['low', 'high'], outfit: ['classic', 'glacier'] }
 const read = (v) => readSave(typeof v === 'string' || v === null ? v : JSON.stringify(v), choices)
 const fresh = read(null)
-assert.deepEqual(fresh, { best: {}, bells: [], trails: [], links: [], score: 0, top: 0, down: 0, view: 'chase', time: 'morning', weather: '', sound: true, meter: false, spare: false, tier: '', own: {}, outfit: 'classic' })
+assert.deepEqual(fresh, { best: {}, bells: [], trails: [], links: [], score: 0, top: 0, down: 0, view: 'chase', time: 'morning', weather: '', sound: true, meter: false, spare: false, tier: '', own: {}, outfit: 'classic', look: null })
 
 // A good one comes back as it was.
-const good = { best: { 1: 92.4, 7: 130 }, bells: [0, 5], trails: ['Fuchsloch'], links: ['Querweg'], score: 1200, top: 31.5, down: 8400, view: 'wide', time: 'night', weather: 'storm', sound: false, meter: true, spare: true, tier: 'high', own: { sharp: 'low' }, outfit: 'glacier' }
+const good = { best: { 1: 92.4, 7: 130 }, bells: [0, 5], trails: ['Fuchsloch'], links: ['Querweg'], score: 1200, top: 31.5, down: 8400, view: 'wide', time: 'night', weather: 'storm', sound: false, meter: true, spare: true, tier: 'high', own: { sharp: 'low' }, outfit: 'glacier', look: null }
 assert.deepEqual(read(good), good)
 assert.deepEqual(read({ own: { sharp: 'high', trees: 3 } }).own, { sharp: 'high' })
 assert.deepEqual(read({ own: ['high'] }).own, {})
@@ -38,6 +38,12 @@ assert.equal(read({ outfit: 'constructor' }).outfit, 'classic')
 const old = read({ best: { 1: 90, 99: 5 }, bells: [0, 5, 1.5, 1e9], trails: ['Fuchsloch', 'Gone'], links: ['Querweg', '1'] })
 keepKnown(old, { runs: [1, 2], bells: [0, 5], trails: ['Fuchsloch', 'Wichtelweg'], links: ['Querweg'] })
 assert.deepEqual([old.best, old.bells, old.trails, old.links], [{ 1: 90 }, [0, 5], ['Fuchsloch'], ['Querweg']])
+// Someone from the designer: a bad part goes back to the usual, and what isn't a design at all is left out.
+{
+  const { look } = read({ look: { body: { age: 3, fat: 20 }, face: { skin: 'x' }, kit: { cut: 'puffer', jacket: '#00ff00' } } })
+  assert.deepEqual([look.body, look.face.skin, look.kit.cut, look.kit.jacket, look.kit.under], [{ age: 18, fat: 20 }, '#d3a087', 'puffer', '#00ff00', 'thermals'])
+  for (const look of ['x', 5, [], {}, null]) assert.equal(read({ look }).look, null)
+}
 // Two visits never share the same lists.
 read(null).bells.push(1)
 assert.deepEqual(read(null).bells, [])
