@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { start } from '../dist/src/look.js'
 
 const { chromium } = createRequire(import.meta.url)('playwright')
 const root = fileURLToPath(new URL('../dist/', import.meta.url))
@@ -32,11 +33,15 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=sw
 
 // `still` stops the game's own clock, so a test moves it on with tick() and always sees the same.
 // Drawing takes most of the time here, so only the tests with `draw` really do it.
-async function visit(name, test, { save, expect, draw, ...options } = {}) {
+async function visit(name, test, { save, expect, draw, designer, ...options } = {}) {
   const context = await browser.newContext({ viewport: { width: 480, height: 270 }, ...options }), page = await context.newPage(), wrong = []
   page.on('crash', () => wrong.push('the page crashed'))
   page.on('pageerror', (e) => wrong.push(e.message))
   page.on('console', (m) => (m.type() === 'error' || /GL_INVALID/.test(m.text())) && !/favicon/.test(m.location().url) && !expect?.test(m.text()) && wrong.push(m.text()))
+  if (designer) await page.route((u) => u.pathname === '/', async (r) => {
+    const got = await r.fetch()
+    await r.fulfill({ response: got, body: (await got.text()).replace('name="designer" content="off"', 'name="designer" content="on"') })
+  })
   if (!draw) await page.addInitScript(() => {
     const gl = WebGL2RenderingContext.prototype, real = {}
     for (const n of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'clear']) {
@@ -1454,7 +1459,21 @@ const tests = [
     await page.waitForFunction(() => window.lauftal && document.body.classList.contains('ready'), null, { timeout: 60000 })
     assert.equal((await mine()).points, one.points)
     assert.ok(!loaded.some((u) => /body\.bin|designer\.js/.test(u)), 'nothing had to be made again')
-  }),
+  }, { designer: true }),
+  () => visit('without the designer there is a choice of outfits', async (page) => {
+    const loaded = []
+    page.on('request', (r) => loaded.push(r.url()))
+    const now = () => page.evaluate(() => ({ outfit: lauftal.saved.outfit, look: !!lauftal.saved.look, kept: !!JSON.parse(localStorage.getItem('lauftal')).look, says: document.getElementById('outfit').textContent, label: document.getElementById('outfit-label').textContent, colour: lauftal.skier.outfit.jacket }))
+    assert.equal(await page.isVisible('#dressing'), false)
+    await page.evaluate(() => (lauftal.dropIn(lauftal.world.runs[1]), lauftal.act.pause()))
+    const seen = [await now()]
+    for (let i = 0; i < 2; i++) await page.click('#outfit'), seen.push(await now())
+    assert.equal(new Set(seen.map((s) => s.colour)).size, 3, JSON.stringify(seen))
+    // A design from when there was one is not worn, but it isn't lost either.
+    for (const s of seen) assert.ok(s.label === 'Outfit' && s.look && s.kept && s.says !== 'Change your design', JSON.stringify(seen))
+    assert.equal(await page.evaluate(() => document.getElementById('designer').open), false)
+    assert.ok(!loaded.some((u) => /body\.bin|designer\.js/.test(u)))
+  }, { save: JSON.stringify({ outfit: 'classic', look: start('retro') }) }),
   ...['{"bells":null,"best":null,"score":"abc","outfit":"constructor"}', '{oops'].map((save) => () => visit('damaged save ' + save, async (page) => {
     await page.click('#openmap')
     assert.ok(await page.isVisible('#map'))

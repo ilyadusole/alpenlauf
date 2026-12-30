@@ -52,7 +52,7 @@ A gamepad works too. Touch devices get on-screen buttons, and you drag to steer.
 | `skeleton.js` | The skier's 19 named bones and how they move: knees that absorb bumps, arms that keep the balance. |
 | `wardrobe.js` | Gear, and the body and clothes of the simple skier and the crowd, fitted to those bones. A new piece of gear is one function in `PIECES`. |
 | `look.js` | A design as plain data: sliders, choices, colours, the ready-made outfits, and the check that a stored one is safe. |
-| `designer.js`, `sketch.js` | The changing room, where you design the skier, and the small drawings on its buttons. Loaded only when it is opened. |
+| `designer.js`, `sketch.js` | The changing room, where you design the skier, and the small drawings on its buttons. Loaded only when it is opened. It is closed for now: `<meta name="designer" content="on">` in `index.html` opens it. |
 | `tailor.js`, `fabric.js`, `suit.js` | Cuts clothes for any body, lets the cloth settle on it, and paints pattern, weave and folds. `skier()` makes the lighter model for the slope. |
 | `closet.js` | Keeps that model in the browser, so that it doesn't have to be made at every visit. |
 | `body/` | The bodies, copied unchanged from Body Studio. |

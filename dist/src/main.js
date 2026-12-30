@@ -112,7 +112,8 @@ async function start() {
   const skier = new Skier(stage, world, OUTFITS[saved.outfit]), eye = new Eye(stage.camera, world), sound = new Sound()
   // Someone from the designer is kept ready to be drawn. After an update they have to be made again, and if that
   // fails you ski as the simple skier, who needs nothing else.
-  if (saved.look) {
+  const designer = document.querySelector('meta[name=designer]').content === 'on' // whether there is a changing room, see index.html
+  if (designer && saved.look) {
     try {
       let made = await take(saved.look)
       if (!made) {
@@ -434,7 +435,7 @@ async function start() {
     $('changed').textContent = changed ? `${changed} changed` : ''
     $('useown').hidden = write(tidy(draft, tier, touch)) === write(own)
     $('dropown').hidden = !changed
-    $('outfit').textContent = saved.look ? 'Change your design' : OUTFITS[saved.outfit].name
+    $('outfit').textContent = designer && saved.look ? 'Change your design' : OUTFITS[saved.outfit].name
     for (const b of document.querySelectorAll('#peaks button')) b.setAttribute('aria-pressed', b.dataset.id === peak.id)
   }
   const cycle = (list, now) => list[(list.indexOf(now) + 1) % list.length]
@@ -712,8 +713,16 @@ async function start() {
       toast('The changing room is closed', 'It did not load. Check your connection and try again')
     }
   }
+  $('dressing').hidden = !designer
+  if (designer) $('outfit-label').textContent = 'Your skier'
   click('dressing', () => changing($('dressing')))
-  click('outfit', () => changing($('outfit')))
+  click('outfit', () => {
+    if (designer) return changing($('outfit'))
+    saved.outfit = cycle(Object.keys(OUTFITS), saved.outfit)
+    skier.dress(OUTFITS[saved.outfit])
+    save()
+    refresh()
+  })
   $('designer').addEventListener('cancel', (e) => {
     e.preventDefault()
     room?.finish()
