@@ -1,9 +1,9 @@
 // Sound, made on the spot: wind, skis on different kinds of snow, bells and thumps.
-import { clamp, abs, max, min, sin, atan2, floor, smooth, turnTo } from './math.js'
+import { clamp, abs, max, min, sin, cos, atan2, PI, floor, smooth, turnTo } from './math.js'
 import { skiSound } from './ski-sound.js'
 
 const LOUD = 0.55, OPEN = 17000
-const BITES = 16 // a second in the loop that makes an edge chatter
+const BITES = 28 // a second in the loop that makes an edge chatter
 
 export class Sound {
   constructor() {
@@ -74,12 +74,17 @@ export class Sound {
       s.start(0, Math.random() * 2)
       return { f: made[0]?.frequency, g: g.gain, rate: s.playbackRate }
     }
-    // An edge that bites and lets go: this loop opens and closes the volume of what goes into `teeth`.
-    // The bites are never quite even, or it would sound like a motor.
+    // An edge that bites and lets go shudders: this loop makes what goes into `teeth` swell and fade.
+    // Each bite grows out of the one before. Short sharp ones, with silence between, are a rattle.
     const length = floor(4 * ac.sampleRate), beat = ac.createBuffer(1, length, ac.sampleRate), bites = beat.getChannelData(0), many = 4 * BITES
+    const at = Array.from({ length: many }, (_, k) => floor(((k + (k ? 0.36 * (Math.random() - 0.5) : 0)) / many) * length)), high = at.map(() => 0.55 + 0.45 * Math.random())
     for (let k = 0; k < many; k++) {
-      const at = floor(((k + 0.15 + 0.5 * Math.random()) / many) * length), loud = 0.35 + 0.65 * Math.random(), fade = (0.007 + 0.009 * Math.random()) * ac.sampleRate, rise = 0.0012 * ac.sampleRate
-      for (let i = 0; i < fade * 6 && at + i < length; i++) bites[at + i] = max(bites[at + i], loud * min(1, i / rise) * Math.exp(-i / fade))
+      const from = at[k], to = at[k + 1] ?? length, next = high[(k + 1) % many]
+      // Quick to let go, slower to take hold again.
+      for (let i = from; i < to; i++) {
+        const u = (i - from) / (to - from), low = 0.12
+        bites[i] = u < 0.4 ? low + (high[k] - low) * (0.5 + 0.5 * cos((PI * u) / 0.4)) : low + (next - low) * (0.5 - 0.5 * cos((PI * (u - 0.4)) / 0.6))
+      }
     }
     const teeth = ac.createGain()
     teeth.gain.value = 0
@@ -98,8 +103,8 @@ export class Sound {
     this.cut = layer(rush, 0.9, this.feet, ['bandpass', 1500, 0.8]) // an edge cutting in
     this.groan = layer(rush, 0.42, this.feet, ['bandpass', 520, 1.1]) // and the ski bending above it
     this.scrape = layer(rush, 0.9, this.feet, ['bandpass', 1500, 0.55]) // skis pushed sideways
-    this.rattle = layer(rush, 1, teeth, ['bandpass', 2000, 1.6]) // the edge chattering
-    this.knock = layer(rush, 0.7, teeth, ['bandpass', 430, 2.2]) // and the ski shaking with it
+    this.shudder = layer(rush, 0.95, teeth, ['bandpass', 2000, 0.55]) // the same edge, when it can't quite hold
+    this.shake = layer(rush, 0.5, teeth, ['lowpass', 260, 0.5]) // and the ski shaking with it
     this.crumbs = layer(grains, 1, this.feet, ['highpass', 900, 0.5]) // grains flying off
     this.plough = layer(rush, 0.6, this.feet, ['lowpass', 480, 0.6]) // pushing through soft snow
     this.steel = layer(rush, 1, this.feet, ['bandpass', 2100, 22])
@@ -151,10 +156,10 @@ export class Sound {
     set(this.groan.f, 300 + s.cut.hz * 0.14, 0.06)
     set(this.scrape.g, s.scrape.loud * uneven, 0.04)
     set(this.scrape.f, s.scrape.hz, 0.06)
-    set(this.rattle.g, s.rattle.loud * 7.5, 0.03)
-    set(this.rattle.f, s.rattle.hz, 0.05)
-    set(this.knock.g, s.rattle.loud * 5, 0.03)
-    set(this.bite, (s.rattle.rate / BITES) * (0.85 + 0.3 * Math.random()), 0.05)
+    set(this.shudder.g, s.shudder.loud, 0.06)
+    set(this.shudder.f, s.shudder.hz, 0.06)
+    set(this.shake.g, s.shudder.loud * 0.5, 0.06)
+    set(this.bite, (s.shudder.rate / BITES) * (0.92 + 0.16 * Math.random()), 0.12)
     set(this.crumbs.g, s.grains.loud * uneven, 0.04)
     set(this.crumbs.rate, s.grains.rate)
     set(this.plough.g, s.plough * uneven, 0.06)

@@ -115,18 +115,20 @@ const tests = [
           }
           loud.push(Math.sqrt(sum / 353))
         }
-        const mean = loud.reduce((a, b) => a + b) / loud.length
-        return { mean, most, left: sides[0] / sides[1], beat: Math.sqrt(loud.reduce((a, b) => a + (b - mean) ** 2, 0) / loud.length) / mean }
+        const mean = loud.reduce((a, b) => a + b) / loud.length, sorted = [...loud].sort((a, b) => a - b), part = (k) => sorted[Math.floor(k * (sorted.length - 1))]
+        return { mean, most, spike: part(0.98) / part(0.5), left: sides[0] / sides[1], beat: Math.sqrt(loud.reduce((a, b) => a + (b - mean) ** 2, 0) / loud.length) / mean }
       }
       for (const type of Object.keys(SNOW)) out[type] = await turn(type)
       out.worn = await turn('corduroy', 0.9)
       return out
     })
-    console.log('     beat', Object.entries(heard).map(([k, v]) => k + ' ' + v.beat.toFixed(2)).join(', '))
+    console.log('     beat and spikes', Object.entries(heard).map(([k, v]) => k + ' ' + v.beat.toFixed(2) + '/' + v.spike.toFixed(2)).join(', '))
     const say = JSON.stringify(heard)
     for (const v of Object.values(heard)) assert.ok(v.mean > 1e-4 && v.most < 0.98 && v.left > 1.05, say)
     assert.ok(heard.ice.beat > heard.corduroy.beat * 1.8 && heard.worn.beat > heard.corduroy.beat * 1.3, say)
     assert.ok(heard.ice.mean > heard.powder.mean * 3, say)
+    // It shudders. Single loud knocks out of the quiet are a rattle.
+    for (const v of Object.values(heard)) assert.ok(v.spike < 2.4, say)
   }),
   () => visit('sound comes back after an interruption', async (page) => {
     await page.click('#openmap')
