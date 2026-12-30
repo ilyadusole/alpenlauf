@@ -326,12 +326,12 @@ void main() {
   vec3 lamps = lampLight(vPos, n);
   vec3 col = snowLight(albedo, n, view, sun, ao, thin, inside) + albedo * lamps;
 
-  // Ice: clear, hard and blue, with the sky in it.
+  // Ice: hard and grey, a little cool and darker than snow, with the sky in it.
   if (ice > 0.0) {
     float veins = vnoise(p * 0.9 + vnoise(p * 0.35) * 3.0), crack = (1.0 - smoothstep(0.0, 0.035, abs(veins - 0.5))) * near2;
     vec3 ni = normalize(mix(N0, n, 0.35)), r = reflect(-view, ni);
     float fres = 0.05 + 0.95 * pow(1.0 - sat(dot(ni, view)), 5.0);
-    vec3 deep = mix(vec3(0.2, 0.44, 0.6), vec3(0.42, 0.64, 0.75), veins) + crack * 0.2;
+    vec3 deep = mix(vec3(0.34, 0.425, 0.465), vec3(0.52, 0.59, 0.62), veins) + crack * 0.16;
     vec3 body = snowLight(deep, ni, view, sun, ao, 0.0, 0.25) + deep * lamps;
     float spec = pow(sat(dot(r, uSunDir)), 340.0) * 26.0 + pow(sat(dot(r, uSunDir)), 30.0) * 0.55;
     col = mix(col, body + skyColor(normalize(vec3(r.x, abs(r.y) + 0.02, r.z))) * fres + uSunColor * spec * sun * 0.4, ice * 0.82);

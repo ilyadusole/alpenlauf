@@ -14,7 +14,7 @@ for (const type of Object.keys(SNOW)) {
   // Nothing to hear from the skis while they are not moving over snow.
   for (const o of [{ speed: 0 }, { air: true }, { crash: 1 }, { rail: {} }]) {
     const s = skiSound(on(type, { edge: 1, brake: 1, ...o }), 1)
-    for (const k of ['glide', 'cut', 'scrape', 'shudder', 'drum', 'grains']) assert.equal(s[k].loud, 0, type + ' ' + k)
+    for (const k of ['glide', 'cut', 'scrape', 'shudder', 'drum', 'grains', 'scratch']) assert.equal(s[k].loud, 0, type + ' ' + k)
     assert.equal(s.plough, 0)
   }
   // Faster is louder and higher.
@@ -41,6 +41,10 @@ const smooth = turn('corduroy', 0, spot(0.05)).shudder.loud, rough = turn('cordu
 assert.ok(rough > smooth * 2 && worn > rough * 1.8, [smooth, rough, worn].join())
 const soft = { ...on('corduroy').snow, hard: 0.45 }
 assert.ok(turn('corduroy', 0, { snow: soft }).shudder.loud < turn('corduroy').shudder.loud * 0.2)
+// Ice is dry: steel scratching, next to nothing of the low rush that wet or loose snow makes.
+for (const t of Object.keys(SNOW)) if (t !== 'ice') assert.ok(turn('ice').scratch.loud > turn(t).scratch.loud * 3 && turn('ice').weight < turn(t).weight / 3, t)
+for (const t of ['powder', 'slush']) assert.equal(turn(t).scratch.loud, 0, t)
+assert.equal(turn('ice').plough, 0)
 // Quicker with speed; a skid judders more slowly than a carve; not at all at a walk.
 assert.ok(turn('ice', 0, { speed: 26 }).shudder.rate > turn('ice', 0, { speed: 12 }).shudder.rate + 4)
 const stop = skiSound(on('ice', { brake: 1, slip: 1 }))

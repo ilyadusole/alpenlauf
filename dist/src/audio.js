@@ -43,6 +43,12 @@ export class Sound {
       grain *= 0.86
       return grain * (Math.random() * 1.4 - 0.4)
     })
+    // Finer and far denser than those grains, or it would crackle: a hard edge scratching over ice.
+    this.grit = noise(2.7, () => {
+      if (Math.random() < 0.035) grain = (Math.random() * 2 - 1) * (0.35 + 0.65 * Math.random())
+      grain *= 0.7
+      return grain * (Math.random() * 1.6 - 0.6)
+    })
     // Everything passes a filter that closes when your head is in the snow, then a limiter.
     this.ears = ac.createBiquadFilter()
     this.ears.type = 'lowpass'
@@ -106,6 +112,7 @@ export class Sound {
     this.shudder = layer(rush, 0.95, teeth, ['bandpass', 2000, 0.55]) // the same edge, when it can't quite hold
     this.shake = layer(rush, 0.5, teeth, ['lowpass', 260, 0.5]) // and the ski shaking with it
     this.crumbs = layer(grains, 1, this.feet, ['highpass', 900, 0.5]) // grains flying off
+    this.scratch = layer(this.grit, 1, this.feet, ['bandpass', 4000, 0.8]) // steel over ice
     this.plough = layer(rush, 0.6, this.feet, ['lowpass', 480, 0.6]) // pushing through soft snow
     this.steel = layer(rush, 1, this.feet, ['bandpass', 2100, 22])
     this.hum = layer(rush, 1, this.ears, ['bandpass', 110, 9])
@@ -152,16 +159,19 @@ export class Sound {
     set(this.drum.f, s.drum.hz)
     set(this.cut.g, s.cut.loud * (0.9 + 0.2 * uneven), 0.04)
     set(this.cut.f, s.cut.hz, 0.05)
-    set(this.groan.g, s.cut.loud * 0.5, 0.05)
+    set(this.groan.g, s.cut.loud * s.weight, 0.05)
     set(this.groan.f, 300 + s.cut.hz * 0.14, 0.06)
     set(this.scrape.g, s.scrape.loud * uneven, 0.04)
     set(this.scrape.f, s.scrape.hz, 0.06)
     set(this.shudder.g, s.shudder.loud, 0.06)
     set(this.shudder.f, s.shudder.hz, 0.06)
-    set(this.shake.g, s.shudder.loud * 0.5, 0.06)
+    set(this.shake.g, s.shudder.loud * s.weight, 0.06)
     set(this.bite, (s.shudder.rate / BITES) * (0.92 + 0.16 * Math.random()), 0.12)
     set(this.crumbs.g, s.grains.loud * uneven, 0.04)
     set(this.crumbs.rate, s.grains.rate)
+    set(this.scratch.g, s.scratch.loud * 3.2, 0.04)
+    set(this.scratch.f, s.scratch.hz, 0.06)
+    set(this.scratch.rate, s.scratch.rate, 0.1)
     set(this.plough.g, s.plough * uneven, 0.06)
     set(this.plough.f, s.ploughHz)
     if (this.feet.pan) set(this.feet.pan, clamp(-p.edge * 0.3, -0.35, 0.35), 0.1)
