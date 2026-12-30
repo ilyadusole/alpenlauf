@@ -4,7 +4,7 @@
 // At rest the skier stands upright with the arms hanging down, and no bone is turned. So a bone's
 // place at rest is all there is to know about it, and clothes are drawn on that standing figure.
 import * as T from 'three'
-import { clamp, mix, ease, smooth, sin, cos, abs, min, max, sqrt, hypot } from './math.js'
+import { clamp, mix, ease, smooth, sin, cos, abs, min, max, sqrt, hypot, PI } from './math.js'
 
 const sides = (name, parent, x, y, z = 0) => [[name + 'L', parent, -x, y, z], [name + 'R', parent, x, y, z]]
 export const BONES = [
@@ -48,7 +48,7 @@ export class Skeleton {
     this.uniform = { value: BONES.map(() => new T.Matrix4()) }
     this.rest = BONES.map(() => new T.Matrix4())
     this.fit()
-    this.p = { lean: 0, twist: 0, tuck: 0, air: 0, sit: 0, grab: 0, spread: 0, wobble: 0, plant: 0, flex: 0.3, crash: 0, sink: 0, hill: 0 }
+    this.p = { lean: 0, twist: 0, tuck: 0, air: 0, sit: 0, grab: 0, spread: 0, wobble: 0, plant: 0, flex: 0.3, crash: 0, sink: 0, hill: 0, look: 0 }
     this.arms = [-1, 1].map(() => ({ raise: 0.4, v: 0, swing: 0.8, w: 0 }))
     this.feet = [-1, 1].map(() => ({ lift: 0, pitch: 0 }))
     this.reset()
@@ -84,22 +84,24 @@ export class Skeleton {
   pose(s, input, dt, world) {
     const p = this.p, B = this.bone, v = s.speed, air = s.air ? 1 : 0, sit = s.sit || 0, crash = s.crash > 0 ? 1 : 0, t = s.time
     const to = (k, goal, rate = 9) => (p[k] = ease(p[k], goal, rate, dt))
-    const wasLean = p.lean
+    const wasLean = p.lean, edge = s.back ? -s.edge : s.edge
     to('air', air, 9)
     to('sit', sit, 7)
     to('crash', crash, 9)
     to('tuck', s.tuck * clamp(v / 9), 6)
     to('grab', s.grabbing ? 1 : 0, 9)
     to('sink', s.air ? 0 : s.sink || 0, 8)
-    p.lean = swing(this.lean, s.air || crash ? 0 : clamp(s.edge * clamp(v / 12) * (input.sharp ? 0.92 : 0.78), -0.92, 0.92), 120, 20, dt)
+    // Backwards, the inside of a turn is on the other side, and the head turns round to see where you are going.
+    to('look', s.back && !crash && !(s.air && abs(s.spin) > 0.6) ? s.slip + s.side * PI : 0, 7)
+    p.lean = swing(this.lean, s.air || crash ? 0 : clamp(edge * clamp(v / 12) * (input.sharp ? 0.92 : 0.78), -0.92, 0.92), 120, 20, dt)
     p.twist = swing(this.turn, s.air ? 0 : clamp(-s.edge * 0.55 - clamp(s.slip, -0.8, 0.8) * 0.5, -0.85, 0.85), 80, 16, dt)
     const body = swing(this.body, p.lean, 85, 17, dt), behind = p.lean - body // how far the upper body is behind
     to('spread', air * smooth(0.1, 0.5, s.airTime) * (s.grabbing || abs(s.flip) > 0.3 ? 0.3 : 1) + (s.rail ? 0.9 : 0), 7)
     const roll = (p.lean - wasLean) / max(dt, 1e-3)
     // How hard it is to stay upright just now: skidding, landing, big hits.
     to('wobble', crash || sit ? 0 : clamp(abs(sin(s.slip)) * smooth(5, 14, v) * 0.55 + s.landing * 1.1 + abs(s.load - 1) * 0.9 + (s.rail ? 0.5 : 0)), 6)
-    if (abs(s.edge) > 0.25 && Math.sign(s.edge) !== this.side) {
-      this.side = Math.sign(s.edge)
+    if (abs(edge) > 0.25 && Math.sign(edge) !== this.side) {
+      this.side = Math.sign(edge)
       p.plant = v > 5 && !air ? 1 : 0
       // Up and forward out of the old turn, then down into the new one.
       if (!air && !sit) this.hipV += 0.7 * smooth(3, 11, v)
@@ -156,10 +158,10 @@ export class Skeleton {
     B.hips.rotation.set(-pitch * 0.42, p.twist * 0.25, -L * 0.6 - hill * 0.25 + behind * 0.25)
     // The upper body stays quieter than the legs: more upright, and turned down the hill.
     const jolt = -nod * 0.5
-    B.spine.rotation.set(-pitch * 0.3 + jolt, p.twist * 0.35, body * 0.22 - hill * 0.3 + behind * 0.35)
-    B.chest.rotation.set(-pitch * 0.28 + jolt, p.twist * 0.4, body * 0.2 - hill * 0.25 + behind * 0.35)
-    B.neck.rotation.set(pitch * 0.45 + nod * 0.3, -p.twist * 0.4, -hill * 0.05)
-    B.head.rotation.set(pitch * 0.45 + nod * 0.35, -p.twist * 0.5 + s.edge * 0.42 + s.spinRate * 0.09 * air, body * 0.12)
+    B.spine.rotation.set(-pitch * 0.3 + jolt, p.twist * 0.35 + p.look * 0.08, body * 0.22 - hill * 0.3 + behind * 0.35)
+    B.chest.rotation.set(-pitch * 0.28 + jolt, p.twist * 0.4 + p.look * 0.17, body * 0.2 - hill * 0.25 + behind * 0.35)
+    B.neck.rotation.set(pitch * 0.45 + nod * 0.3, -p.twist * 0.4 + p.look * 0.35, -hill * 0.05)
+    B.head.rotation.set(pitch * 0.45 + nod * 0.35, -p.twist * 0.5 + (s.back ? 0 : s.edge * 0.42) + s.spinRate * 0.09 * air + p.look * 0.4, body * 0.12)
 
     // ---- Legs ----
     const HQ = B.hips.quaternion, stance = 0.145 + 0.02 * flex + 0.05 * abs(L) + 0.05 * p.air + 0.04 * s.brake + 0.03 * p.wobble, hipAt = new T.Vector3(), ankle = new T.Vector3(), dir = new T.Vector3(), { thigh: THIGH, shin: SHIN } = this, fore = new T.Vector3(), foot = new T.Vector3(), M = new T.Matrix4(), tq = new T.Quaternion(), sq = new T.Quaternion(), fq = new T.Quaternion(), e = new T.Euler()

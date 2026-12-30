@@ -1,6 +1,7 @@
 // The camera: behind you, wider out, through your goggles, round a lift, or drifting over the resort.
 import * as T from 'three'
 import { clamp, mix, ease, smooth, turnTo, sin, cos, atan2, hypot, max, min, abs, PI } from './math.js'
+import { heading } from './sim.js'
 
 export const VIEWS = ['chase', 'wide', 'helmet']
 export class Eye {
@@ -10,7 +11,7 @@ export class Eye {
     this.view = 'chase'
     this.pos = new T.Vector3()
     this.aim = new T.Vector3()
-    this.yaw = 0
+    this.yaw = this.face = 0
     this.fov = 62
     this.shake = 0
     this.calm = false // asked for less motion: no shaking, tilting or zooming
@@ -66,14 +67,17 @@ export class Eye {
 
   ski(state, dt) {
     const p = { ...state, y: state.y - (state.sink || 0) * (this.view === 'helmet' ? 0.95 : 0.4) }
-    const v = p.speed, flat = hypot(p.vx, p.vz), course = flat > 1.5 ? atan2(p.vx, -p.vz) : p.yaw
+    const v = p.speed, flat = hypot(p.vx, p.vz), ahead = heading(p), course = flat > 1.5 ? atan2(p.vx, -p.vz) : ahead
     const goal = p.air && abs(p.spin) > 0.6 ? this.yaw : p.crash ? this.yaw : course
-    this.yaw = this.fresh ? p.yaw : this.yaw + turnTo(this.yaw, goal) * (1 - Math.exp(-dt * mix(2.2, 4.6, clamp(v / 18))))
+    this.yaw = this.fresh ? ahead : this.yaw + turnTo(this.yaw, goal) * (1 - Math.exp(-dt * mix(2.2, 4.6, clamp(v / 18))))
     const yaw = this.yaw + this.turn.x, fx = sin(yaw), fz = -cos(yaw), climb = clamp(p.vy / max(6, v), -0.75, 0.4)
     if (this.view === 'helmet' && !p.crash) {
       const lean = p.edge * clamp(v / 15) * 0.3
-      this.pos.set(p.x - cos(p.yaw) * -lean * 0.7, p.y + 1.62 - p.crouch * 0.3 - p.tuck * 0.35 - p.landing * 0.4, p.z + sin(p.yaw) * lean * 0.7)
-      const h = p.yaw + turnTo(p.yaw, course) * 0.6 + this.turn.x
+      this.pos.set(p.x - cos(ahead) * -lean * 0.7, p.y + 1.62 - p.crouch * 0.3 - p.tuck * 0.35 - p.landing * 0.4, p.z + sin(ahead) * lean * 0.7)
+      // The eyes can turn away from the skis, but never in one jump.
+      const eyes = p.back ? course : p.yaw + turnTo(p.yaw, course) * 0.6
+      this.face = this.fresh ? eyes : this.face + clamp(turnTo(this.face, eyes), -7 * dt, 7 * dt)
+      const h = this.face + this.turn.x
       this.aim.set(this.pos.x + sin(h) * 10, this.pos.y + climb * 9 - 1.4 + this.turn.y * 10, this.pos.z - cos(h) * 10)
       this.roll = ease(this.roll, -lean * 0.55, 8, dt)
       return this.#put(dt, 74 + (this.calm ? 4 : clamp(v / 35) * 14))
@@ -90,7 +94,7 @@ export class Eye {
     this.#clear(this.pos, 1, state.y)
     this.#outside(p)
     this.#clear(this.pos, 1, state.y)
-    const ahead = 3.5 + v * 0.16, look = new T.Vector3(p.x + fx * ahead, p.y + 1.25 + climb * ahead * 0.85, p.z + fz * ahead)
+    const far = 3.5 + v * 0.16, look = new T.Vector3(p.x + fx * far, p.y + 1.25 + climb * far * 0.85, p.z + fz * far)
     if (this.fresh) this.aim.copy(look)
     else {
       this.aim.x = ease(this.aim.x, look.x, 12, dt) + p.vx * dt * 0.9

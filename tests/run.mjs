@@ -281,6 +281,47 @@ assert.ok(feel.ice.slip > feel.corduroy.slip * 1.5)
   const [, spun] = run((p) => ({ ...idle, steer: p.air && p.spin < 2.4 ? 1 : 0 }))
   console.log('spin:', spun.filter(([e]) => e === 'trick').map(([, d]) => d.name).join(', '))
   assert.ok(spun.some(([e, d]) => e === 'trick' && /180/.test(d.name)))
+  // Landing backwards: on you go, tails first.
+  const half = (p) => ({ ...idle, steer: p.air && p.spin < 2.6 ? 1 : 0 }), travel = (p) => atan2(p.vx, -p.vz), off = (p) => Math.abs(turnTo(p.yaw, travel(p)))
+  const go = (p, keys, seconds) => {
+    const log = []
+    for (let t = 0; t < seconds; t += FIXED) step(p, keys, w, FIXED, (e) => log.push(e))
+    return log
+  }
+  const back = () => run(half)[0]
+  {
+    const [p, log] = run(half)
+    assert.ok(!log.some(([e]) => e === 'fall') && p.back === 1 && off(p) > 3 && p.speed > 10)
+    assert.ok(Math.abs(turnTo(p.safe.yaw, travel(p))) < 0.3, 'set back, you face the way you were going')
+  }
+  for (const way of [-1, 1]) {
+    // A short turn steers you, either way, and you stay backwards.
+    const p = back(), from = travel(p)
+    go(p, { ...idle, steer: way }, 0.6)
+    const by = turnTo(from, travel(p)) * way
+    assert.ok(p.back === 1 && by > 0.35 && off(p) > 2.5, `turns by ${by.toFixed(2)}`)
+    // So does a soft one, for as long as you like.
+    const q = back(), was = travel(q)
+    go(q, { ...idle, steer: way * 0.4 }, 1.5)
+    assert.ok(q.back === 1 && turnTo(was, travel(q)) * way > 0.5)
+    // Held hard, it brings you round.
+    const h = back(), v = h.speed, log = go(h, { ...idle, steer: way }, 1.6)
+    go(h, idle, 0.5)
+    assert.ok(!h.back && off(h) < 0.4 && !log.includes('fall') && h.speed > v * 0.6, `${v.toFixed(1)} m/s, then ${h.speed.toFixed(1)}`)
+  }
+  {
+    // Braked to a stop, pushing off turns you round first.
+    const p = back()
+    go(p, { ...idle, brake: true }, 5)
+    assert.ok(p.speed < 0.7 && p.back === 1)
+    go(p, { ...idle, tuck: true }, 3)
+    assert.ok(!p.back && off(p) < 0.3 && p.speed > 3 && p.vz > 0)
+    // Another half turn off a jump ends it too.
+    const j = back()
+    go(j, { ...idle, jump: true }, 0.6)
+    for (let t = 0; t < 2; t += FIXED) step(j, half(j), w, FIXED, () => {})
+    assert.ok(!j.back && off(j) < 0.4)
+  }
 }
 // The park: up and out of the half-pipe, and along a rail.
 {

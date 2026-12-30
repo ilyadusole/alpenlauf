@@ -3,7 +3,7 @@ import * as T from 'three'
 import { loadWorld, bytes, HOME } from './world.js'
 import { VILLAGE_ALTITUDE } from './grid.js'
 import { bring } from './bring.js'
-import { spawn, step, fall, FIXED } from './sim.js'
+import { spawn, step, fall, heading, FIXED } from './sim.js'
 import { Stage, U } from './light.js'
 import { Terrain, loadPictures } from './terrain.js'
 import { Deform } from './deform.js'
@@ -559,7 +559,7 @@ async function start() {
       ctx.arc(x, y, 5, 0, 7)
       ctx.fill()
     }
-    if (mode !== 'lobby') arrow(ctx, ...toMap(p.x, p.z), p.yaw, 13)
+    if (mode !== 'lobby') arrow(ctx, ...toMap(p.x, p.z), heading(p), 13)
     const row = (r) => {
       const t = saved.best[r.n], m = t && medal(r, t)
       return `<button data-run="${r.n}"><i class="disc ${r.colour}">${r.n}</i><span>${escape(r.name)}<small>${metres(r.length)}, ${metres(r.drop)} down${world.lit.has(r.n) ? ', lit at night' : ''}</small></span><b>${t ? minutes(t) : ''}${m ? `<em class="medal ${m}">${m}</em>` : ''}</b></button>`
@@ -602,7 +602,7 @@ async function start() {
     mini.scale(zoom, zoom)
     mini.drawImage(chart, -x, -y)
     mini.restore()
-    arrow(mini, n / 2, n / 2, p.yaw, n * 0.055)
+    arrow(mini, n / 2, n / 2, heading(p), n * 0.055)
   }
 
   for (const q of world.peaks.slice().sort((a, b) => a.x - b.x)) {
@@ -888,8 +888,10 @@ async function start() {
   // Tracks: one groove for each ski, deeper on the outside ski and in soft snow. On a groomed run
   // they are only scratches, half a centimetre to one deep, and on ice hardly that.
   function mark(v) {
-    const sx = cos(v.yaw), sz = sin(v.yaw), fx = sin(v.yaw), fz = -cos(v.yaw), now = [-1, 1].map((s) => [v.x + sx * s * 0.17 + fx * 0.3, v.z + sz * s * 0.17 + fz * 0.3])
+    const yaw = heading(v), sx = cos(yaw), sz = sin(yaw), fx = sin(yaw), fz = -cos(yaw), now = [-1, 1].map((s) => [v.x + sx * s * 0.17 + fx * 0.3, v.z + sz * s * 0.17 + fz * 0.3])
     const deck = world.deck(v.x, v.z, v.y)
+    if (was && was.back !== v.back) was.reverse()
+    now.back = v.back
     if (!v.air && !v.rail && was && v.speed > 0.15 && !deck && hypot(now[0][0] - was[0][0], now[0][1] - was[0][1]) < 4) {
       const s = v.snow, soft = (1 - s.hard) * (s.type === 'powder' ? 0.6 + 0.4 * s.light : 1), skid = abs(sin(v.slip)), depth = (s.type === 'ice' ? 0.0015 : 0.003) + 0.075 * soft ** 3 + max(0, U.uFresh.value - 0.05) * 0.25 + abs(v.edge) * 0.025 * soft, width = v.crash ? 0.34 : 0.055 + 0.05 * soft + skid * 0.42 * clamp(v.speed / 6)
       // In powder the legs plough a trench, and the skis cut two ruts in its floor.
@@ -919,12 +921,13 @@ async function start() {
     }
     const k = left / FIXED, a = old && hypot(old.x - p.x, old.z - p.z) < 3 ? old : p
     Object.assign(view, p, { x: mix(a.x, p.x, k), y: mix(a.y, p.y, k), z: mix(a.z, p.z, k), yaw: a.yaw + turnTo(a.yaw, p.yaw) * k })
-    const s = p.snow
+    // The snow flies away from where the skis are going, not from where they point.
+    const s = p.snow, runs = p.back ? { ...p, yaw: heading(p) } : p
     if (!p.air && !p.crash && !p.rail) {
       const v = p.speed, skid = abs(sin(p.slip)) * smooth(3, 10, v), bite = abs(p.edge) * smooth(6, 20, v), soft = s.type === 'powder' ? 0.12 + 0.88 * s.light : s.type === 'ice' ? 0 : 0.35 + min(0.4, U.uFresh.value * 2)
       const amount = clamp(bite * 0.75 + skid * 0.9 + p.brake * smooth(2, 9, v) * 0.8) * (s.type === 'ice' ? 0.35 : 0.65 + 0.35 * soft)
-      if (amount > 0.05) powder.spray(p, amount, abs(p.slip) > 0.12 ? -Math.sign(p.slip) : p.edge > 0 ? -1 : 1, soft, dt)
-      if (s.type === 'powder') powder.deep(p, dt)
+      if (amount > 0.05) powder.spray(runs, amount, abs(p.slip) > 0.12 ? -Math.sign(p.slip) : p.edge > 0 ? -1 : 1, soft, dt)
+      if (s.type === 'powder') powder.deep(runs, dt)
     } else if (p.crash && p.speed > 2) powder.spray(p, 0.7, Math.random() < 0.5 ? 1 : -1, 0.8, dt)
     powder.who.value.set(view.x, view.y + 0.75 - (view.sink || 0) * 0.5, view.z)
     mark(view)
@@ -950,7 +953,7 @@ async function start() {
     } else if (ride.t > 17 && d < L * 0.7) skipRide()
     // Where you are on it.
     const yaw = PI - heading
-    Object.assign(p, { x: at.x, z: at.z, yaw, speed: 0, edge: 0, vx: 0, vy: 0, vz: 0, air: false, crash: 0, slip: 0, sink: 0, rail: null, normal: [0, 1, 0] })
+    Object.assign(p, { x: at.x, z: at.z, yaw, speed: 0, edge: 0, vx: 0, vy: 0, vz: 0, air: false, crash: 0, slip: 0, sink: 0, rail: null, normal: [0, 1, 0], back: 0, round: 0 })
     p.y = line.drag ? world.height(at.x, at.z) : at.y - 3.72
     if (line.drag) {
       p.normal = world.normal(at.x, at.z)
@@ -1051,9 +1054,9 @@ async function start() {
       terrain.look(stage.camera)
       if (backdrop) stage.panorama = () => backdrop.update(move, stage.camera)
       // The torch on the helmet.
-      const night = mode === 'ski' ? 1 : 0
+      const night = mode === 'ski' ? 1 : 0, facing = mode === 'ski' ? heading(p) : who.yaw || 0
       U.uHead.value.set(who.x, (who.y ?? 0) + 1.75, who.z, night)
-      U.uHeadDir.value.set(sin(who.yaw || 0), -0.2 + clamp((p.vy || 0) / 24, -0.4, 0.2), -cos(who.yaw || 0)).normalize()
+      U.uHeadDir.value.set(sin(facing), -0.2 + clamp((p.vy || 0) / 24, -0.4, 0.2), -cos(facing)).normalize()
     }
     sound.update(p, still ? 'still' : mode, hypot(U.uWind.value.x, U.uWind.value.z), weather.wear)
     hud(move)

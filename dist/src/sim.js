@@ -10,6 +10,10 @@ export function spawn(world, x, z, yaw) {
     x, z, y: world.height(x, z),
     vx: 0, vy: 0, vz: 0,
     yaw, // where the skis point: 0 is north, clockwise, so forward is (sin yaw, -cos yaw)
+    back: 0, // 1 while skiing backwards, tails first
+    side: 1, // the shoulder you then look over: 1 left, -1 right
+    round: 0, // what is left of turning round to ski forwards again (radians)
+    firm: 0, // for how long you have steered hard (s)
     edge: 0, // -1..1, how far the skis are tipped into a turn
     slip: 0, // angle between the skis and the direction of travel
     speed: 0,
@@ -28,6 +32,8 @@ export function spawn(world, x, z, yaw) {
 }
 
 const forward = (yaw) => [sin(yaw), -cos(yaw)]
+// Which way the skis run: backwards, that is where the tails point.
+export const heading = (p) => p.yaw + (p.back ? PI : 0)
 
 export function step(p, input, world, dt, emit) {
   p.time += dt
@@ -77,15 +83,28 @@ function glide(p, input, world, dt, emit) {
   } else {
     // Steering. The skis turn first, and the skier follows as the edges bite.
     const steer = clamp(input.steer, -1, 1)
-    p.edge = ease(p.edge, steer * (input.sharp ? 1.3 : 1), abs(steer) > abs(p.edge) ? 6.5 : 8, dt)
+    p.edge = ease(p.edge, p.round ? 0 : steer * (input.sharp ? 1.3 : 1), abs(steer) > abs(p.edge) ? 6.5 : 8, dt)
     const quick = mix(2.5, 1.02, smooth(3, 27, speed)) * mix(1, 0.62, p.tuck) * mix(1, 1.3, p.brake) * (snow.type === 'powder' ? 0.86 : 1)
-    p.yaw += p.edge * quick * dt
-    const course = flat > 0.4 ? atan2(p.vx, -p.vz) : p.yaw
-    let off = turnTo(p.yaw, course)
-    if (abs(steer) < 0.05 && speed > 1.5) p.yaw += clamp(off, -1, 1) * 2.6 * dt
-    // Let go, and the skis drift gently towards the fall line.
-    if (abs(steer) < 0.05 && !input.brake && n[1] < 0.9985) p.yaw += sin(turnTo(p.yaw, atan2(n[0], -n[2]))) * 0.42 * smooth(0, 6, speed) * dt
-    off = turnTo(course, p.yaw)
+    const course = flat > 0.4 ? atan2(p.vx, -p.vz) : heading(p)
+    // Backwards you steer as usual. A hard turn, held, brings you round to the front, and so does pushing off.
+    p.firm = p.back && abs(steer) > 0.75 ? p.firm + dt : 0
+    if (p.back && !p.round && (p.firm > 0.7 || (speed < 0.7 && input.tuck && !input.brake))) {
+      const way = Math.sign(steer) || -p.side, rest = turnTo(p.yaw, course)
+      p.round = rest * way > 0 ? rest : rest + way * TAU
+      p.side = -way
+    }
+    if (p.round) {
+      const by = clamp(p.round, -4.6 * dt, 4.6 * dt)
+      p.yaw += by
+      p.round -= by
+      if (abs(p.round) < 1e-6) p.back = p.round = p.firm = 0
+    } else {
+      p.yaw += p.edge * quick * dt
+      if (abs(steer) < 0.05 && speed > 1.5) p.yaw += clamp(turnTo(heading(p), course), -1, 1) * 2.6 * dt
+      // Let go, and the skis drift gently towards the fall line.
+      if (abs(steer) < 0.05 && !input.brake && n[1] < 0.9985) p.yaw += sin(turnTo(heading(p), atan2(n[0], -n[2]))) * 0.42 * smooth(0, 6, speed) * dt
+    }
+    const off = turnTo(course, heading(p))
     p.slip = off
     const slope = sqrt(max(0, 1 - n[1] * n[1]))
 
@@ -95,7 +114,7 @@ function glide(p, input, world, dt, emit) {
     if (speed > 0.05) {
       // The edges swing the direction of travel round to the skis, as fast as they can hold.
       const bite = snow.grip * (input.sharp ? 1.25 : 1) * (1 - 0.45 * p.brake) * p.load
-      const turn = clamp(off, -1, 1) * min(1, (bite / max(speed, 2.5)) * dt * 1.25 / max(0.12, min(1, abs(off))))
+      const turn = p.round ? 0 : clamp(off, -1, 1) * min(1, (bite / max(speed, 2.5)) * dt * 1.25 / max(0.12, min(1, abs(off))))
       const c = cos(turn), s = sin(turn)
       ;[p.vx, p.vz] = [p.vx * c - p.vz * s, p.vx * s + p.vz * c]
       // Whatever the edges can't hold skids, and that costs speed.
@@ -110,14 +129,14 @@ function glide(p, input, world, dt, emit) {
       p.vz *= keep
     }
     // Poling and skating on the flat.
-    const [fx, fz] = forward(p.yaw), rise = -(fx * n[0] + fz * n[2]) / n[1]
+    const [fx, fz] = forward(heading(p)), rise = -(fx * n[0] + fz * n[2]) / n[1]
+    const push = input.tuck && !input.brake && !p.round // who brakes wants to stop
     // Uphill, step by step: slow, but no hollow is a trap.
-    const climbs = input.tuck && !input.brake && speed < 1.7 && rise > 0.03 && rise < 0.8
+    const climbs = push && speed < 1.7 && rise > 0.03 && rise < 0.8
     if (climbs) {
       p.vx = ease(p.vx, fx * 1.4, 9, dt)
       p.vz = ease(p.vz, fz * 1.4, 9, dt)
     }
-    const push = input.tuck && !input.brake // who brakes wants to stop
     p.skate = ease(p.skate, climbs || (push && speed < 5.2 && slope < 0.16) ? 1 : 0, 6, dt)
     if (p.skate > 0.1 && !climbs && !input.brake) {
       p.vx += fx * 3.4 * p.skate * dt
@@ -140,7 +159,7 @@ function glide(p, input, world, dt, emit) {
     const v = hypot(p.vx, p.vz)
     p.carve = abs(p.edge) * smooth(4, 12, v)
     if (snow.type === 'powder') world.press(p.x, p.z, dt * 9)
-    if (v > 6 && abs(p.slip) < 0.6 && n[1] > 0.8) p.safe = { x: p.x, z: p.z, yaw: p.yaw }
+    if (v > 6 && abs(p.slip) < 0.6 && n[1] > 0.8) p.safe = { x: p.x, z: p.z, yaw: heading(p) }
   }
 
   // Move, then see whether the ground has dropped away.
@@ -200,6 +219,7 @@ function takeOff(p, input, emit, jumped, world) {
   p.flipRate = 0
   p.from = p.y
   p.held = { tuck: input.tuck, brake: input.brake }
+  p.round = p.firm = 0
   p.crouch = 0
   emit('air', { jumped })
 }
@@ -257,16 +277,17 @@ function land(p, world, emit, ground) {
     if (speed > 1.5) p.yaw += off > 0 ? -max(0, off - 0.3) : -min(0, off + 0.3)
     off = clamp(off, -0.3, 0.3)
     p.pipe = false
+    p.back = 0
   }
   const sideways = abs(abs(off) - PI / 2) < mix(0.42, 0.24, soft) && speed > 9
   p.landing = clamp(hit / 9)
   p.load = 1
   emit('land', { hit, soft })
   if (hit > mix(12.5, 23, soft) || upside > 1.25 || (sideways && p.airTime > 0.5)) return fall(p, emit, hit)
-  // Landing backwards: whip round to face the way we're going.
-  if (abs(off) > PI / 2) {
-    p.yaw += PI
-    off = turnTo(atan2(p.vx, -p.vz), p.yaw)
+  // Landing backwards: on you go, looking over the shoulder.
+  if (speed > 2) {
+    p.back = abs(off) > PI / 2 ? 1 : 0
+    if (p.back) (p.side = Math.sign(off)), (off -= p.side * PI)
   }
   const keep = 1 - 0.035 * max(0, hit - 5) - 0.25 * abs(sin(off)) - 0.03 * soft
   p.vx *= max(0.35, keep)
@@ -369,6 +390,7 @@ function slide(p, input, world, dt, emit) {
 
 export function fall(p, emit, hit = 8) {
   if (p.crash) return
+  p.back = p.round = 0
   p.crash = clamp(0.9 + hit * 0.07, 1.2, 2.3)
   const lost = p.chain
   p.chain = p.chainTime = p.edge = p.crouch = p.flip = p.spin = 0
