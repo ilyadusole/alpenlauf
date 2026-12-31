@@ -1492,7 +1492,18 @@ const tests = [
             for (let c = i * 4; c < i * 4 + 4; c++) if (/(UpLeg|Fold|Seat)$/.test(names[g.bone[c]])) pull = Math.max(pull, g.hold[c] / 255)
             if (g.wear[i * 4 + 5] === 1 && g.wear[i * 4 + 6] === g.wear[i * 4 + 2]) folded += Math.hypot(...[0, 1, 2].map((c) => g.position[i * 3 + 3 + c] - g.position[i * 3 + c])) < 0.001
           }
-          out.push([clips, under === 0, many > 100, belt > 0, g.position.every(Number.isFinite), pull < 0.25, folded].join())
+          // The points of the arched belt are where the straps begin, and move with the same bones.
+          let apart = 0
+          if (beltCut === 'arched') {
+            const all = [...Array(g.position.length / 3).keys()], edge = all.filter((i) => g.wear[i * 4 + 1] === 1 && g.wear[i * 4 + 2] === 1), line = all.filter((i) => g.wear[i * 4 + 1] < 1 && g.wear[i * 4 + 2] === 0), y = (i) => g.position[i * 3 + 1]
+            const share = (i, b) => [0, 1, 2, 3].reduce((sum, c) => sum + (g.bone[i * 4 + c] === b ? g.hold[i * 4 + c] / 255 : 0), 0), tips = edge.filter((v, k) => k && k < edge.length - 1 && y(v) < y(edge[k - 1]) - 0.002 && y(v) < y(edge[k + 1]) - 0.002)
+            for (const t of tips) {
+              const beside = (i) => Math.hypot(g.position[i * 3] - g.position[t * 3], g.position[i * 3 + 2] - g.position[t * 3 + 2]), on = line.filter((i) => Math.hypot(beside(i), y(i) - y(t)) < 0.02).sort((a, b) => Math.abs(y(a) - y(t)) - Math.abs(y(b) - y(t)))[0]
+              if (on === undefined || beside(on) > 0.003 || [...g.bone.slice(t * 4, t * 4 + 4)].some((b) => Math.abs(share(t, b) - share(on, b)) > 0.15)) apart++
+            }
+            if (tips.length !== 4) apart = 9
+          }
+          out.push([clips, under === 0, many > 100, belt > 0, g.position.every(Number.isFinite), pull < 0.25, folded + apart].join())
         }
         room.body.set({ ...DEFAULTS, ...room.look.body })
         room.body.cutOut = null
