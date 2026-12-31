@@ -4,7 +4,7 @@
 import * as T from 'three'
 import { Solids } from './solids.js'
 import { BONES, boneIndex } from './skeleton.js'
-import { smooth, clamp, mix, sin, cos, abs, min, max, TAU } from './math.js'
+import { smooth, clamp, mix, sin, cos, abs, min, max, PI, TAU } from './math.js'
 
 export const LENS = 2 // the kind of what one can see through, see solids.js
 export const EVERYTHING = ['body', 'trousers', 'jacket', 'scarf', 'gloves', 'boots', 'helmet', 'goggles', 'pack', 'skis', 'poles']
@@ -115,6 +115,30 @@ export class Fitting extends Solids {
     }
     return this.skin([ends[0], list[0], ...list, list.at(-1), ends[1]].map((r) => ({ points: ring(r), colour: () => colour })), { cap: false })
   }
+  // Where edges of what was added since `from` meet without a step, light runs on over them.
+  weld(from) {
+    const { pos, nor } = this, all = new Map(), of = (list, i) => list.slice(i * 3, i * 3 + 3)
+    for (let i = from; i < this.kind.length; i++) {
+      const key = of(pos, i).map((v) => Math.round(v * 2e4)).join(), sum = all.get(key) || [0, 0, 0], n = of(nor, i)
+      if (!sum.some(Boolean) || sum[0] * n[0] + sum[1] * n[1] + sum[2] * n[2] > 0) all.set(key, sum.map((v, k) => v + n[k]))
+    }
+    for (let i = from; i < this.kind.length; i++) {
+      const sum = all.get(of(pos, i).map((v) => Math.round(v * 2e4)).join()), l = Math.hypot(...sum), n = of(nor, i)
+      if (l && (n[0] * sum[0] + n[1] * sum[1] + n[2] * sum[2]) / l > 0.7) for (let k = 0; k < 3; k++) nor[i * 3 + k] = sum[k] / l
+    }
+    return this
+  }
+  // A flat piece that lies on a surface: `at(u, v)` is a point of that, for u and v from one number to another in so many steps.
+  // It is `thick`, and `middle` is a point inside of what it lies on.
+  slab(at, [u0, u1, nu], [v0, v1, nv], thick, colour, middle) {
+    const e = 1e-3, sub = (a, b) => a.map((c, i) => c - b[i]), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    const line = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => mix(a, b, i / n)), up = (u, v) => cross(sub(at(u, v + e), at(u, v - e)), sub(at(u + e, v), at(u - e, v)))
+    const [a, b] = [(u0 + u1) / 2, (v0 + v1) / 2], way = Math.sign(up(a, b).reduce((sum, c, i) => sum + c * (at(a, b)[i] - middle[i]), 0)) || 1
+    const us = line(u0, u1, nu), vs = line(v0, v1, nv), lift = (u, v, h) => { const p = at(u, v), n = up(u, v), l = Math.hypot(...n) || 1; return p.map((c, i) => c + (n[i] / l) * way * h) }
+    if (way < 0) us.reverse()
+    const ring = (v, h) => ({ points: [lift(us[0], v, -0.002), ...[us[0], ...us, us[nu]].map((u) => lift(u, v, h)), lift(us[nu], v, -0.002)], colour: () => colour })
+    return this.skin([ring(v0, -0.002), ring(v0, thick), ...vs.map((v) => ring(v, thick)), ring(v1, thick), ring(v1, -0.002)], { closed: false, cap: false })
+  }
   // A flat strap down the back of a bag, through [height, how far back].
   webbing(x, line, half, colour) {
     return this.skin(line.map(([y, z], i) => {
@@ -214,6 +238,75 @@ function binding(f, x, ski, { dark, grey, steel, colour, w }) {
     f.hull(x + m * (out + 0.001), [[0.172, 0.0035, 0.061, 0.074], [0.184, 0.0055, 0.06, 0.08], [0.215, 0.0055, 0.065, 0.088], [0.226, 0.003, 0.072, 0.086]], dark, 8)
   }
 }
+// Boots: half of how wide they are at a height, and how far they go to the front and to the back (m). The shell around the foot, the cuff
+// around the shin, and that cuff when trousers go over it: lower and closer, so that it stays below the cloth.
+const SHELL = [[0.088, 0.05, 0.176, 0.112], [0.112, 0.054, 0.175, 0.11], [0.138, 0.054, 0.164, 0.102], [0.158, 0.052, 0.13, 0.094], [0.176, 0.05, 0.09, 0.088], [0.2, 0.049, 0.062, 0.083], [0.208, 0.043, 0.05, 0.073]]
+const CUFF = [[0.145, 0.057, 0.103, 0.1], [0.17, 0.0578, 0.093, 0.094], [0.19, 0.0585, 0.083, 0.09], [0.21, 0.06, 0.078, 0.085], [0.27, 0.064, 0.084, 0.076], [0.325, 0.068, 0.096, 0.071], [0.338, 0.0685, 0.099, 0.071]]
+const SHAFT = [[0.145, 0.0555, 0.1, 0.098], [0.17, 0.0565, 0.091, 0.089], [0.19, 0.057, 0.081, 0.075], [0.21, 0.057, 0.071, 0.065], [0.25, 0.055, 0.064, 0.056], [0.27, 0.047, 0.053, 0.047]]
+const SEAM = -0.32 // the angle from the front, to the inside, where the outer half lies over the inner one
+// More rows in between, on a smooth curve.
+const dense = (rows, n) => rows.flatMap((r, i) => (i === rows.length - 1 ? [r] : Array.from({ length: n }, (_, k) => {
+  const [a, b, c, d] = [rows[max(0, i - 1)], r, rows[i + 1], rows[min(rows.length - 1, i + 2)]], t = k / n
+  return r.map((_, q) => (q ? b[q] + 0.5 * t * (c[q] - a[q] + t * (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q] + t * (3 * (b[q] - c[q]) + d[q] - a[q]))) : mix(b[0], c[0], t)))
+})))
+// Where a boot is at an angle from the front, positive to the outside: a foot is squarer than an oval and narrower at the heel. `oval`: how much it is one anyway.
+const outline = (a, w, front, back, oval = 0) => {
+  const c = cos(a), d = sin(a), z = c > 0 ? c ** mix(0.8, 0.96, oval) * front : -((-c) ** mix(0.65, 0.9, oval)) * back
+  return [Math.sign(d) * abs(d) ** mix(0.62, 0.92, oval) * w * (1 - 0.14 * (1 - oval) * smooth(0, -0.12, z)), 0, -z]
+}
+class Boot {
+  constructor(rows, cuff = false) {
+    this.rows = rows
+    this.cuff = cuff
+  }
+  row(y) {
+    const { rows } = this
+    let k = 0
+    while (k < rows.length - 2 && rows[k + 1][0] < y) k++
+    const t = clamp((y - rows[k][0]) / (rows[k + 1][0] - rows[k][0]))
+    return rows[k].map((v, i) => mix(v, rows[k + 1][i], t))
+  }
+  /** A point of it. `past`: how far it is past the seam, where it stands out. `grow`: how much larger it is (m). */
+  at(a, y, past = PI, grow = 0) {
+    const [, w, front, back] = this.row(y), g = grow + 0.0028 * (1 - smooth(0.2, 2.6, past)) * (this.cuff ? 1 : smooth(0.14, 0.16, y))
+    const p = outline(a, w + g, front + g, back + g, this.cuff ? smooth(0.17, 0.25, y) : 0)
+    p[1] = y
+    return p
+  }
+  /** Lines across the instep, `z` from the ankle: (how far from the middle, how far to the back) gives a point. */
+  over(z) {
+    return walk((v) => {
+      const { rows } = this, half = []
+      for (let i = 0; i <= 40; i++) {
+        const a = (i / 40) * 1.5, need = (z - v) / cos(a) ** 0.8
+        let k = rows.length - 2
+        while (k >= 0 && rows[k][2] < need) k--
+        if (k < 0) break
+        half.push(this.at(a, mix(rows[k][0], rows[k + 1][0], clamp((rows[k][2] - need) / (rows[k][2] - rows[k + 1][2] || 1)))))
+      }
+      return half
+    })
+  }
+  /** Lines around the cuff at `y`. */
+  round(y) {
+    return walk((v) => Array.from({ length: 41 }, (_, i) => this.at((i / 40) * 2.9, y + v)))
+  }
+}
+// Goes along a line from its middle, as far as asked: the other half is the same.
+function walk(line) {
+  const known = new Map()
+  return (u, v) => {
+    if (!known.has(v)) known.set(v, line(v))
+    const half = known.get(v), way = Math.sign(u) || 1
+    let left = abs(u)
+    for (let i = 1; i < half.length; i++) {
+      const [a, b] = [half[i - 1], half[i]], l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+      if (left <= l || i === half.length - 1) return a.map((c, k) => mix(c, b[k], l ? left / l : 0) * (k ? 1 : way))
+      left -= l
+    }
+    return half[0]
+  }
+}
 const both = (f) => [['L', -1], ['R', 1]].forEach(([k, s]) => f(k, s))
 export const PIECES = {
   body(f, o) {
@@ -254,51 +347,65 @@ export const PIECES = {
     }))
   },
   boots(f, o) {
-    // The shell: [height, half width, how far it goes to the front, and to the back].
-    const SHELL = [[0.088, 0.05, 0.176, 0.112], [0.112, 0.054, 0.176, 0.11], [0.138, 0.054, 0.164, 0.102], [0.158, 0.052, 0.13, 0.094], [0.176, 0.05, 0.09, 0.088], [0.2, 0.05, 0.062, 0.084]]
-    // Around the foot, from the heel to the toes: rings of [height, half width, front, back].
-    const sole = (f, x, rings, colour) => f.skin(rings.map(([y, w, front, back]) => ({ points: Array.from({ length: 18 }, (_, j) => {
-      const a = (j / 18) * TAU, c = cos(a), z = c > 0 ? c ** 0.8 * front : -((-c) ** 0.65) * back, s = sin(a)
-      return [x + Math.sign(s) * abs(s) ** 0.62 * w * (1 - 0.14 * smooth(0, -0.12, z)), y, -z]
-    }), colour: () => colour })))
+    const { fine } = f, dark = '#1b2129', foam = '#2c343e', steel = '#aeb8c2', lower = shade(o.boots, 0.5), covered = Boolean(o.covered)
+    const shell = new Boot(fine ? dense(SHELL, 2) : SHELL), cuff = new Boot(fine ? dense(covered ? SHAFT : CUFF, 2) : covered ? SHAFT : CUFF, true)
+    const sides = fine ? 34 : 15, near = 0.1 // how far it is from the seam to the next points
+    const turns = Array.from({ length: sides + 1 }, (_, j) => SEAM + (!fine ? j / sides : j === 0 ? 0 : j === sides ? 1 : mix(near, TAU - near, (j - 1) / (sides - 2)) / TAU) * TAU), closing = [turns[0], ...turns, turns.at(-1)]
     both((k, s) => {
-      const x = s * 0.1, dark = '#1b2129', band = shade(o.boots, 0.55)
-      // A strap, with teeth where the lever holds it, and the lever, which lies on the outside.
-      const buckle = (line, across, out) => {
-        const lift = (p, v) => p.map((c, i) => c + out[i] * v)
-        f.ribbon(line, across, 0.0095, band, 0.0045)
-        f.ribbon(line.slice(1, 6).map((p) => lift(p, 0.002).map((c, i) => c + (i === 1 ? 0.0022 : 0))), across, 0.0068, o.buckle, 0.0055)
-        f.ribbon(line.slice(7, 10).map((p) => p.map((c, i) => c + (i === 1 ? 0.002 : 0))), across, 0.0055, o.buckle, 0.004)
+      const x = s * 0.1, put = ([a, y, z]) => [x + s * a, y, z], ref = [x, 0.11, -0.04]
+      // Rings around it, from the seam where the outer half lies over the inner one, all the way around to that.
+      const around = (list, y, boot, colour, grow = 0) => {
+        const rings = list.map((v) => { const points = closing.map((a, j) => put(boot.at(a, y(a, v), j < 2 ? 0 : j > sides + 1 ? TAU : a - SEAM, grow + (v < 0 ? v : 0)))); return { points: s < 0 ? points.reverse() : points, colour: (j) => (j === sides + 2 ? dark : colour) } })
+        return rings
+      }
+      // A buckle over a line across the boot: the ladder on the inside, the wire that hooks in there, and the lever on the outside.
+      const buckle = (P, half, long) => {
+        f.slab(P, [-long, -0.006, 5], [-half * 0.8, half * 0.8, 1], 0.0045, steel, ref)
+        if (fine) for (let i = 0; i < 4; i++) f.slab(P, [-long + 0.007 + i * 0.0075, -long + 0.0095 + i * 0.0075, 1], [-half * 0.72, half * 0.72, 1], 0.0066, '#8b96a1', ref)
+        for (const v of fine ? [-0.62, 0.62] : [0]) f.slab(P, [-long * 0.62, 0.02, fine ? 6 : 2], [half * (v - 0.13), half * (v + 0.13), 1], 0.0072, steel, ref)
+        if (fine) f.slab(P, [0.008, long + 0.012, 5], [-half, half, 1], 0.0045, dark, ref)
+        f.slab((u, v) => P(u, v * mix(1, 0.72, smooth(0.02, long + 0.006, u))), [0.012, long + 0.006, fine ? 7 : 4], [-half * 0.86, half * 0.86, 1], 0.0088, o.buckle, ref)
+        if (fine) f.slab(P, [long - 0.012, long - 0.002, 1], [-half * 0.3, half * 0.3, 1], 0.0094, dark, ref)
       }
       f.on('foot' + k, () => {
-        sole(f, x, [[0.068, 0.043, 0.182, 0.125], [0.09, 0.047, 0.186, 0.128]], dark)
-        sole(f, x, SHELL, o.boots)
-        // Buckles: a strap over the shell, and its lever on the outside.
-        for (const z of [0.118, 0.072]) {
-          // Where the shell is, that far forward: from the outside over the top to the inside.
-          const line = Array.from({ length: 13 }, (_, i) => {
-            const u = 1 - i / 6, side = 0.93 * abs(u) ** 1.4, front = z / (1 - side * side) ** 0.4
-            let k = SHELL.length - 2
-            while (k > 0 && SHELL[k][2] < front) k--
-            const [a, b] = [SHELL[k], SHELL[k + 1]], t = clamp((a[2] - front) / (a[2] - b[2])), w = mix(a[1], b[1], t)
-            return [x + s * Math.sign(u) * (side ** 0.62 * w * (1 - 0.14 * smooth(0, 0.12, z)) + 0.0045 * side), mix(a[0], b[0], t) + 0.003, -z]
-          })
-          buckle(line, [0, 0, 1], [s, 0, 0])
+        // The sole: thick under the toes and the heel, where the binding holds it.
+        const edge = Array.from({ length: fine ? 28 : 16 }, (_, j) => (j / (fine ? 28 : 16)) * TAU), sole = ([y, w, front, back]) => {
+          const points = edge.map((a) => { const [px, , z] = outline(a, w, front, back); return put([px, y + (y < 0.07 ? 0.009 * smooth(-0.085, -0.06, z) * smooth(0.062, 0.04, z) : 0), z]) })
+          return { points: s < 0 ? points.reverse() : points, colour: () => dark }
         }
+        f.skin([[0.066, 0.044, 0.183, 0.126], [0.0885, 0.0475, 0.186, 0.128], [0.0885, 0.0475, 0.186, 0.128], [0.0905, 0.046, 0.183, 0.125]].map(sole))
+        const from = f.kind.length
+        f.skin(around(shell.rows.map((r) => r[0]), (a, y) => y, shell, lower)).weld(from)
+        for (const z of [0.133, 0.102]) buckle(((line) => (u, v) => put(line(u, v)))(shell.over(z)), 0.0085, 0.034)
       })
-      f.along(['foot' + k, 'shin' + k], 0.03, () => {
-        // The cuff, which leans forward, with the tongue in it. Under trousers it ends lower, so that it can't come through them.
-        if (o.covered) return f.tube(x, [[0.17, 0.057, 0.066, o.boots, -0.004], [0.21, 0.06, 0.068, o.boots], [0.25, 0.058, 0.062, o.boots, 0.004], [0.27, 0.05, 0.052, dark, 0.004]], 18)
-        f.tube(x, [[0.17, 0.057, 0.066, o.boots, -0.004], [0.21, 0.06, 0.07, o.boots], [0.27, 0.064, 0.074, o.boots, 0.008], [0.325, 0.068, 0.079, o.boots, 0.016], [0.335, 0.064, 0.075, dark, 0.017]], 18)
-        f.tube(x, [[0.2, 0.04, 0.03, dark, 0.026], [0.3, 0.043, 0.03, dark, 0.05], [0.345, 0.041, 0.028, dark, 0.062]], 12)
-      })
+      // Where the cuff leans away from the shell, there is soft rubber between them.
+      f.along(['foot' + k, 'shin' + k], 0.16, () => f.skin((covered ? [[0.15, 0.046, 0.07, 0.082], [0.2, 0.044, 0.056, 0.062], [0.25, 0.042, 0.05, 0.046]] : [[0.15, 0.05, 0.075, 0.088], [0.205, 0.05, 0.062, 0.079], [0.26, 0.053, 0.06, 0.064]]).map(([y, w, front, back]) => {
+        const points = Array.from({ length: 12 }, (_, j) => { const [px, , z] = outline((j / 12) * TAU, w, front, back); return put([px, y, z]) })
+        return { points: s < 0 ? points.reverse() : points, colour: () => foam }
+      }), { cap: false }))
       f.on('shin' + k, () => {
-        // Elastic in a hem is tight there, so what is below it isn't made.
-        for (const [y, z] of o.snug ? [] : o.covered ? [[0.222, 0.072]] : [[0.232, 0.077], [0.292, 0.089]]) {
-          buckle(Array.from({ length: 13 }, (_, i) => {
-            const a = (1 - i / 6) * 1.75
-            return [x + s * sin(a) * 0.0655, y, -cos(a) * (z - 0.004) - (z - 0.07) * 0.6]
-          }), [0, 1, 0], [s, 0, 0])
+        const top = cuff.rows.at(-1)[0], low = (a) => { const c = cos(a), q = abs(sin(a)); return mix(c > 0 ? 0.187 : 0.171, 0.15, q ** 3) }, high = (a) => top - (covered ? 0 : 0.012 * (1 - cos(a)) * 0.5)
+        // It lies outside the shell, lower at the ankles, and is open at the top.
+        const steps = [0, 0.03, 0.03, 0.14, 0.3, 0.52, 0.76, 1].filter((_, i) => fine || (i !== 1 && i !== 2)), wall = steps.map((v, i) => around([v], (a) => mix(low(a), high(a), v), cuff, fine && !i ? dark : o.boots)[0])
+        const lip = around([0], low, cuff, dark, -0.003)[0]
+        f.skin([lip, wall[0], ...wall], { cap: covered })
+        if (!covered) {
+          // The liner stands out a little, higher at the shin, and is soft towards the leg.
+          const soft = [[-0.004, -0.004], [0.008, -0.005], [0.013, -0.01], [0.009, -0.017], [-0.012, -0.021]].map(([up, grow]) => around([0], (a) => high(a) + up + (up > 0 ? 0.012 * max(0, cos(a)) ** 3 : 0), cuff, foam, grow)[0])
+          f.cloth(() => f.skin(soft.map((r, i) => ({ ...r, colour: () => (i > 2 ? '#0d1014' : foam) }))))
+        }
+        const ring = (y) => ((line) => (u, v) => put(line(u, v)))(cuff.round(y)), c = [x, 0.24, 0]
+        if (!o.snug) for (const y of covered ? [0.222] : [0.222, 0.274]) buckle(ring(y), 0.0085, 0.04)
+        if (!covered) {
+          // A strap around the top, with its loose end on the outside.
+          f.slab(ring(0.313), [-0.12, 0.12, fine ? 22 : 10], [-0.0125, 0.0125, 1], 0.0045, dark, c)
+          f.slab(ring(0.313), [0.03, 0.066, 4], [-0.0095, 0.0095, 1], 0.0062, o.buckle, c)
+        }
+        // The cuff turns on a bolt at either ankle.
+        for (const m of [-1, 1]) {
+          const [a, y, z] = cuff.at(m * 1.62, 0.166)
+          f.bar(put([a - m * 0.003, y, z]), put([a + m * 0.0025, y, z]), 0.0085, steel, fine ? 14 : 6)
+          if (fine) f.bar(put([a, y, z]), put([a + m * 0.0035, y, z]), 0.004, dark, 6)
         }
       })
     })
