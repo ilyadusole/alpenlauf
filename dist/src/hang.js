@@ -5,9 +5,10 @@
 import * as T from 'three'
 import { Drape } from './body/drape.js'
 import { Skeleton, boneIndex } from './skeleton.js'
-import { glide, move } from './stance.js'
+import { glide } from './stance.js'
+import { Felt, Mix, record } from './loose.js'
 import { reach, hemline, cropped } from './look.js'
-import { clamp, mix, smooth, min, max, abs, sin, cos, PI } from './math.js'
+import { clamp, mix, smooth, min, max, sin, cos, PI } from './math.js'
 
 const KIND = 7, BAND = 0.033, OFF = 0.0085 // what suit.js paints on it; how high the waistband is, and how far the cloth is off the skin (m)
 
@@ -131,11 +132,10 @@ export function baked(body, kit, waist, joints, skin, over) {
   }
   hang.dispose()
   live.few = { across: around + 1, at: Uint16Array.from(few.at), share: Float32Array.from(few.share), rest: Float32Array.from(few.rest), wear: Float32Array.from(few.wear), index: Uint16Array.from(few.index) }
-  live.few.shapes = record(live, joints)
+  live.few.shapes = recorded(live, joints)
   return { ...out, live }
 }
 
-const PUSH = 2.6, SWING = 5 // the most that the air and that a turn may do to it (m/s²)
 /** The skirt that really hangs on the mountain. `live` is from `baked`, and `skeleton` is that of the skier. */
 export class Swaying {
   constructor({ cloth, around, skin, high, stand, share, rest, wear, index }, skeleton) {
@@ -150,8 +150,7 @@ export class Swaying {
     // To begin anew takes the cloth a hundred steps. Here it takes the shape that is baked in.
     this.drape.settle = () => this.#rest()
     this.bones = skeleton.uniform.value.map(() => new T.Matrix4())
-    this.back = new T.Matrix4()
-    this.at = new T.Vector3(), this.to = new T.Vector3(), this.was = null, this.v = new T.Vector3(), this.time = 0, this.force = new T.Vector3(), this.turned = new T.Matrix3()
+    this.at = new T.Vector3(), this.to = new T.Vector3(), this.time = 0, this.force = new T.Vector3()
     const { bones, at } = this
     this.mesh = {
       getVertexPosition(i, to) {
@@ -168,26 +167,19 @@ export class Swaying {
     drape.stuck = 0
     drape.hung = true
   }
-  /** Moves on by `dt` seconds. `speed` and `wind` are [x, y, z] of the skier and the air (m/s), and `p` how the skeleton stands. */
-  follow(dt, speed, wind) {
-    const { drape, back, bones, skeleton, force, v, turned, around, n } = this, { matrixWorld } = skeleton.root
-    back.copy(matrixWorld).invert()
-    skeleton.uniform.value.forEach((m, i) => bones[i].multiplyMatrices(back, m))
+  /** Moves on by `dt` seconds. `felt` is what the skier feels, see loose.js. */
+  follow(dt, felt) {
+    const { drape, bones, force, around, n, to } = this
+    felt.bones.forEach((m, i) => bones[i].copy(m))
     if (dt > 0) {
       dt = min(dt, 0.05)
       this.time += dt
-      turned.setFromMatrix4(back)
-      // The air blows it back, though no more than looks good. In a turn it swings outwards.
-      force.fromArray(wind).sub(v.fromArray(speed)).multiplyScalar(0.25).clampLength(0, PUSH)
-      const { to } = this
-      if (this.was) force.add(to.copy(this.was).sub(v).divideScalar(dt).multiplyScalar(0.5).clampLength(0, SWING))
-      this.was = (this.was || new T.Vector3()).copy(v)
-      flip(force.applyMatrix3(turned))
+      flip(force.copy(felt.force))
       force.y = min(0, force.y)
       // On a slope it hangs straight down, and in a flip towards the feet.
-      flip(to.set(0, -1, 0).applyMatrix3(turned))
+      flip(to.copy(felt.below))
       force.addScaledVector(to.set(to.x, to.y + 1, to.z), drape.pull * smooth(0.45, 0.8, 1 - to.y))
-      const { speed: S, rows } = drape, t = this.time, gust = 0.35 * min(PUSH, v.length())
+      const { speed: S, rows } = drape, t = this.time, gust = 0.9 * min(1, felt.gust * 9)
       for (let i = around; i < n; i++) {
         const low = Math.floor(i / around) / rows, turn = ((i % around) / around) * 2 * PI, wave = gust * low * sin(t * 13 + turn * 4 - low * 5)
         S[i * 3] += (force.x * low - sin(turn) * wave) * dt, S[i * 3 + 1] += force.y * low * dt, S[i * 3 + 2] += (force.z * low - cos(turn) * wave) * dt
@@ -201,77 +193,32 @@ export class Swaying {
   }
 }
 
-// ---- Recorded ----
-const BEAT = 0.5, FRAMES = 6 // how long one flutter in the wind takes (s), and in how many pictures
-// The movements it is recorded in: how the skier does them, how hard they are pulled to the side (m/s²), and what tells how much of it there is.
-const MOVES = [
-  [{ speed: 17, edge: -0.95 }, -9, (p) => p.lean],
-  [{ speed: 17, edge: 0.95 }, 9, (p) => p.lean],
-  [{ speed: 24, tuck: 1 }, 0, (p) => p.tuck],
-  [{ speed: 14, air: true, airTime: 0.55, vy: -5 }, 0, (p) => p.air],
-  [{ sit: 1 }, 0, (p) => p.sit],
-]
-// Lets it hang through all of them. What comes back is each shape on the standing figure: gliding, each movement and each picture of the
-// flutter as the way there from gliding; and how much of each movement there was.
-function record(live, joints) {
+// Lets it hang through all of the recorded movements, each as a shape on the standing figure.
+function recorded(live, joints) {
   const { few } = live, n = few.at.length, skeleton = new Skeleton(), m = new T.Matrix4(), p = new T.Vector3()
   skeleton.fit(joints)
   glide(skeleton)
-  const sway = new Swaying(live, skeleton), { position } = sway.geometry.attributes, out = [], much = []
-  let time = 0
-  const go = (state, side, seconds, dt = 1 / 30) => {
-    for (let k = Math.round(seconds / dt); k > 0; k--) {
-      time += dt
-      move(skeleton, state, time, dt)
-      sway.follow(dt, [side * time, state.vy || 0, -(state.speed || 0)], [side * time, 0, 0])
-    }
-  }
-  const take = () => {
+  const felt = new Felt(skeleton), sway = new Swaying(live, skeleton), { position } = sway.geometry.attributes, take = () => {
     const to = new Float32Array(n * 3)
-    for (let i = 0; i < n; i++) flip(p.fromBufferAttribute(position, few.at[i])).applyMatrix4(blend(m, sway.bones, few.share[i * 2], few.share[i * 2 + 1]).invert()).toArray(to, i * 3)
+    for (let i = 0; i < n; i++) flip(p.fromBufferAttribute(position, few.at[i])).applyMatrix4(blend(m, felt.bones, few.share[i * 2], few.share[i * 2 + 1]).invert()).toArray(to, i * 3)
     return to
   }
-  const even = { speed: 13 }
-  go(even, 0, 0.6)
-  const waves = Array.from({ length: FRAMES }, () => (go(even, 0, BEAT / FRAMES, BEAT / FRAMES / 3), take())), base = waves[0].map((_, i) => waves.reduce((sum, w) => sum + w[i], 0) / FRAMES)
-  for (const [state, side, of] of MOVES) {
-    go(state, side, 0.55)
-    out.push(take())
-    much.push(of(skeleton.p))
-  }
+  const shapes = record(skeleton, (dt, ...air) => (felt.follow(dt, ...air), sway.follow(dt, felt)), take)
   sway.dispose()
-  return { base, much, moves: [...out, ...waves].map((w) => w.map((v, i) => v - base[i])) }
+  return shapes
 }
 
 /** The skirt as a blend of what was recorded. It takes next to no time. */
 export class Recorded {
-  constructor({ few }, skeleton) {
+  constructor({ few }) {
     const n = few.at.length, g = (this.geometry = new T.BufferGeometry()), set = (name, array, size) => g.setAttribute(name, new T.BufferAttribute(array, size))
     set('position', new Float32Array(n * 3), 3), set('normal', new Float32Array(n * 3), 3), set('aRest', few.rest, 3), set('aWear', few.wear, 4)
     set('aPaint', new Float32Array(n * 4).map((_, i) => (i % 4 < 3 ? 1 : 0)), 4)
     g.setIndex(new T.BufferAttribute(few.index, 1))
-    Object.assign(this, { few, skeleton, n, time: 0, last: null, back: new T.Matrix4(), bones: skeleton.uniform.value.map(() => new T.Matrix4()), now: new Float32Array(n * 3) })
-    this.springs = ['lean', 'tuck', 'air', 'sit'].map((name) => ({ name, x: 0, v: 0 }))
+    Object.assign(this, { few, n, mix: new Mix(few.shapes), now: new Float32Array(n * 3) })
   }
-  follow(dt, [, vy], wind, p, speed) {
-    const { few: { shapes: { base, much, moves }, share, across }, now, n, bones, back, skeleton, geometry } = this, [lean, tuck, air, sit] = this.springs
-    dt = min(dt, 0.05)
-    this.time += dt
-    // It lags behind, and swings on a little. Every bump throws it up.
-    if (this.last !== null) air.v -= clamp(vy - this.last, -5, 5) * 0.35 * (1 - p.sit)
-    this.last = vy
-    for (const s of this.springs) for (let k = 0, many = Math.ceil(dt / 0.01); k < many; k++) {
-      s.v += ((p[s.name] - s.x) * 170 - s.v * 11) * (dt / many)
-      s.x += s.v * (dt / many)
-    }
-    const amount = [clamp(lean.x / much[0], 0, 1.25), clamp(lean.x / much[1], 0, 1.25), clamp(tuck.x / much[2], -0.15, 1.15), clamp(air.x / much[3], -0.3, 1.15), clamp(sit.x / much[4], -0.1, 1.1)]
-    // The flutter goes round and round, from one picture to the next.
-    const at = ((this.time / BEAT) * FRAMES) % FRAMES, k = Math.floor(at), blow = clamp(speed / 13, 0, 1.4) * (1 - clamp(p.sit))
-    const parts = [...amount.map((a, i) => [a, moves[i]]), [blow * (1 - at + k), moves[MOVES.length + k]], [blow * (at - k), moves[MOVES.length + ((k + 1) % FRAMES)]]].filter(([a]) => abs(a) > 0.002)
-    now.set(base)
-    for (const [a, way] of parts) for (let i = 0; i < now.length; i++) now[i] += way[i] * a
-    back.copy(skeleton.root.matrixWorld).invert()
-    for (const b of [HIPS, LEFT, RIGHT]) bones[b].multiplyMatrices(back, skeleton.uniform.value[b])
+  follow(dt, { bones }, vy, p, speed) {
+    const { few: { shapes, share, across }, n, geometry } = this, now = this.mix.blend(shapes.base, this.now, dt, vy, p, speed)
     const { array: P } = geometry.attributes.position, { array: N } = geometry.attributes.normal, H = bones[HIPS].elements, L = bones[LEFT].elements, R = bones[RIGHT].elements
     for (let i = 0; i < n; i++) {
       const x = now[i * 3], y = now[i * 3 + 1], z = now[i * 3 + 2], t = share[i * 2], r = share[i * 2 + 1] * t, l = t - r, h = 1 - t

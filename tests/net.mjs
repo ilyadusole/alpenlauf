@@ -1,0 +1,78 @@
+// The net that clothes move with: it follows the body, keeps out of it, and settles.
+import assert from 'node:assert/strict'
+import { sewn, Net } from '../dist/src/net.js'
+
+// A tube of cloth around a post: sewn tight at the top, loose further down. `over` says which of two tubes is worn over the other.
+const AROUND = 20, DOWN = 14
+function tube(radius, { free = 0.05, over = 0, low = 0.4, high = 1 } = {}) {
+  const g = { position: [], normal: [], bone: [], hold: [], index: [], free: [], room: [], down: [], over: [], give: 0.5 }
+  for (let r = 0; r < DOWN; r++) for (let a = 0; a < AROUND; a++) {
+    const t = (a / AROUND) * Math.PI * 2, x = Math.cos(t), z = Math.sin(t), f = r < 2 ? 0 : free * (r / DOWN)
+    g.position.push(x * radius, high - (r / (DOWN - 1)) * (high - low), z * radius), g.normal.push(x, 0, z), g.bone.push(0, 0, 0, 0), g.hold.push(255, 0, 0, 0)
+    g.free.push(f), g.room.push(Math.min(f, 0.01)), g.down.push(0, -1, 0), g.over.push(over)
+    if (r) {
+      const b = (a + 1) % AROUND, i = r * AROUND
+      g.index.push(i + a - AROUND, i + b, i + a, i + a - AROUND, i + b - AROUND, i + b)
+    }
+  }
+  return g
+}
+const bones = (x = 0, y = 0, turn = 0) => [Math.cos(turn), Math.sin(turn), 0, 0, -Math.sin(turn), Math.cos(turn), 0, 0, 0, 0, 1, 0, x, y, 0, 1]
+const DOWNWARDS = [0, -1, 0], run = (net, at, seconds = 2, ...more) => { for (let i = 0; i < seconds * 60; i++) net.step(1 / 60, at(i / 60), DOWNWARDS, ...more) }
+const furthest = (net) => Math.max(...Array.from({ length: net.n }, (_, i) => Math.hypot(...[0, 1, 2].map((c) => net.at[i * 3 + c] - net.goal[i * 3 + c]))))
+const inside = (net) => Math.max(...Array.from({ length: net.n }, (_, i) => -net.room[i] - [0, 1, 2].reduce((s, c) => s + (net.at[i * 3 + c] - net.goal[i * 3 + c]) * net.up[i * 3 + c], 0)))
+
+const net = new Net(sewn([tube(0.15)]))
+run(net, () => bones())
+assert.ok(furthest(net) < 0.004, 'cloth that hangs the way it was cut stays as it is')
+// Shaken, it moves, though never further than it may, and not into the body.
+let most = 0
+for (let i = 0; i < 120; i++) {
+  net.step(1 / 60, bones(Math.sin(i / 8) * 0.2), DOWNWARDS)
+  most = Math.max(most, furthest(net))
+  for (let k = 0; k < net.n; k++) assert.ok(Math.hypot(...[0, 1, 2].map((c) => net.at[k * 3 + c] - net.goal[k * 3 + c])) <= net.free[k] + 1e-4)
+  assert.ok(inside(net) < 1e-4, 'cloth stays out of the body')
+}
+assert.ok(most > 0.01, 'it swings')
+for (let k = 0; k < AROUND * 2; k++) assert.ok(Math.hypot(net.at[k * 3] - net.goal[k * 3], net.at[k * 3 + 1] - net.goal[k * 3 + 1]) < 1e-6, 'what is sewn tight stays put')
+// Bent over, it sags. Then it comes to rest.
+run(net, () => bones(0, 0, 1.4), 3)
+assert.ok(furthest(net) > 0.008, 'it sags')
+const was = net.at.slice()
+run(net, () => bones(0, 0, 1.4), 0.5)
+assert.ok(net.at.every((v, i) => Math.abs(v - was[i]) < 0.002), 'it comes to rest')
+// Another place, another time: no flying there.
+net.step(1 / 60, bones(50, 9), DOWNWARDS)
+assert.ok(furthest(net) < 1e-4)
+net.at[5] = NaN
+net.at[0] = NaN
+net.step(1 / 60, bones(), DOWNWARDS)
+assert.ok(net.at.every(Number.isFinite) && net.way.every(Number.isFinite), 'it recovers')
+// The same movement in few or many pictures comes out alike.
+const ends = [30, 60, 120].map((rate) => {
+  const n = new Net(sewn([tube(0.15)]))
+  for (let i = 0; i <= rate; i++) n.step(1 / rate, bones(0, 0, Math.min(1, i / rate)), DOWNWARDS)
+  return n.at.slice()
+})
+for (const e of ends) assert.ok(e.every((v, i) => Math.abs(v - ends[1][i]) < 0.02), 'the same at any frame rate')
+
+// The end of a top stays over the bottoms, also when it is blown against them.
+const both = new Net(sewn([tube(0.15, { over: -1, low: 0.2, high: 0.8, free: 0.03 }), tube(0.158, { over: 1, low: 0.5, high: 1.1, free: 0.06 })]))
+assert.ok(both.above.length && both.below.length)
+let under = 0, seen = 0
+for (let i = 0; i < 200; i++) {
+  both.step(1 / 60, bones(Math.sin(i / 11) * 0.12), DOWNWARDS, [6 * Math.sin(i / 30), 0, 4], 6)
+  for (let k = 0; k < both.above.length; k++) {
+    const a = both.above[k], from = (j) => Math.hypot(both.at[j * 3] - both.goal[0] + 0.15, both.at[j * 3 + 2])
+    if (both.at[a * 3 + 1] > 0.78) continue
+    seen++
+    let near = both.below[0], best = 9
+    for (const j of both.below) {
+      const d = [0, 1, 2].reduce((s, c) => s + (both.at[a * 3 + c] - both.at[j * 3 + c]) ** 2, 0)
+      if (d < best) (best = d), (near = j)
+    }
+    if (from(a) < from(near) - 0.004) under++
+  }
+}
+assert.ok(under < seen * 0.01, `${under} of ${seen} points of a top got under the bottoms`)
+console.log('Clothes that move: all checks passed')

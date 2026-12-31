@@ -16,15 +16,15 @@ export const PARTS = {
   ground: { name: 'Snow surface', keys: ['grid', 'cell', 'levels'] },
   trees: { name: 'Trees and people', keys: ['trees', 'woods', 'crowd'] },
   air: { name: 'Powder and snowfall', keys: ['powder', 'drift', 'flakes'] },
-  cloth: { name: 'Skirts', keys: ['sway'] },
+  cloth: { name: 'Moving clothes', keys: ['sway'] },
 }
 
-// The levels a setting has. More than 2 samples to a pixel are too much for a phone. A skirt keeps its shape, is a blend
-// of recorded ones, or really hangs.
+// The levels a setting has. More than 2 samples to a pixel are too much for a phone. Clothes keep their shape, are a
+// blend of recorded ones, or really hang.
 export const levels = (part, touch) => (part === 'cloth' ? { low: 'Baked in', medium: 'Recorded', high: 'Live' } : part === 'smooth' && touch ? { low: 'Off', medium: 'On' } : { low: part === 'smooth' ? 'Off' : 'Low', medium: 'Medium', high: 'High' })
 
-// The level a setting has by itself. A skirt that really hangs takes some
-// milliseconds, which a phone has to spare on Medium. One that was recorded costs next to nothing. Phones smooth edges only on High: their pixels are too small for it to matter much.
+// The level a setting has by itself. Clothes that really hang take some
+// milliseconds, which a phone has to spare on Medium. Recorded ones cost next to nothing. Phones smooth edges only on High: their pixels are too small for it to matter much.
 export const usual = (part, tier, touch) => (part === 'cloth' ? (tier === 'low' ? 'medium' : 'high') : part === 'smooth' && touch ? (tier === 'high' ? 'medium' : 'low') : tier)
 
 // Only what exists, and differs from the level as it is.

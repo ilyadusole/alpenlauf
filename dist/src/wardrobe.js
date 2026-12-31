@@ -15,6 +15,13 @@ export class Fitting extends Solids {
     super()
     this.bones = []
     this.weight = []
+    this.matt = [] // what is made of cloth, from one point to another
+  }
+  cloth(draw) {
+    const from = this.kind.length
+    draw()
+    this.matt.push([from, this.kind.length])
+    return this
   }
   // What `draw` adds is stiff and follows one bone.
   on(bone, draw) {
@@ -88,6 +95,20 @@ export class Fitting extends Solids {
       colour: () => colour,
     })), { cap: false })
   }
+  // A bag with rounded corners: [height, half width, half depth, how far back its middle is], from the bottom up.
+  bag(rings, colour, sides = 28) {
+    return this.skin(rings.map(([y, w, d, z]) => ({ points: Array.from({ length: sides }, (_, j) => {
+      const a = (j / sides) * TAU, c = cos(a), s = sin(a)
+      return [Math.sign(c) * abs(c) ** 0.55 * w, y, z + Math.sign(s) * abs(s) ** 0.55 * d]
+    }), colour: () => colour })))
+  }
+  // A flat strap down the back of a bag, through [height, how far back].
+  webbing(x, line, half, colour) {
+    return this.skin(line.map(([y, z], i) => {
+      const [a, b] = [line[max(0, i - 1)], line[min(line.length - 1, i + 1)]], l = Math.hypot(b[0] - a[0], b[1] - a[1]), up = (b[1] - a[1]) / l, out = -(b[0] - a[0]) / l
+      return { points: [[half, -0.002], [half, 0.0035], [-half, 0.0035], [-half, -0.002]].map(([s, h]) => [x + s, y + up * h, z + out * h]), colour: () => colour }
+    }))
+  }
   // A flat band along a line that stands off the chest.
   strip(line, half, colour) {
     const across = [half, 0, 0], up = line.map((_, i) => {
@@ -105,6 +126,7 @@ export class Fitting extends Solids {
   }
 }
 
+const shade = (colour, much) => `#${new T.Color(colour).multiplyScalar(much).getHexString()}`
 const both = (f) => [['L', -1], ['R', 1]].forEach(([k, s]) => f(k, s))
 export const PIECES = {
   body(f, o) {
@@ -224,15 +246,30 @@ export const PIECES = {
   // The big one, with a handle to pull when an avalanche starts.
   airbag(f, o) {
     f.on('chest', () => {
-      f.box(0, 1.22, 0.185, 0.27, 0.4, 0.14, o.pack).ball(0, 1.41, 0.185, 1, o.pack, [0.136, 0.05, 0.07], 12).box(0, 1.12, 0.265, 0.2, 0.17, 0.035, o.pack)
-      for (const x of [-0.07, 0.07]) f.box(x, 1.24, 0.258, 0.02, 0.36, 0.008, o.buckle)
-      f.box(0, 1.33, 0.258, 0.1, 0.03, 0.01, '#fffaf2')
+      const dark = shade(o.pack, 0.62)
+      f.cloth(() => {
+        f.bag([[1.0, 0.1, 0.05, 0.175], [1.012, 0.128, 0.072, 0.178], [1.05, 0.143, 0.086, 0.186], [1.2, 0.15, 0.094, 0.194], [1.37, 0.147, 0.09, 0.19], [1.385, 0.142, 0.084, 0.188]], o.pack)
+        // The part that opens, and the lid.
+        f.bag([[1.378, 0.15, 0.093, 0.19], [1.39, 0.153, 0.097, 0.192], [1.43, 0.148, 0.092, 0.188], [1.462, 0.128, 0.074, 0.18], [1.474, 0.095, 0.05, 0.176]], dark)
+        f.bag([[1.04, 0.09, 0.01, 0.272], [1.05, 0.108, 0.026, 0.277], [1.2, 0.108, 0.03, 0.285], [1.225, 0.094, 0.018, 0.281]], dark)
+      })
+      for (const x of [-0.068, 0.068]) f.webbing(x, [[1.045, 0.306], [1.12, 0.313], [1.2, 0.3185], [1.24, 0.292], [1.3, 0.289], [1.37, 0.284], [1.39, 0.291], [1.43, 0.283], [1.462, 0.256]].reverse(), 0.011, o.buckle).box(x, 1.31, 0.293, 0.032, 0.03, 0.009, '#1b2129')
+      f.box(0, 1.335, 0.286, 0.085, 0.026, 0.006, '#fffaf2')
+      f.pipe([[-0.03, 1.47, 0.17], [-0.024, 1.496, 0.17], [0.024, 1.496, 0.17], [0.03, 1.47, 0.17]], 0.006, '#1b2129')
     })
   },
   pack(f, o) {
     f.on('chest', () => {
-      f.ball(0, 1.24, 0.19, 1, o.pack, [0.142, 0.19, 0.085], 16).ball(0, 1.15, 0.245, 1, o.pack, [0.112, 0.078, 0.045], 12)
-      both((k, s) => f.bar([s * 0.085, 1.1, 0.262], [s * 0.085, 1.37, 0.236], 0.01, o.buckle))
+      const dark = shade(o.pack, 0.62)
+      f.cloth(() => {
+        f.bag([[1.045, 0.088, 0.04, 0.165], [1.055, 0.114, 0.06, 0.168], [1.09, 0.13, 0.072, 0.175], [1.2, 0.137, 0.079, 0.181], [1.33, 0.132, 0.072, 0.174], [1.345, 0.126, 0.066, 0.172]], o.pack)
+        f.bag([[1.338, 0.133, 0.074, 0.174], [1.348, 0.137, 0.079, 0.176], [1.385, 0.13, 0.072, 0.17], [1.41, 0.108, 0.054, 0.162], [1.42, 0.08, 0.035, 0.158]], dark)
+        // A pocket.
+        f.bag([[1.075, 0.076, 0.008, 0.242], [1.085, 0.092, 0.022, 0.247], [1.18, 0.092, 0.025, 0.254], [1.2, 0.08, 0.014, 0.251]], dark)
+      })
+      both((k, s) => f.webbing(s * 0.058, [[1.41, 0.215], [1.385, 0.2415], [1.348, 0.255], [1.336, 0.2465], [1.28, 0.2535], [1.215, 0.2595], [1.195, 0.268], [1.17, 0.279], [1.09, 0.271]], 0.009, o.buckle).box(s * 0.058, 1.292, 0.256, 0.028, 0.026, 0.009, '#1b2129'))
+      f.bar([-0.07, 1.176, 0.2795], [0.07, 1.176, 0.2795], 0.0028, '#1b2129').box(0.066, 1.168, 0.281, 0.006, 0.02, 0.004, o.buckle)
+      f.pipe([[-0.026, 1.415, 0.15], [-0.021, 1.437, 0.15], [0.021, 1.437, 0.15], [0.026, 1.415, 0.15]], 0.005, '#1b2129')
       if (!o.back) both((k, s) => f.pipe([[s * 0.11, 1.4, 0.1], [s * 0.112, 1.42, 0.02], [s * 0.114, 1.4, -0.095], [s * 0.118, 1.34, -0.136], [s * 0.122, 1.26, -0.143], [s * 0.128, 1.17, -0.135], [s * 0.15, 1.09, -0.108]], 0.014, o.pack))
     })
   },

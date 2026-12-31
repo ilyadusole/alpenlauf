@@ -2,22 +2,59 @@
 // from the average body, so it sits in the same place on everyone, and stays sharp however few points the cloth has.
 // The designer and the mountain use the same.
 import * as T from 'three'
-import { CHOICES, reach, sleeve, hemline, sockTop, lens } from './look.js'
+import { CHOICES, reach, sleeve, hemline, sockTop, lens, waistline } from './look.js'
 import { WEAVE, stuffs } from './fabric.js'
+import { LOOSE, looseUniforms } from './loose.js'
+
+// Which layer is over which. Cloth is not exact to the millimetre, so what is worn under something else is drawn as if it were further away:
+// so far (m), by what suit.js calls it. Skin and underlayers have -3 in the third number.
+export const LAYERS = /* glsl */ `
+uniform float uUnder;
+float layer(vec4 wear) {
+  if (wear.x < 0.5) return wear.z < -2.5 ? 0.024 : 0.0;
+  if (wear.x < 1.5) return 0.0;
+  if (wear.x < 2.5) return uUnder;
+  if (wear.x < 3.5) return 0.0;
+  if (wear.x < 5.5) return -0.005;
+  if (wear.x < 6.5) return 0.005;
+  return wear.x < 7.5 ? 0.012 : 0.017;
+}
+vec4 recede(vec4 seen, float far) {
+  vec4 p = projectionMatrix * seen, q = projectionMatrix * (seen - vec4(0.0, 0.0, far, 0.0));
+  p.z = q.z / q.w * p.w; return p;
+}`
+/** The same for a body in the changing room, in what it wears itself: `u` has how far, where its neck is, and its left hand. */
+export const depths = () => ({ uFar: { value: 0 }, uNeck: { value: 1.4 }, uHand: { value: new T.Vector3() } })
+export function receding(material, u, share = 1) {
+  const before = material.onBeforeCompile, key = material.customProgramCacheKey()
+  material.onBeforeCompile = function (s, ...rest) {
+    before.call(this, s, ...rest)
+    Object.assign(s.uniforms, u)
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uFar, uNeck; uniform vec3 uHand;').replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+{
+  float far = uFar * ${share.toFixed(2)} * smoothstep(0.0, 0.05, uNeck - position.y) * smoothstep(0.02, 0.08, distance(vec3(abs(position.x), position.yz), uHand) - 0.09);
+  vec4 p = projectionMatrix * mvPosition, q = projectionMatrix * (mvPosition - vec4(0.0, 0.0, far, 0.0));
+  gl_Position.z += (q.z / q.w - p.z / p.w) * gl_Position.w;
+}`)
+  }
+  material.customProgramCacheKey = () => key + ' recedes ' + share
+  material.needsUpdate = true
+}
 
 const which = (k, name) => Math.max(0, Object.keys(CHOICES[k][1]).indexOf(name))
-export const suitUniforms = () => ({ uDye: { value: Array.from({ length: 11 }, () => new T.Color()) }, uCut: { value: new T.Vector4() }, uEnds: { value: new T.Vector3() }, uSock: { value: new T.Vector2() }, uLens: { value: new T.Vector2(...lens({})) }, uStuff: { value: [0, 1].map(() => new T.Vector4()) }, uTouch: { value: [0, 1].map(() => new T.Vector2()) } })
+export const suitUniforms = () => ({ ...looseUniforms(), uUnder: { value: 0.012 }, uDye: { value: Array.from({ length: 11 }, () => new T.Color()) }, uCut: { value: new T.Vector4() }, uEnds: { value: new T.Vector4() }, uSock: { value: new T.Vector2() }, uLens: { value: new T.Vector2(...lens({})) }, uStuff: { value: [0, 1].map(() => new T.Vector4()) }, uTouch: { value: [0, 1].map(() => new T.Vector2()) } })
 export function dye(u, kit) {
   ;['jacket', 'panel', 'trim', 'trousers', 'stripe', 'glove', 'scarf', 'pack', 'warmers', 'sock', 'hoops'].forEach((k, i) => u.uDye.value[i].set(kit[k]))
   u.uCut.value.set(which('pattern', kit.pattern), which('legs', kit.legs), { puffer: 1, vest: 1, jumper: 2, tee: 3, tank: 5 }[kit.cut] ?? 0, kit.cut === 'none' ? 0 : 1)
-  u.uEnds.value.set(hemline(kit), sleeve(kit), reach(kit))
+  u.uEnds.value.set(hemline(kit), sleeve(kit), reach(kit), waistline(kit))
+  u.uUnder.value = kit.fit === 'leggings' ? 0.019 : 0.012 // socks go over leggings
   u.uSock.value.set(which('socks', kit.socks), sockTop(kit))
   u.uLens.value.set(...lens(kit))
   stuffs(kit).forEach((s, i) => (u.uStuff.value[i].set(s.weave, s.size, s.depth, s.crease), u.uTouch.value[i].set(s.shine, s.fuzz)))
 }
 
 export const SUIT = /* glsl */ `
-uniform vec3 uDye[11], uEnds; uniform vec2 uSock; uniform vec4 uCut, uStuff[2]; uniform vec2 uTouch[2];
+uniform vec3 uDye[11]; uniform vec4 uEnds; uniform vec2 uSock; uniform vec4 uCut, uStuff[2]; uniform vec2 uTouch[2];
 varying vec3 vRest; varying vec4 vWear;
 float suitNoise(vec3 p) {
   vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -83,7 +120,7 @@ vec3 suitColour(out float high) {
     if (uCut.y > 2.5) c = tartan(c, uDye[4], vec2(around, r.y));
     c = mix(c, c * 0.62, within(0.0, 0.008, far - end + 0.055));
     c = mix(c, c * 0.55, within(-0.0016, 0.0016, r.z - depth - 0.03) * side * step(r.y, 1.0) * 0.6);
-    c = mix(c, uDye[3] * 0.5, step(1.008, r.y));
+    c = mix(c, uDye[3] * 0.5, step(uEnds.w - 0.027, r.y));
     // The folds are in the shape: see folds.js. Here are only the finest creases.
     float fine = suitFolds(vec2(around * 60.0, r.y * 42.0), 6.0);
     high = uStuff[1].w * 0.0009 * fine;
@@ -159,6 +196,15 @@ function lensMaterial(u) {
   }
   return m
 }
+/** The shadow of clothes that move. */
+export function suitShadow(u) {
+  const m = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking })
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { uNet: u.uNet, uLoose: u.uLoose })
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + LOOSE).replace('#include <begin_vertex>', '#include <begin_vertex>\nvec3 way, turn; loosen(way, turn); transformed += way;')
+  }
+  return m
+}
 /** For `sew` in tailor.js: clothes and gear, and lenses. */
 export function suitMaterials() {
   const m = suitMaterial()
@@ -170,7 +216,10 @@ function suitMaterial() {
   m.userData.uniforms = u
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u)
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aRest; attribute vec4 aWear; varying vec3 vRest; varying vec4 vWear;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = aRest; vWear = aWear;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aRest; attribute vec4 aWear; varying vec3 vRest; varying vec4 vWear;' + LOOSE + LAYERS)
+      .replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position = recede(mvPosition, layer(aWear));')
+      .replace('#include <beginnormal_vertex>', 'vec3 way, turn; loosen(way, turn);\n#include <beginnormal_vertex>\nobjectNormal += turn;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += way; vRest = aRest; vWear = aWear;')
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\n' + SUIT + WEAVE)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -187,7 +236,7 @@ function suitMaterial() {
           diffuseColor.rgb *= 1.0 + (wn(vec2(at.x * 0.9, at.y * 0.04)) * 0.5 + wn(vec2(at.x * 0.04, at.y * 0.9)) * 0.5 - 0.5) * 0.18 * stuff.z;
           diffuseColor.rgb *= mix(1.0, 0.7 + 0.38 * threads, near * stuff.z);
         }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = worn ? mix(0.95, 0.34, touch.x) : vWear.y > 0.5 ? 0.12 : 0.42;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = worn ? mix(0.95, 0.34, touch.x) : vWear.y > 0.5 ? 0.12 : vWear.z < -1.5 ? 0.85 : 0.42;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (worn) normal = suitBump(normal, -vViewPosition, high + threads * near * stuff.z * stuff.y * 0.35);')
       // Fibres that stand off the cloth catch the light around its edges.
       .replace('#include <opaque_fragment>', 'if (worn) outgoingLight += (diffuseColor.rgb * 0.9 + 0.08) * pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), 2.6) * touch.y * 0.5;\n#include <opaque_fragment>')

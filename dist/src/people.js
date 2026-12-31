@@ -5,6 +5,7 @@ import { Skeleton, boneIndex } from './skeleton.js'
 import { dress, LENS } from './wardrobe.js'
 import { rebuild } from './tailor.js'
 import { Swaying, Recorded } from './hang.js'
+import { Felt, Moving, Replayed } from './loose.js'
 import { suitUniforms, dye } from './suit.js'
 import { clamp, mix, ease, sin, cos, abs, min, max, PI, TAU, atan2, turnTo, hypot, random } from './math.js'
 
@@ -36,7 +37,8 @@ export class Skier {
     this.dress(outfit)
     stage.scene.add(this.mesh, this.lens, this.skirt)
     stage.cast(this.skirt, depthMaterial(), null)
-    stage.cast(this.mesh, depthMaterial(this.skeleton.uniform), null)
+    stage.cast(this.mesh, depthMaterial(this.skeleton.uniform, { uNet: this.suit.uNet, uLoose: this.suit.uLoose }), null)
+    this.felt = new Felt(this.skeleton)
     this.scarfPoints = Array.from({ length: 7 }, () => new T.Vector3())
     this.#scarf()
   }
@@ -53,15 +55,19 @@ export class Skier {
     const sways = !!made.skirt && this.stage.quality.sway
     this.#wear(rebuild(made), sways)
     this.skeleton.fit(made.joints)
-    this.#sway(sways ? made.skirt : null)
+    this.#sway(sways ? made.skirt : null, made)
     dye(this.suit, { ...kit, cover: made.cover })
     this.scarfless = kit.neck !== 'scarf'
     this.scarf.material.uniforms.uColour.value.set(kit.scarf)
     this.show(this.mesh.visible)
   }
-  #sway(live) {
+  #sway(live, made) {
+    const { sway } = this.stage.quality, { suit } = this
     this.sway?.dispose()
-    this.sway = live && new (this.stage.quality.sway === 'live' ? Swaying : Recorded)(live, this.skeleton)
+    this.sway = live && new (sway === 'live' ? Swaying : Recorded)(live, this.skeleton)
+    // The other clothes.
+    this.loose?.dispose()
+    this.loose = made?.net.n && sway ? (sway === 'live' ? new Moving(made.net, suit) : new Replayed(made.net, suit, made.joints)) : null
     this.skirt.visible = !!live && this.mesh.visible
     if (live) this.skirt.geometry = this.sway.geometry
   }
@@ -128,8 +134,13 @@ export class Skier {
     // All of the head in one point, inside the chest.
     this.gone.makeScale(0, 0, 0).setPosition(this.inside.setFromMatrixPosition(chest.matrixWorld))
     this.#wave(min(dt, 0.05), wind, s.speed < 3)
+    if (this.sway || this.loose) {
+      const { felt } = this, how = [s.vy || 0, this.skeleton.p, s.speed]
+      felt.follow(dt, [s.vx || 0, s.vy || 0, s.vz || 0], [wind.x, 0, wind.z])
+      this.sway?.follow(dt, felt, ...how)
+      this.loose?.follow(dt, felt, ...how)
+    }
     if (this.sway) {
-      this.sway.follow(dt, [s.vx || 0, s.vy || 0, s.vz || 0], [wind.x, 0, wind.z], this.skeleton.p, s.speed)
       this.skirt.matrix.copy(this.skeleton.root.matrixWorld).multiply(ROUND)
       this.skirt.matrixWorld.copy(this.skirt.matrix)
     }

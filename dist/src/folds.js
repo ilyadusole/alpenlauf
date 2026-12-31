@@ -31,7 +31,8 @@ export function facing(P, index, out = new Float32Array(P.length)) {
 }
 
 /** Four triangles for each one, and all points moved to where they make a smooth surface (after Loop). A cut edge becomes a smooth line of
- * its own, whatever lies beside it. `m`: { position, rest, wear, bone, hold, index }, with 3, 3, 4, 4 and 4 numbers for each point. */
+ * its own, whatever lies beside it. `m`: { position, rest, wear, bone, hold, index }, with 3, 3, 4, 4 and 4 numbers for each point.
+ * `sides` of what comes back says between which two, `a` and `b`, the new point `i` is. */
 export function refine(m) {
   const n = m.position.length / 3, sides = new Map(), T = m.index, P = m.position
   for (let t = 0; t < T.length; t += 3) for (let e = 0; e < 3; e++) {
@@ -63,7 +64,7 @@ export function refine(m) {
     const a = T[t], b = T[t + 1], c = T[t + 2], u = mid(a, b), v = mid(b, c), w = mid(c, a)
     for (const i of [a, u, w, u, b, v, w, v, c, u, v, w]) index[o++] = i
   }
-  return { position, rest, wear, bone, hold, index }
+  return { position, rest, wear, bone, hold, index, sides }
 }
 // Half-way between two points the bones of both have a say. Only the four strongest are kept.
 const on = [], much = []

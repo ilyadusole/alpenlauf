@@ -3,7 +3,8 @@
 import * as T from 'three'
 import { U, COMMON, SHADOW } from './light.js'
 import { enough, patches } from './cull.js'
-import { SUIT } from './suit.js'
+import { SUIT, LAYERS } from './suit.js'
+import { LOOSE } from './loose.js'
 
 // The graphics card has its own copy of a shape that never changes, so ours can go.
 export function release(g) {
@@ -177,9 +178,13 @@ attribute vec4 aWear;
 varying vec3 vPos, vN, vColor, vLocal; varying float vKind;
 #ifdef SUITED
 attribute vec3 aRest; varying vec3 vRest; varying vec4 vWear;
+` + LOOSE + LAYERS + /* glsl */ `
 #endif
 void main() {
   vec4 p = vec4(position, 1.0); vec3 n = normal;
+  #ifdef SUITED
+    vec3 way, turn; loosen(way, turn); p.xyz += way; n += turn;
+  #endif
   #ifdef USE_INSTANCING
     p = instanceMatrix * p; n = mat3(instanceMatrix) * n;
   #endif
@@ -198,6 +203,9 @@ void main() {
     vRest = aRest; vWear = aWear;
   #endif
   gl_Position = projectionMatrix * viewMatrix * p;
+  #ifdef SUITED
+    gl_Position = recede(viewMatrix * p, layer(aWear));
+  #endif
 }`
 const FRAGMENT = COMMON + SHADOW + '#ifdef SUITED\n' + SUIT + '\n#endif\n' + /* glsl */ `varying vec3 vPos, vN, vColor, vLocal; varying float vKind;
 uniform float uCap, uShine, uOpacity;
@@ -246,9 +254,9 @@ export function solidMaterial({ cap = 1, shine = 0.12, opacity = 1, tinted = fal
     side: double ? T.DoubleSide : T.FrontSide, transparent: opacity < 1 || !!lens, depthWrite: opacity >= 1 && !lens,
   })
 }
-export const depthMaterial = (bones) => new T.ShaderMaterial({
-  uniforms: bones ? { uBones: bones } : {}, defines: bones ? { BONES: bones.value.length } : {},
-  vertexShader: '#ifdef BONES\nuniform mat4 uBones[BONES]; attribute vec2 aBones; attribute float aWeight; attribute vec4 aWear;\n#endif\nvoid main() { vec4 p = vec4(position, 1.0);\n#ifdef BONES\n p = ' + BONE + ' * p;\n#endif\n#ifdef USE_INSTANCING\n p = instanceMatrix * p;\n#endif\n gl_Position = projectionMatrix * modelViewMatrix * p; }',
+export const depthMaterial = (bones, net) => new T.ShaderMaterial({
+  uniforms: { ...(bones && { uBones: bones }), ...net }, defines: { ...(bones && { BONES: bones.value.length }), ...(net && { SUITED: 1 }) },
+  vertexShader: '#ifdef BONES\nuniform mat4 uBones[BONES]; attribute vec2 aBones; attribute float aWeight; attribute vec4 aWear;\n#endif\n#ifdef SUITED\n' + LOOSE + '\n#endif\nvoid main() { vec4 p = vec4(position, 1.0);\n#ifdef SUITED\n vec3 way, turn; loosen(way, turn); p.xyz += way;\n#endif\n#ifdef BONES\n p = ' + BONE + ' * p;\n#endif\n#ifdef USE_INSTANCING\n p = instanceMatrix * p;\n#endif\n gl_Position = projectionMatrix * modelViewMatrix * p; }',
   fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }', side: T.DoubleSide,
 })
 

@@ -6,11 +6,12 @@ import { FIGURES } from './body/figures.js'
 import { FACES } from './body/face.js'
 import { bustOf } from './body/bust.js'
 import { Hang } from './hang.js'
-import { sew, skier, standing, frame, sticks, tuck, measured, waistline, padding } from './tailor.js'
+import { Worn } from './loose.js'
+import { sew, skier, standing, frame, sticks, tuck, measured, padding } from './tailor.js'
 import { scrollBar } from './scroll-bar.js'
 import { Stance, POSES } from './stance.js'
-import { suitMaterials } from './suit.js'
-import { AREAS, FEATURES, ENDS, range, HAIR, AMOUNTS, COMPLEXION, FIGURE, SWATCHES, CHOICES, PLACES, COLOURS, OUTFITS, TAILORING, UNDERLAYER, meant, thermals, offers, ready, start, surprise, tidy } from './look.js'
+import { suitMaterials, suitShadow, depths, receding } from './suit.js'
+import { AREAS, FEATURES, ENDS, range, HAIR, AMOUNTS, COMPLEXION, FIGURE, SWATCHES, CHOICES, PLACES, COLOURS, OUTFITS, TAILORING, UNDERLAYER, meant, thermals, offers, ready, start, surprise, tidy, waistline } from './look.js'
 import { sketch, outfit } from './sketch.js'
 import { clamp } from './math.js'
 
@@ -136,6 +137,11 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   const shown = () => (part === 'body' || place === 'under' ? null : part === 'face' ? { ...look.kit, ...BARE } : look.kit)
   const beneath = () => under({ ...look, kit: measured(body, look.kit) })
   let worn = '', hang = null
+  // What is worn over the body is drawn over it.
+  const depth = depths()
+  receding(body.mesh.material, depth)
+  let loose = null // what moves the other clothes
+  cloth.customDepthMaterial = suitShadow(cloth.material[0].userData.uniforms)
   const skirt = new T.Mesh(new T.BufferGeometry(), cloth.material[0])
   skirt.frustumCulled = false
   skirt.castShadow = skirt.receiveShadow = true
@@ -154,6 +160,9 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     if (k) {
       // While skiing the poles are held in another way: see stance.js.
       cloth.geometry = sew(body, k, (name) => (name === 'skis' ? skis : name === 'poles' ? skis && !stance.skiing : true))
+      loose?.dispose()
+      const { net } = cloth.geometry.userData
+      loose = net.n ? new Worn(net, body, cloth.material[0].userData.uniforms) : null
       dye(k)
       if (stance.skiing) stance.hold(sticks(body, k), metal)
     }
@@ -164,6 +173,10 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     skirt.visible = !!hang
     old?.dispose()
     tuck(body, k)
+    depth.uFar.value = k ? 0.024 : 0
+    depth.uNeck.value = body.joints[body.kit.boneAt.Neck].y - 0.02
+    depth.uHand.value.copy(body.joints[body.kit.boneAt.LeftHand])
+    for (const m of [body.clothes, ...(body.cords || [])]) if (m?.material && !m.material.userData.recedes) (m.material.userData.recedes = true), receding(m.material, depth, 0.8)
     up = k ? standing(body).up + (skis ? 0.02 : 0) : 0
   }
   // The shape changes with the slider, and the rest follows when it has come to a stop.
@@ -527,6 +540,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     camera.updateProjectionMatrix()
     stance.update(still.matches ? 0 : dt, up)
     hang?.follow(still.matches ? 0 : dt)
+    if (cloth.visible) loose?.follow(still.matches ? 0 : dt)
     renderer.render(scene, camera)
   }
   let last = 0
@@ -548,6 +562,8 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     listen.abort()
     for (const m of stance.poles.children) m.geometry.dispose()
     metal.dispose()
+    loose?.dispose()
+    cloth.customDepthMaterial.dispose()
     cloth.geometry.dispose()
     cloth.material.forEach((m) => m.dispose())
     body.dispose()
@@ -588,5 +604,5 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   requestAnimationFrame((t) => loop((last = t)))
   // For the tests: shows what was changed from outside.
   const wear = () => (undress(), build())
-  return { finish, go, draw, wear, ready, strike, stance, get up() { return up }, get sewn() { return cloth }, get hang() { return hang }, skirt, body, scene, camera, renderer, get look() { return look }, get view() { return view } }
+  return { finish, go, draw, wear, ready, strike, stance, get up() { return up }, get sewn() { return cloth }, get hang() { return hang }, get loose() { return loose }, skirt, body, scene, camera, renderer, get look() { return look }, get view() { return view } }
 }
