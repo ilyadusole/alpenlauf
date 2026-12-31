@@ -7,7 +7,7 @@ import { BONES, boneIndex } from './skeleton.js'
 import { smooth, clamp, mix, sin, cos, abs, min, max, TAU } from './math.js'
 
 export const LENS = 2 // the kind of what one can see through, see solids.js
-export const EVERYTHING = ['body', 'trousers', 'jacket', 'gloves', 'boots', 'helmet', 'goggles', 'pack', 'skis', 'poles']
+export const EVERYTHING = ['body', 'trousers', 'jacket', 'scarf', 'gloves', 'boots', 'helmet', 'goggles', 'pack', 'skis', 'poles']
 
 // Draws on the resting figure and keeps track of the bones.
 export class Fitting extends Solids {
@@ -151,6 +151,10 @@ export const PIECES = {
   body(f, o) {
     f.on('head', () => f.ball(0, 1.6, -0.025, 1, o.skin, [0.108, 0.13, 0.118], 16).ball(0, 1.588, -0.14, 1, o.skin, [0.02, 0.026, 0.026], 8))
     f.along(['chest', 'neck', 'head'], 0.05, () => f.tube(0, [[1.4, 0.075, 0.075, o.skin], [1.48, 0.062, 0.064, o.skin], [1.56, 0.066, 0.07, o.skin]], 10))
+  },
+  // It goes around the neck twice. Its ends move: see scarf.js.
+  scarf(f, o) {
+    f.along(['chest', 'neck'], 0.05, () => f.tube(0, [[1.4, 0.112, 0.112], [1.405, 0.134, 0.132], [1.424, 0.147, 0.142], [1.442, 0.136, 0.132], [1.45, 0.124, 0.122], [1.46, 0.134, 0.13], [1.476, 0.137, 0.132], [1.492, 0.122, 0.12], [1.496, 0.1, 0.1]].map(([y, w, d], i) => [y, w, d, i === 4 ? shade(o.scarf, 0.6) : o.scarf]), 22))
   },
   trousers(f, o) {
     f.on('hips', () => f.ball(0, 0.885, 0.012, 1, o.trousers, [0.185, 0.135, 0.15], 16))

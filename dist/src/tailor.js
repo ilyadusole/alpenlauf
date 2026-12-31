@@ -9,6 +9,7 @@ import { BONES, boneIndex } from './skeleton.js'
 import { Fitting, PIECES, LENS } from './wardrobe.js'
 import { sewn } from './net.js'
 import { COLS, strung } from './taut.js'
+import { Scarf, measure } from './scarf.js'
 import { settle, stuffs } from './fabric.js'
 import { baked } from './hang.js'
 import { beneath } from './body/beneath.js'
@@ -1366,4 +1367,20 @@ export function tuck(body, kit) {
     }
     thin(g, whole(g), under)
   }
+}
+
+/** The ends of the scarf for `body` in the clothes `g`, which are from `sew`. */
+export function wrap(body, g) {
+  const { bones, soft, boneAt, joints: rest } = body.kit, names = [...bones, ...soft].map(({ name }) => name), J = (name) => body.joints[boneAt[name]], position = [], kinds = []
+  for (const { position: P, skinIndex: B, skinWeight: W, aWear } of [body.mesh.geometry.attributes, g.attributes]) for (let i = 0; i < P.count; i++) {
+    let most = 0
+    for (let c = 1; c < 4; c++) if (W.array[i * 4 + c] > W.array[i * 4 + most]) most = c
+    const name = names[B.array[i * 4 + most]], around = aWear?.getX(i) === NECK
+    if (!around && /Arm|Hand|Leg|Foot|Toe|Head|Eye|Thumb|Finger|Index|Fold/.test(name)) continue
+    position.push(P.getX(i), P.getY(i), P.getZ(i)), kinds.push(around || name === 'Neck' ? 2 : 1)
+  }
+  const trunk = ['Hips', 'Spine', 'Spine1', 'Spine2'].filter((k) => boneAt[k] !== undefined)
+  return new Scarf(measure(position, (i) => kinds[i], 1.42 + J('Neck').y - rest[boneAt.Neck].y, 1), {
+    neck: boneAt.Neck, trunk: trunk.map((k, i) => [boneAt[k], i ? J(k).y : 0]), legs: ['Left', 'Right'].map((k) => [boneAt[k + 'UpLeg'], J(k + 'UpLeg').toArray(), J(k + 'Leg').toArray(), 0.085]),
+  })
 }

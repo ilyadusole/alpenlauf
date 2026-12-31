@@ -1,13 +1,14 @@
 // People: the skier you play, and everyone else.
 import * as T from 'three'
 import { Solids, solidMaterial, depthMaterial } from './solids.js'
-import { Skeleton, boneIndex } from './skeleton.js'
+import { BONES, Skeleton, boneIndex } from './skeleton.js'
 import { dress, LENS } from './wardrobe.js'
 import { rebuild } from './tailor.js'
 import { Swaying, Recorded } from './hang.js'
-import { Felt, Moving, Replayed, Still } from './loose.js'
+import { Felt, Moving, Replayed, Still, freshen, scarfGeometry } from './loose.js'
+import { Scarf, measure } from './scarf.js'
 import { suitUniforms, dye } from './suit.js'
-import { clamp, mix, ease, sin, cos, abs, min, max, PI, TAU, atan2, turnTo, hypot, random } from './math.js'
+import { clamp, sin, cos, min, max, PI, TAU, atan2, turnTo, hypot, random } from './math.js'
 
 const ROUND = new T.Matrix4().makeRotationY(PI) // the cloth faces the other way
 // Your skier: one mesh, dressed from an outfit, that follows the bones of a skeleton.
@@ -34,13 +35,14 @@ export class Skier {
     this.skirt = new T.Mesh(new T.BufferGeometry(), solidMaterial({ shine: 0.22, cap: 0, suit: this.suit, double: true }))
     this.skirt.frustumCulled = this.skirt.matrixAutoUpdate = false
     this.outfit = outfit
+    this.scarf = new T.Mesh(new T.BufferGeometry(), solidMaterial({ cap: 0, suit: this.suit }))
+    this.scarf.frustumCulled = this.scarf.matrixAutoUpdate = false
     this.dress(outfit)
-    stage.scene.add(this.mesh, this.lens, this.skirt)
+    stage.scene.add(this.mesh, this.lens, this.skirt, this.scarf)
+    stage.cast(this.scarf, depthMaterial(), null)
     stage.cast(this.skirt, depthMaterial(), null)
     stage.cast(this.mesh, depthMaterial(this.skeleton.uniform, { uNet: this.suit.uNet, uLoose: this.suit.uLoose }), null)
     this.felt = new Felt(this.skeleton)
-    this.scarfPoints = Array.from({ length: 7 }, () => new T.Vector3())
-    this.#scarf()
   }
   dress(o) {
     this.worn = null
@@ -48,8 +50,8 @@ export class Skier {
     this.#wear(dress(o))
     this.#sway(null)
     this.skeleton.fit()
-    this.scarfless = false
-    if (this.scarf) this.scarf.material.uniforms.uColour.value.set(o.scarf)
+    this.suit.uDye.value[6].set(o.scarf)
+    this.#scarf(null, true)
   }
   // Someone from the designer: `made` is what tailor.js made of them, and `kit` their clothes.
   become(made, kit) {
@@ -73,8 +75,7 @@ export class Skier {
     this.skeleton.fit(made.joints)
     this.#sway(sways ? made.skirt : null, made)
     dye(this.suit, { ...kit, cover: made.cover })
-    this.scarfless = kit.neck !== 'scarf'
-    this.scarf.material.uniforms.uColour.value.set(kit.scarf)
+    this.#scarf(made.joints, kit.neck === 'scarf')
     this.show(this.mesh.visible)
   }
   #sway(live, made) {
@@ -104,42 +105,19 @@ export class Skier {
     this.skeleton.reset()
   }
 
-  // A scarf that streams behind you.
-  #scarf() {
-    const n = 7, g = new T.BufferGeometry(), index = []
-    g.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 2 * 3), 3))
-    g.setAttribute('normal', new T.BufferAttribute(new Float32Array(n * 2 * 3).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3))
-    g.setAttribute('aPaint', new T.BufferAttribute(new Float32Array(n * 2 * 4), 4))
-    for (let i = 1; i < n; i++) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1)
-    g.setIndex(index)
-    this.scarf = new T.Mesh(g, solidMaterial({ cap: 0, double: true }))
-    this.scarf.material.uniforms.uColour = { value: new T.Color(this.outfit.scarf) }
-    this.scarf.frustumCulled = false
-    this.stage.scene.add(this.scarf)
-  }
-  #wave(dt, wind, still) {
-    const P = this.scarfPoints, tip = new T.Vector3(0, 0.06, 0.1).applyMatrix4(this.skeleton.bone.neck.matrixWorld)
-    if (P[0].distanceTo(tip) > 4) for (const p of P) p.copy(tip)
-    P[0].copy(tip)
-    const t = (this.clock = (this.clock || 0) + dt)
-    for (let i = 1; i < P.length; i++) {
-      const a = P[i - 1], b = P[i]
-      b.y -= 2.4 * dt * (still ? 1 : 0.35)
-      b.x += (wind.x * 0.3 + sin(t * 9 + i * 1.3) * 0.5) * dt * i * 0.4
-      b.z += (wind.z * 0.3 + cos(t * 8 + i) * 0.5) * dt * i * 0.4
-      b.y += sin(t * 11 + i * 1.7) * 0.4 * dt * i * (still ? 0.1 : 0.5)
-      const d = b.clone().sub(a)
-      b.copy(a).addScaledVector(d.normalize(), 0.12)
-    }
-    const pos = this.scarf.geometry.attributes.position, col = this.scarf.geometry.attributes.aPaint, c = this.scarf.material.uniforms.uColour.value
-    for (let i = 0; i < P.length; i++) {
-      const w = 0.055 - i * 0.003, a = P[max(0, i - 1)], b = P[min(P.length - 1, i + 1)], sx = -(b.z - a.z), sz = b.x - a.x, l = hypot(sx, sz) || 1, k = i % 2 ? 0.82 : 1
-      for (const [j, s] of [[0, 1], [1, -1]]) {
-        pos.setXYZ(i * 2 + j, P[i].x + (sx / l) * w * s, P[i].y + 0.03 * s, P[i].z + (sz / l) * w * s)
-        col.setXYZ(i * 2 + j, ...[c.r, c.g, c.b].map((v) => Math.sqrt(v * k)))
-      }
-    }
-    pos.needsUpdate = col.needsUpdate = true
+  // The ends of the scarf hang from what is around the neck, over all that is worn.
+  #scarf(joints, wears) {
+    this.ends = null
+    this.scarfless = !wears
+    if (!wears) return
+    const { attributes: { position, aBones, aWear } } = this.mesh.geometry, bones = aBones.array, wear = aWear?.array, trunk = [boneIndex.hips, boneIndex.spine, boneIndex.chest], of = (name) => joints?.[name] ?? [BONES[boneIndex[name]].x, BONES[boneIndex[name]].y, BONES[boneIndex[name]].z]
+    const P = position.array, neck = of('neck')[1] - 0.03
+    // The ready-made skier has a scarf around the neck too: see wardrobe.js.
+    const around = (i) => (wear ? wear[i * 4] === 4 : P[i * 3 + 1] > neck - 0.02 && hypot(P[i * 3], P[i * 3 + 2]) < 0.15)
+    const shape = measure(P, (i) => (around(i) || bones[i * 2] === boneIndex.neck ? 2 : trunk.includes(bones[i * 2]) ? 1 : 0), neck, -1, this.mesh.geometry.index?.array)
+    this.ends = new Scarf(shape, { neck: boneIndex.neck, trunk: trunk.map((b, k) => [b, k ? of(BONES[b].name)[1] : 0]), legs: ['L', 'R'].map((k) => [boneIndex['thigh' + k], of('thigh' + k), of('shin' + k), 0.085]) })
+    this.scarf.geometry.dispose()
+    this.scarf.geometry = scarfGeometry(this.ends)
   }
 
   pose(s, input, dt, wind) {
@@ -149,12 +127,17 @@ export class Skier {
     this.eyes.set(0, 0.22, 0).transformDirection(this.skeleton.root.matrixWorld).multiplyScalar(0.22).add(this.inside.setFromMatrixPosition(neck.matrixWorld))
     // All of the head in one point, inside the chest.
     this.gone.makeScale(0, 0, 0).setPosition(this.inside.setFromMatrixPosition(chest.matrixWorld))
-    this.#wave(min(dt, 0.05), wind, s.speed < 3)
-    if (this.sway || this.loose) {
+    if (this.sway || this.loose || this.ends) {
       const { felt } = this, how = [s.vy || 0, this.skeleton.p, s.speed]
       felt.follow(dt, [s.vx || 0, s.vy || 0, s.vz || 0], [wind.x, 0, wind.z])
       this.sway?.follow(dt, felt, ...how)
       this.loose?.follow(dt, felt, ...how)
+      if (this.ends && this.scarf.visible) {
+        this.ends.step(dt, felt.list, felt.below.toArray(), felt.force.toArray(), felt.air)
+        freshen(this.scarf.geometry)
+        this.scarf.matrix.copy(this.skeleton.root.matrixWorld)
+        this.scarf.matrixWorld.copy(this.scarf.matrix)
+      }
     }
     if (this.sway) {
       this.skirt.matrix.copy(this.skeleton.root.matrixWorld).multiply(ROUND)

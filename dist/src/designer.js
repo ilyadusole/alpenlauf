@@ -6,8 +6,8 @@ import { FIGURES } from './body/figures.js'
 import { FACES } from './body/face.js'
 import { bustOf } from './body/bust.js'
 import { Hang } from './hang.js'
-import { Worn } from './loose.js'
-import { sew, skier, standing, frame, sticks, tuck, measured, padding } from './tailor.js'
+import { Worn, flutter, freshen, scarfGeometry } from './loose.js'
+import { sew, skier, standing, frame, sticks, tuck, measured, padding, wrap } from './tailor.js'
 import { scrollBar } from './scroll-bar.js'
 import { Stance, POSES } from './stance.js'
 import { suitMaterials, suitShadow, depths, receding } from './suit.js'
@@ -150,6 +150,12 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   skirt.frustumCulled = false
   skirt.castShadow = skirt.receiveShadow = true
   body.add(skirt)
+  // So do the ends of a scarf.
+  const scarf = new T.Mesh(new T.BufferGeometry(), cloth.material[0])
+  scarf.frustumCulled = scarf.visible = false
+  scarf.castShadow = scarf.receiveShadow = true
+  body.add(scarf)
+  let ends = null
   light('day')
   const metal = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.2 }), stance = new Stance(body, frame)
   scene.add(stance.poles)
@@ -175,6 +181,10 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     hang = k && hangs(k) ? new Hang(body, k, waistline(k), old, padding(body, k)) : null
     if (hang) skirt.geometry = hang.geometry
     skirt.visible = !!hang
+    ends = k?.neck === 'scarf' && cloth.geometry.index.count ? wrap(body, cloth.geometry) : null
+    scarf.visible = !!ends
+    scarf.geometry.dispose()
+    if (ends) scarf.geometry = scarfGeometry(ends)
     old?.dispose()
     tuck(body, k)
     depth.uFar.value = k ? 0.034 : 0
@@ -546,6 +556,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     stance.update(still.matches ? 0 : dt, up)
     hang?.follow(still.matches ? 0 : dt, stance.air)
     if (cloth.visible) loose?.follow(still.matches ? 0 : dt, stance.air)
+    if (ends) flutter(ends, body, still.matches ? 0 : dt, stance.air), freshen(scarf.geometry)
     renderer.render(scene, camera)
   }
   let last = 0
@@ -608,5 +619,5 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   requestAnimationFrame((t) => loop((last = t)))
   // For the tests: shows what was changed from outside.
   const wear = () => (undress(), build())
-  return { finish, go, draw, wear, ready, strike, stance, get up() { return up }, get sewn() { return cloth }, get hang() { return hang }, get loose() { return loose }, skirt, body, scene, camera, renderer, get look() { return look }, get view() { return view } }
+  return { finish, go, draw, wear, ready, strike, stance, get up() { return up }, get sewn() { return cloth }, get hang() { return hang }, get loose() { return loose }, get ends() { return ends }, skirt, body, scene, camera, renderer, get look() { return look }, get view() { return view } }
 }

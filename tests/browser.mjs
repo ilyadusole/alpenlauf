@@ -1718,6 +1718,22 @@ const tests = [
     })
     assert.ok(taut[0].length === 6 && taut[0].every((v, i) => v < (i < 2 ? 0.985 : 1.004) && v > 0.6), `straps: ${taut[0]}`)
     assert.deepEqual(taut.slice(1), [true, 6, true])
+    // A scarf has two ends, which hang down here and are gone with it.
+    const ends = await page.evaluate(() => {
+      const { room } = lauftal, { kit } = room.look, was = kit.neck, out = []
+      for (const neck of ['scarf', 'none', 'scarf']) {
+        kit.neck = neck
+        room.wear()
+        room.draw(0.02)
+        out.push(!!room.ends)
+      }
+      for (let i = 0; i < 30; i++) room.draw(1 / 30)
+      const { at, n } = room.ends, top = at[1], low = Math.min(...[...at].filter((_, i) => i % 3 === 1))
+      kit.neck = was
+      room.wear()
+      return [out, at.every(Number.isFinite), n, top - low > 0.35 && top - low < 0.75, room.renderer.getContext().getError()]
+    })
+    assert.deepEqual(ends, [[true, false, true], true, 140, true, 0], 'scarf')
     // The belts can be chosen under any clothes, and one tap uncovers the belt.
     const belts = await page.evaluate(() => {
       const { room } = lauftal, before = { ...room.look.kit }, wear = () => [...document.querySelectorAll('#designer button')].find((b) => /^Wear leggings and/.test(b.textContent))

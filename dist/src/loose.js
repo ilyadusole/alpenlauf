@@ -98,6 +98,12 @@ export class Felt {
   }
 }
 
+/** The same for the ends of a scarf there. */
+export function flutter(ends, body, dt, { speed = 0, edge = 0 } = {}) {
+  body.updateMatrixWorld(true)
+  body.skeleton.update()
+  ends.step(dt, body.skeleton.boneMatrices, [0, -1, 0], [-edge * SWING * 0.6, 0, -min(PUSH, speed * 0.25)], [0, 0, -speed])
+}
 /** Clothes that really hang on the mountain. */
 export class Moving {
   constructor(net, uniforms, taut) {
@@ -209,3 +215,13 @@ export class Replayed {
     this.picture.dispose()
   }
 }
+
+// ---- The ends of a scarf ----
+/** A mesh for `ends`, a `Scarf` of scarf.js, painted like what is around the neck: see suit.js. `freshen` shows how it hangs now. */
+export function scarfGeometry(ends) {
+  const g = new T.BufferGeometry(), set = (name, array, size) => g.setAttribute(name, new T.BufferAttribute(array, size)), { count } = ends, all = (...v) => Float32Array.from({ length: count * v.length }, (_, i) => v[i % v.length])
+  set('position', ends.position, 3), set('normal', ends.normal, 3), set('aRest', ends.rest, 3), set('aWear', all(4, 0, -1, 0), 4), set('aPaint', all(1, 1, 1, 0), 4), set('color', all(1, 1, 1), 3), set('aHung', all(0, 0, 0, 0), 4)
+  g.setIndex(new T.BufferAttribute(ends.index, 1))
+  return g
+}
+export const freshen = (g) => (g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = true)

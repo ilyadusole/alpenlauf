@@ -57,6 +57,7 @@ A gamepad works too. Touch devices get on-screen buttons, and you drag to steer.
 | `hang.js` | The skirt and shorts: cloth that really hangs in the changing room. On the mountain it keeps its shape, is a blend of recorded movements, or hangs there too, as the graphics settings say. |
 | `net.js` | How all other clothes move: a coarse net of threads for each skier that goes along with the body, sags, swings and creases, and never goes into the skin. The end of a top stays over the bottoms. |
 | `taut.js` | Elastic straps: each takes the shortest way over the body in every pose, slips to the side and bridges hollows. |
+| `scarf.js` | The two ends of a scarf: they hang, stream and ripple in the wind, and lie on the jacket or the pack. |
 | `loose.js` | Puts that net to use: what is seen hangs on it in the shaders. Live, or as a blend of recorded movements. |
 | `designer.js`, `stance.js`, `sketch.js`, `scroll-bar.js` | The changing room, where you design the skier; the skiing poses in it; the small drawings on its buttons; and a scroll bar for phones. Fetched once the game has loaded and there is nothing else to do. It is closed for now: `<meta name="designer" content="on">` in `index.html` opens it. |
 | `tailor.js`, `fabric.js`, `suit.js` | Cuts clothes for any body, lets the cloth settle on it, and paints pattern, weave and folds. `skier()` makes the lighter model for the slope. |
