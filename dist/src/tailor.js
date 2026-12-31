@@ -528,6 +528,11 @@ function cutters(body, kit, fine) {
   const baggy = kit.fit === 'loose', usual = slim ? 0.012 : 0.03, loose = vary(kit.legRoom, 0.006, usual, 0.062), close = vary(kit.legRoom, 0.0045, usual / 2, 0.03)
   // Below the thigh a leg is a straight tube, down to where it is wide enough for a boot.
   const tube = (i, t = limb[i * 3 + 1]) => (boots ? smooth(0.16, 0.42, t) * (mix(slim ? 0.066 : 0.096, slim ? 0.079 : 0.102, smooth(0.35, 0.8, t)) + (baggy && kit.legRoom < 0 ? 0.03 : 0.02) * (kit.legRoom || 0) - s.core(i)) : 0)
+  // Loose trousers swing from the calf down. Behind the thigh and the knee they would only sag into a bag, and between the legs there is no room.
+  const swings = (i) => {
+    const t = limb[i * 3 + 1], behind = smooth(0.35, -0.35, N[i * 3 + 2])
+    return (1 - 0.5 * max(0, -Math.sign(P[i * 3]) * N[i * 3])) * mix(mix(0.42, 0.22, behind), 1.3, smooth(0.56, 0.84, t))
+  }
   const legs = (i) => {
     const t = limb[i * 3 + 1] / end, inner = max(0, -Math.sign(P[i * 3]) * N[i * 3])
     // Between the legs there is not much room.
@@ -568,7 +573,7 @@ function cutters(body, kit, fine) {
     inside: (i, rest, limb) => (arm(i) ? -1 : min(waist - rest[i * 3 + 1], leg(i, rest, limb))),
     stuff: pants, held: (i) => max(smooth(top - 0.1, top - 0.04, rest[i * 3 + 1]), boots ? smooth(0.74, 0.84, limb[i * 3 + 1]) : 0),
     // It sways about as far as it is wide, but not where it is held: at the waist and on the boots.
-    loose: { give: 1 - pants.stiff, under: 0, skin: (i) => max(boots ? 0.014 : 0.0195, over(i)), swing: baggy ? 1 : 0, much: (i, slack) => (1 - max(smooth(top - 0.13, top - 0.04, rest[i * 3 + 1]), boots ? (baggy ? 0.65 : 1) * smooth(0.7, 0.86, limb[i * 3 + 1]) : 0)) * (0.3 + 0.7 * smooth(0, 0.2, limb[i * 3 + 1])) * (baggy ? 1 - 0.5 * max(0, -Math.sign(P[i * 3]) * N[i * 3]) : 1) * min(baggy ? 0.14 : 0.08, (baggy ? 0.03 : 0.004) + slack * (baggy ? 2.4 : 1.1) + (boots ? 0 : 0.02 * smooth(end - 0.25, end, limb[i * 3 + 1]))) },
+    loose: { give: 1 - pants.stiff, under: 0, skin: (i) => max(boots ? 0.014 : 0.0195, over(i)), swing: baggy ? 1 : 0, much: (i, slack) => (1 - max(smooth(top - 0.13, top - 0.04, rest[i * 3 + 1]), boots ? (baggy ? 0.45 : 1) * smooth(0.7, 0.86, limb[i * 3 + 1]) : 0)) * (0.3 + 0.7 * smooth(0, 0.2, limb[i * 3 + 1])) * (baggy ? swings(i) : 1) * min(baggy ? 0.1 : 0.08, (baggy ? 0.024 : 0.004) + slack * (baggy ? 1.9 : 1.1) + (boots ? 0 : 0.02 * smooth(end - 0.25, end, limb[i * 3 + 1]))) },
     // Close at the waist, and straight down over the boots.
     off: legs, least: (i) => max(over(i), min(legs(i), max(shirt(i), close, tube(i) - 0.004))), rounds: 8,
     fine, folds: (r, t) => legFolds(r, t, { end, boots, much: 1.7 * pants.crease, room: kit.legRoom, baggy }),

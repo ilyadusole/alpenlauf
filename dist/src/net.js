@@ -63,7 +63,7 @@ const HARD = 60, DRAG = 0.5 // how hard fast air presses on cloth (m/s²), and h
 export const gale = (speed) => HARD * min(1, speed / 22) ** 1.2
 /** How that is spread around a leg or a body, by which way the cloth faces: `c` is -1 for right into the wind and 1 for away from it. It is pressed on in front,
  * and air that rushes past the sides sucks it outwards, and a little behind. */
-export const pressure = (c) => (c < 0 ? 0.25 - 1.25 * c * c : 0.25 + 0.2 * c)
+export const pressure = (c) => (c < 0 ? 0.15 - 1.15 * c * c : 0.15 + 0.25 * c)
 /** And how restless the air is there: calm in front, and full of whirls from the sides on. */
 export const ruffle = (c) => smooth(-0.55, 0.15, c)
 const SLACK = 0.03 // how much longer than its threads cloth is that swings: it takes that to billow and to ripple
@@ -168,7 +168,7 @@ export class Net {
       if (hard) {
         const x = up[o], y = up[o + 1], z = up[o + 2], c = x * wx + y * wy + z * wz, much = hard * max(airy, 0.22 * soft)
         const wave = sin(t * 15 + goal[o + 1] * 25 + x * 2.2) + 0.6 * sin(t * 23.5 + goal[o + 1] * 38 - x * 3 + 1.3)
-        const out = much * (pressure(c) + airy * ruffle(c) * (0.35 + 0.35 * soft) * wave), along = much * DRAG * (0.6 + 0.4 * c)
+        const out = much * (pressure(c) + airy * ruffle(c) * (0.6 + 0.6 * soft) * wave), along = much * DRAG * (0.6 + 0.4 * c)
         ax = wx * along + x * out, ay = wy * along + y * out, az = wz * along + z * out
       }
       for (let c = 0; c < 3; c++) {

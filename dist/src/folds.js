@@ -106,12 +106,12 @@ export function legFolds([x, y, z], t, { end, boots, much, room = 0, baggy = fal
   let h = 0
   // Over the boot, slanting from the shin to the heel.
   if (boots) h += (baggy ? 0.003 : 0.0085) * wide * smooth(end - 0.24, end - 0.08, t) * smooth(end + 0.005, end - 0.03, t) * (rolls(around * 9, (down + 0.02 * cos(turn - 0.6)) / 0.056, k) - 0.6)
-  h += (baggy ? 0.005 : 0.0075) * wide * bump(t, 0.5, 0.1) * (0.25 + 0.75 * back) * (rolls(around * 10, (down - 0.014 * cos(turn)) / 0.036, k + 4) - 0.6)
+  h += (baggy ? 0.0045 : 0.0075) * wide * bump(t, 0.5, 0.1) * (0.25 + 0.75 * back) * (rolls(around * 10, (down - 0.014 * cos(turn)) / 0.036, k + 4) - 0.6)
   // From between the legs over the thigh.
   h += 0.006 * smooth(0.34, 0.06, t) * smooth(1.0, 0.93, y) * (0.35 + 0.65 * max(inner, back * 0.6)) * pulls(around * 8, (y * 0.8 - abs(x) * 0.95 + 0.25 * z) / 0.05, k + 8)
   // And long ones down the leg, as far as the rolls over the boot: where both cross, they would leave a row of dimples.
-  // Loose cloth hangs in them all the way down, wider and deeper towards the hem.
-  if (baggy) h += (0.006 + 0.007 * t) * wide * smooth(0.02, 0.3, t) * (0.55 + 0.45 * back) * (pulls(down * 2.4, (around + down * 0.05) / mix(0.06, 0.078, t), k + 12) - 0.3)
+  // Loose cloth hangs in a few broad ones from the knee down, deeper towards the hem, and is smooth over the seat.
+  if (baggy) h += (0.002 + 0.0075 * t) * wide * smooth(0.12, 0.6, t) * (pulls(down * 1.6, (around + down * 0.09) / 0.125, k + 12) - 0.35)
   else h += 0.0055 * wide * smooth(0.02, 0.2, t) * (boots ? smooth(end - 0.12, end - 0.26, t) : 1) * (pulls(down * 4, (around + down * 0.09) / 0.075, k + 12) - 0.25)
   return h * much
 }
