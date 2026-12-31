@@ -786,7 +786,7 @@ function garter(s, body, kit, sock, close, pieces) {
     for (let i = 0; i < m; i++) {
       const { p, n, gap } = get(i), d = far(i)
       a.set(...get(i - 1).p), b.set(...get(i + 1).p), o.set(...n).normalize(), w.subVectors(b, a).cross(o).normalize()
-      const goes = goesWith((close ? [-6, -4, -2, 0, 2, 4, 6] : [-2, -1, 0, 1, 2]).map((k) => get(i + k)), open ? 1 - smooth(0.055, 0.14, waist - p[1]) : 0), high = gap + 0.001, broad = half * (d < 0.019 ? 1.2 : 1)
+      const goes = goesWith((close ? [-6, -4, -2, 0, 2, 4, 6] : [-2, -1, 0, 1, 2]).map((k) => get(i + k)), open ? 1 - smooth(...(kit.beltCut === 'arched' ? [0.04, 0.1] : [0.02, 0.09]), waist - p[1]) : 0), high = gap + 0.001, broad = half * (d < 0.019 ? 1.2 : 1)
       for (const [x, more, lean] of shape) {
         b.set(...p).addScaledVector(w, x * broad).addScaledVector(o, high + more)
         out.position.push(b.x, b.y, b.z)
@@ -803,11 +803,13 @@ function garter(s, body, kit, sock, close, pieces) {
   }
   // Straight down, from the waist to just outside of the middle of the leg.
   const many = close ? 56 : 22, end = hip.y - (top * 2 + 0.05) * (hip.y - knee.y), leg = mix(hip.x, knee.x, top * 2)
-  // From `from` to `to`, as shares of the way down, and at the end turned by `beside`.
-  const strap = (turn, from = 0, to = 1, beside = 0) => {
+  // How far a strap is from the middle of the body, and how far down the points of a belt come (m).
+  const beside = (turn, t) => mix(hip.x * 0.95, leg + (turn % Math.PI ? 0 : 0.018), t), TIP = 0.055
+  // From `from` to `to`, as shares of the way down, and at the end turned by `more`.
+  const strap = (turn, from = 0, to = 1, more = 0) => {
     const n = max(6, Math.round(many * (to - from)))
     for (const side of [1, -1]) {
-      const line = Array.from({ length: n }, (_, i, u = i / (n - 1), t = mix(from, to, u)) => at(mix(waist, end, t), side * mix(hip.x * 0.95, leg + (turn % Math.PI ? 0 : 0.018), t), side * (turn + beside * smooth(0, 0.75, u)))).filter(Boolean)
+      const line = Array.from({ length: n }, (_, i, u = i / (n - 1), t = mix(from, to, u)) => at(mix(waist, end, t), side * beside(turn, t), side * (turn + more * smooth(0, 0.75, u)))).filter(Boolean)
       band(line, 0.0052, (i) => ((line.length - 1 - clamp(i, 0, line.length - 1)) / (n - 1)) * (to - from) * (waist - end) + (1 - to) * (waist - end))
     }
   }
@@ -817,14 +819,30 @@ function garter(s, body, kit, sock, close, pieces) {
     if (kit.strapCut !== 'forked') strap(turn)
     else strap(turn, 0, fork), strap(turn, fork, 1, -0.24), strap(turn, fork, 1, 0.24)
   }
+  // Where around the hips the straps begin, and how near to the closest one it is: 1 where it hangs, 0 halfway to the next.
+  const places = [1, -1].flatMap((side) => turns.map((turn) => {
+    const l = at(waist - TIP, side * beside(turn, TIP / (waist - end)), side * turn)
+    return l ? Math.atan2(l.p[0], l.p[2] - hip.z) : side * turn
+  })).sort((a, b) => a - b)
+  const tab = (turn) => {
+    const next = places.findIndex((a) => a >= turn), b = next < 0 ? places[0] + 2 * Math.PI : places[next], a = next < 1 ? places[places.length - 1] - (next < 0 ? 0 : 2 * Math.PI) : places[next - 1]
+    return (abs((turn - a) / (b - a) - 0.5) * 2) ** 3.4
+  }
   // The belt lies on the skin all over, as it can be wide. `edges(turn)`: how far up and down it goes from its middle (m).
   const sash = (edges) => {
     const ROWS = close ? 9 : 5, m = (close ? 84 : 36) * (kit.beltCut === 'arched' ? 2 : 1), base = out.position.length / 3, rows = Array.from({ length: ROWS }, () => []), cap = kit.cut === 'none' ? 9 : hemline(kit) + 0.02 - belt
+    // One of its points lies exactly on every strap, so that what comes down to it ends in a tip.
+    const around = Array.from({ length: m }, (_, i) => (i > m / 2 ? i - m : i) * ((2 * Math.PI) / m))
+    for (const a of places) around[(Math.round((a / (2 * Math.PI)) * m) + m) % m] = a
     for (let r = 0; r < ROWS; r++) for (let i = 0; i < m; i++) {
-      const turn = (i / m) * 2 * Math.PI, [up, down] = edges(turn > Math.PI ? turn - 2 * Math.PI : turn)
+      const [up, down] = edges(around[i]), turn = around[i]
       rows[r].push(at(waist + mix(min(up, cap), down, r / (ROWS - 1)), 0, turn) || rows[r][i - 1] || rows[r - 1][i])
     }
-    for (const row of rows) even(row, true)
+    for (const row of rows) {
+      const heights = row.map((l) => l.p[1])
+      even(row, true)
+      row.forEach((l, i) => (l.p = [l.p[0], heights[i], l.p[2]]))
+    }
     rows.forEach((row, r) => {
       for (let i = 0; i <= m; i++) {
         const l = row[i % m], o = new T.Vector3(...l.n).normalize(), across = (r / (ROWS - 1)) * 2 - 1, rim = abs(across) === 1, goes = goesWith([-1, 0, 1].map((k) => row[(i + k + m) % m]), 1), high = l.gap + 0.0016 + (rim ? -0.0006 : 0.001)
@@ -838,15 +856,6 @@ function garter(s, body, kit, sock, close, pieces) {
       }
     })
   }
-  // Where around the hips the straps begin, and how near to the closest one it is: 1 where it hangs, 0 halfway to the next.
-  const places = [1, -1].flatMap((side) => turns.map((turn) => {
-    const l = at(waist - 0.03, side * hip.x * 0.95, side * turn)
-    return l ? Math.atan2(l.p[0], l.p[2] - hip.z) : side * turn
-  })).sort((a, b) => a - b)
-  const tab = (turn) => {
-    const next = places.findIndex((a) => a >= turn), b = next < 0 ? places[0] + 2 * Math.PI : places[next], a = next < 1 ? places[places.length - 1] - (next < 0 ? 0 : 2 * Math.PI) : places[next - 1]
-    return min(1, (abs((turn - a) / (b - a) - 0.5) * 2) / (1 - 0.12 / (b - a))) ** 3.2
-  }
   const point = (turn, wide) => max(0, 1 - abs(turn) / wide), BELTS = {
     plain: [() => [0.0115, -0.0115]],
     // Deep in front and over the hips, and narrower behind.
@@ -854,7 +863,7 @@ function garter(s, body, kit, sock, close, pieces) {
     // It comes to a point in front, and to a smaller one behind.
     pointed: [(turn) => [0.013 + 0.009 * point(turn, 1), -0.013 - 0.04 * point(turn, 1.15) - 0.018 * point(Math.PI - abs(turn), 0.8)]],
     // It comes down to every strap, and arches up in between.
-    arched: [(turn) => [0.013, -0.009 - 0.041 * tab(turn)]],
+    arched: [(turn) => [0.013, mix(-0.009, -TIP, tab(turn))]],
     double: [() => [0.021, 0.009], () => [-0.007, -0.019]],
     scallop: [() => [0.013, -0.023]],
     alpine: [() => [0.02, -0.02]],

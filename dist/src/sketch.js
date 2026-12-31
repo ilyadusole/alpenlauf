@@ -126,7 +126,7 @@ const DRAW = {
     const c = k.straps, i = k.beltInk, hang = line('M18 30v26M46 30v26', c, 2.5), full = (d, more = '') => svg(hang + shape(d, c) + more)
     return {
       plain: () => full('M6 22h52v8H6z'), wide: () => full('M6 14h52v20H6z', line('M22 14v20M42 14v20', SHADE, 1.5)), pointed: () => full('M6 18l26-3 26 3v8L32 44 6 26z', line('M7 25l25 16 25-16', i, 1.5)),
-      arched: () => full('M6 14h52v10c-1 0-2 2-3 12h-7c-2-14-22-14-24 0h-7c-3-10-9-12-11-12z', line('M8 17h48', i, 1.5)),
+      arched: () => full('M6 14h52v9c-7 0-11 6-12 19-2-22-26-22-28 0-1-13-5-19-12-19z', line('M8 17h48', i, 1.5)),
       double: () => full('M6 14h52v6H6zM6 26h52v6H6z'), scallop: () => full('M6 16h52v10a6.5 6.5 0 0 1-13 0 6.5 6.5 0 0 1-13 0 6.5 6.5 0 0 1-13 0 6.5 6.5 0 0 1-13 0z', line('M7 19h50', i, 1.5)),
       alpine: () => full('M6 14h52v20H6z', line('M17 18v12M12 21l10 6M22 21l-10 6M32 18v12M27 21l10 6M37 21l-10 6M47 18v12M42 21l10 6M52 21l-10 6', i, 2)),
     }[k.beltCut]()
