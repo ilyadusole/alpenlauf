@@ -23,9 +23,9 @@ export const PARTS = {
 // of recorded ones, or really hangs.
 export const levels = (part, touch) => (part === 'cloth' ? { low: 'Baked in', medium: 'Recorded', high: 'Live' } : part === 'smooth' && touch ? { low: 'Off', medium: 'On' } : { low: part === 'smooth' ? 'Off' : 'Low', medium: 'Medium', high: 'High' })
 
-// The level a setting has by itself. A skirt that really hangs takes phones too long,
-// and one that was recorded costs next to nothing. Phones smooth edges only on High: their pixels are too small for it to matter much.
-export const usual = (part, tier, touch) => (part === 'cloth' ? (tier === 'high' && !touch ? 'high' : 'medium') : part === 'smooth' && touch ? (tier === 'high' ? 'medium' : 'low') : tier)
+// The level a setting has by itself. A skirt that really hangs takes some
+// milliseconds, which a phone has to spare on Medium. One that was recorded costs next to nothing. Phones smooth edges only on High: their pixels are too small for it to matter much.
+export const usual = (part, tier, touch) => (part === 'cloth' ? (tier === 'low' ? 'medium' : 'high') : part === 'smooth' && touch ? (tier === 'high' ? 'medium' : 'low') : tier)
 
 // Only what exists, and differs from the level as it is.
 export function tidy(own, tier, touch) {
