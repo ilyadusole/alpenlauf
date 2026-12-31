@@ -2,7 +2,8 @@ name: Deploy to GitHub Pages
 
 # Pull requests and pushes to main are tested. A push to main that passes is stamped with its commit
 # hash and published. The hash is shown as the build number on the start page and at the bottom of the pause menu.
-# Started by hand on another branch, it only runs the tests.
+# Started by hand on another branch, it only runs the tests. A commit that passed them there is not tested
+# again on main.
 #
 # The actions are pinned to exact commits, so nobody can change what runs here by moving a tag.
 
@@ -21,7 +22,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Has this very commit passed all of this already? Runs for pull requests do not count, because they test a
+  # merge and not the commit. If there is no answer, everything is tested.
+  passed:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      before: ${{ steps.look.outputs.before }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pages.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=100" --jq '[.workflow_runs[] | select(.event == "workflow_dispatch" or .event == "push")] | length') || runs=0
+          if [ "$runs" -gt 0 ]; then echo "before=yes" >> "$GITHUB_OUTPUT"; fi
+          echo "Runs that passed before: $runs"
+
   test:
+    needs: passed
+    if: ${{ !cancelled() && needs.passed.outputs.before != 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -33,6 +55,8 @@ jobs:
 
   # In parts at the same time, because all of them one after the other take long.
   browser:
+    needs: passed
+    if: ${{ !cancelled() && needs.passed.outputs.before != 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -55,8 +79,10 @@ jobs:
         if: matrix.part == 'cost'
 
   build:
-    needs: [test, browser]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [passed, test, browser]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      (needs.passed.outputs.before == 'yes' || (needs.test.result == 'success' && needs.browser.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -84,6 +110,8 @@ jobs:
 
   deploy:
     needs: build
+    # Said in full, because otherwise it would be skipped along with the tests.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
