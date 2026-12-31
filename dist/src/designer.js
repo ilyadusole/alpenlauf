@@ -192,6 +192,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     depth.uHand.value.copy(body.joints[body.kit.boneAt.LeftHand])
     for (const m of [body.clothes, ...(body.cords || [])]) if (m?.material && !m.material.userData.recedes) (m.material.userData.recedes = true), receding(m.material, depth, 0.95)
     up = k ? standing(body).up + (skis ? 0.02 : 0) : 0
+    stance.straight = Boolean(k && skis)
   }
   // The shape changes with the slider, and the rest follows when it has come to a stop.
   let late = 0, waiting = 0

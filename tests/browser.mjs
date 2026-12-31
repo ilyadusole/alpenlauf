@@ -1606,6 +1606,13 @@ const tests = [
       fit.dispatchEvent(new Event('input', { bubbles: true }))
       room.wear()
       const baggy = shape(), poses = {}
+      // Skis are straight and side by side while one stands on them.
+      tap('[data-is=poses] button', 'Stand')
+      tap('[data-is=places] button', 'Skis')
+      room.wear()
+      room.stance.update(1 / 30, room.up)
+      room.stance.body.updateMatrixWorld(true)
+      const [left, right] = ['Left', 'Right'].map((s) => room.stance.body.bone[s + 'Foot'].matrixWorld.elements), ahead = [left, right].map((e) => Math.hypot(e[8], e[9]))
       // Every pose can be drawn, in every light.
       for (const b of q('[data-is=poses] button').map((b) => b.textContent)) {
         tap('[data-is=poses] button', b)
@@ -1615,7 +1622,7 @@ const tests = [
         poses[b] = [room.stance.much, ...room.stance.body.bone.Hips.position.toArray(), ...room.stance.body.bone.LeftLeg.quaternion.toArray()].every(Number.isFinite)
       }
       tap('[data-is=poses] button', 'Stand')
-      return { straps, by, hidden, retro, back, plain, usual, baggy, poses, legs, covers, socks, skirts, covered, under: room.look.kit.under, gl: room.renderer.getContext().getError() }
+      return { ahead, straps, by, hidden, retro, back, plain, usual, baggy, poses, legs, covers, socks, skirts, covered, under: room.look.kit.under, gl: room.renderer.getContext().getError() }
     })
     // Five taps on the light and then five on the underlayers show the rest of them. Fewer do not, nor does either alone.
     const spot = (name) => page.locator('#designer [data-is=places] button', { hasText: name }), light = page.locator('#designer [data-is=light]')
@@ -1664,6 +1671,7 @@ const tests = [
     assert.ok(seen.plain.includes('Sleeveless') && !seen.plain.includes('Bikini'))
     assert.deepEqual([seen.under, seen.gl], ['thermals', 0])
     assert.ok(seen.baggy > seen.usual + 0.005, `${seen.usual} to ${seen.baggy}`)
+    assert.ok(seen.ahead.every((v) => v < 0.02), 'skis straight ahead: ' + seen.ahead)
     assert.deepEqual([Object.keys(seen.poses).length, Object.values(seen.poses).every(Boolean)], [8, true])
     // The skin has a page of its own, and each of its settings gets as far as the graphics card.
     const skins = await page.evaluate(() => {

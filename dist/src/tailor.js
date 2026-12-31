@@ -929,8 +929,9 @@ function nearest(P, x, y, z) {
 }
 
 // ---- The gear: what wardrobe.js draws on its own standing figure, moved to where this body has its feet, hands and head ----
-function gear(body, kit, joint, { up }, only = () => true) {
+function gear(body, kit, joint, { up }, only = () => true, fine = true) {
   const f = new Fitting(), m = new T.Matrix4(), { P, rest, eye, n, index } = surface(body)
+  f.fine = fine
   let wide = 0, front = 0, behind = 0, eyeY = 0, eyes = 0, spine = 0
   for (const i of new Set(index)) {
     const y = rest[i * 3 + 1]
@@ -1068,7 +1069,7 @@ export function sticks(body, kit) {
 /** The skier as plain lists of numbers, which can be stored: how the mesh is made, and where the bones are. */
 export function skier(body, look) {
   look = { ...look, kit: measured(body, look.kit) }
-  const stand = standing(body), joint = joints(body, stand), { kit } = look, s = surface(body), pieces = cloth(body, kit, undefined, 1), f = gear(body, kit, joint, stand)
+  const stand = standing(body), joint = joints(body, stand), { kit } = look, s = surface(body), pieces = cloth(body, kit, undefined, 1), f = gear(body, kit, joint, stand, undefined, false)
   const roles = body.kit.bones.map(({ name }) => role(name)), soft = body.kit.soft.map(({ a, b, t = 0.5 }) => [a, b, t]), many = roles.length
   const rest = new Array(f.pos.length).fill(0), wear = f.kind.flatMap(() => [0, 0, -1, 0]), p = new T.Vector3(), q = new T.Vector3(), o = new T.Vector3(), k = new T.Color()
   // One point of the surface of the body: as it stands, on two bones.

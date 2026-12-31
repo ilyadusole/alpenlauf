@@ -101,7 +101,9 @@ export class Solids {
     this.#part(v.flat().flatMap((q) => [q.x, q.y, q.z]))
     for (let i = 1; i < v.length; i++)
       for (let j = 0; j < (closed ? n : n - 1); j++) {
-        const k = (j + 1) % n, c = rings[i - 1].colour(j)
+        const k = (j + 1) % n, c = rings[i - 1].colour(j), same = (a, b, d, e) => v[a][b].equals(v[d][e])
+        // Corners are there twice, and between those there is nothing.
+        if ((same(i - 1, j, i - 1, k) && same(i, j, i, k)) || (same(i - 1, j, i, j) && same(i - 1, k, i, k))) continue
         const base = this.kind.length
         for (const [a, b] of [[i - 1, j], [i, j], [i, k], [i - 1, k]]) put(a, b, c)
         this.index.push(base, base + 1, base + 2, base, base + 2, base + 3)

@@ -34,6 +34,7 @@ export class Stance {
     this.skeleton = new Skeleton()
     this.name = 'stand'
     this.much = this.time = 0 // how far it is from standing around to the pose
+    this.straight = false // whether there are skis on its feet
     this.poles = new T.Group()
     this.poles.applyMatrix4(ROUND)
     this.poles.visible = false
@@ -66,6 +67,7 @@ export class Stance {
     if (this.z !== undefined) hips.position.z = this.z
     body.update(dt)
     this.z = hips.position.z
+    if (this.straight) this.#feet()
     this.#step(dt)
     const much = this.much < 0.004 ? 0 : this.much > 0.996 ? 1 : smooth(0, 1, this.much)
     body.position.y = up * (1 - much)
@@ -83,6 +85,16 @@ export class Stance {
       if (parent < 0) bone.position.lerp(at, much)
     })
     for (const m of this.poles.children) m.matrix.copy(this.skeleton.uniform.value[m.userData.bone])
+  }
+  // On skis the feet are flat and point straight ahead, or the tails would cross.
+  #feet() {
+    const { body } = this, q = new T.Quaternion()
+    for (const side of ['Left', 'Right']) {
+      const foot = body.bone[side + 'Foot']
+      body.keep(foot)
+      foot.quaternion.identity()
+      for (let b = foot.parent; b?.isBone; b = b.parent) foot.quaternion.multiply(q.copy(b.quaternion).invert())
+    }
   }
   /** Puts poles in both hands: see `sticks` in tailor.js. */
   hold({ position, normal, color, bones, index }, material) {

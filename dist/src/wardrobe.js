@@ -15,6 +15,7 @@ export class Fitting extends Solids {
     super()
     this.bones = []
     this.weight = []
+    this.fine = false // whether one looks at it from close by, as in the changing room
     this.matt = [] // what is made of cloth, from one point to another
   }
   cloth(draw) {
@@ -102,6 +103,18 @@ export class Fitting extends Solids {
       return [Math.sign(c) * abs(c) ** 0.55 * w, y, z + Math.sign(s) * abs(s) ** 0.55 * d]
     }), colour: () => colour })))
   }
+  // A housing with rounded corners along z: [z, half width, from how high, to how high]. Both of its ends are closed.
+  hull(x, rings, colour, sides = this.fine ? 12 : 8) {
+    const list = rings[0][0] < rings.at(-1)[0] ? rings.slice().reverse() : rings, ends = [list[0], list.at(-1)].map(([z, w, a, b]) => [z, w * 0.02, mix(a, b, 0.49), mix(a, b, 0.51)]), round = sides < 6 ? 1 : 0.45
+    const ring = ([z, w, a, b]) => {
+      if (sides < 6) return [[1, 0], [1, 0], [1, 1], [1, 1], [-1, 1], [-1, 1], [-1, 0], [-1, 0]].map(([u, v]) => [x + u * w, mix(a, b, v), z])
+      return Array.from({ length: sides }, (_, j) => {
+        const t = ((j + 0.5) / sides) * TAU, c = cos(t), d = sin(t)
+        return [x + Math.sign(c) * abs(c) ** round * w, (a + b) / 2 + (Math.sign(d) * abs(d) ** round * (b - a)) / 2, z]
+      })
+    }
+    return this.skin([ends[0], list[0], ...list, list.at(-1), ends[1]].map((r) => ({ points: ring(r), colour: () => colour })), { cap: false })
+  }
   // A flat strap down the back of a bag, through [height, how far back].
   webbing(x, line, half, colour) {
     return this.skin(line.map(([y, z], i) => {
@@ -146,6 +159,61 @@ export class Fitting extends Solids {
 }
 
 const shade = (colour, much) => `#${new T.Color(colour).multiplyScalar(much).getHexString()}`
+const luminance = (colour) => { const { r, g, b } = new T.Color(colour); return 0.21 * r + 0.72 * g + 0.07 * b }
+// Skis, in m: half of how wide they are at the shovel, under the foot and at the tail, how long to the front and to the back, how high the tip is, and how early it begins to rise.
+const SKIS = {
+  piste: { wide: [0.067, 0.044, 0.06], front: 0.96, back: 0.82, high: 0.1, rise: 0.27 },
+  race: { wide: [0.06, 0.039, 0.052], front: 1.07, back: 0.92, high: 0.075, rise: 0.2 },
+  powder: { wide: [0.078, 0.062, 0.071], front: 1.0, back: 0.85, high: 0.13, rise: 0.42 },
+  twin: { wide: [0.069, 0.051, 0.067], front: 0.92, back: 0.92, high: 0.1, rise: 0.28, twin: true },
+}
+export class Ski {
+  constructor({ wide, front, back, high, rise, twin }, fine = true) {
+    // Its two ends, and where it is widest near them. The front is at -z.
+    Object.assign(this, { wide, high, rise, twin, tip: -front, tail: back, shovel: -front + 0.13, heel: back - (twin ? 0.13 : 0.035) })
+    const { tip, tail, shovel, heel } = this, few = (n) => (fine ? n : max(2, Math.round(n * 0.7))), line = (a, b, c, n = few(c)) => Array.from({ length: n }, (_, i) => mix(a, b, i / n)), round = (from, to, c, n = few(c)) => Array.from({ length: n + 1 }, (_, i) => mix(from, to, sin((i / n) * Math.PI * 0.5)))
+    this.stops = [...round(shovel, tip, 7).reverse(), ...line(shovel, shovel + rise, 7).slice(1), ...line(shovel + rise, heel - (twin ? rise : 0.1), 8), ...line(heel - (twin ? rise : 0.1), heel, twin ? 7 : 3), ...round(heel, tail, twin ? 7 : 5)]
+  }
+  /** At `z`: half of how wide it is, how high its base is, and how thick it is there. */
+  at(z) {
+    const { wide: [a, w, b], tip, tail, shovel, heel, high, rise, twin } = this, up = (q, h) => h * clamp(q) ** 2.1, front = z < 0
+    const end = front ? clamp((shovel - z) / (shovel - tip)) : clamp((z - heel) / (tail - heel)), d = front ? min(1, z / shovel) : min(1, z / heel)
+    // The side cut is part of a large circle, and the ends are round. A plain tail is nearly square.
+    const half = mix(w, front ? a : b, d * d) * (1 - end ** (front || twin ? 2.3 : 5)) ** 0.5
+    const low = 0.013 + 0.005 * (1 - d * d) + (front ? up((shovel + rise - z) / (shovel + rise - tip), high) : twin ? up((z - heel + rise) / (tail - heel + rise), high * 0.9) : up((z - heel + 0.1) / (tail - heel + 0.1), 0.012))
+    return { half: max(half, 0.00001), low, thick: mix(0.0205, 0.0095, d ** 1.6) }
+  }
+}
+// What holds the boot: a toe piece and a heel piece on their plates, with the brake.
+function binding(f, x, ski, { dark, grey, steel, colour, w }) {
+  const top = (z) => { const { low, thick } = ski.at(z); return low + thick }, light = '#d9dee3'
+  // The plates, and what the sole slides on.
+  f.hull(x, [[-0.3, 0.026, top(-0.3) - 0.004, top(-0.3) + 0.006], [-0.285, 0.033, top(-0.28) - 0.004, 0.05], [-0.125, 0.034, top(-0.12) - 0.004, 0.053], [-0.115, 0.03, top(-0.12) - 0.004, 0.05]], dark, 5)
+  f.hull(x, [[0.075, 0.03, 0.034, 0.05], [0.085, 0.034, 0.034, 0.053], [0.25, 0.033, 0.032, 0.051], [0.272, 0.026, 0.032, 0.042]], dark, 5)
+  f.box(x, 0.058, -0.15, 0.056, 0.014, 0.036, light).box(x, 0.044, -0.02, 0.022, 0.006, 0.2, grey)
+  // The toe piece: a housing that falls off to the front, and two wings around the toe of the boot.
+  f.hull(x, [[-0.292, 0.018, 0.047, 0.056], [-0.278, 0.027, 0.047, 0.07], [-0.25, 0.034, 0.047, 0.09], [-0.222, 0.037, 0.047, 0.104], [-0.205, 0.036, 0.05, 0.107], [-0.196, 0.031, 0.056, 0.102]], dark)
+  f.hull(x, [[-0.262, 0.012, 0.075, 0.0855], [-0.25, 0.022, 0.08, 0.0945], [-0.222, 0.026, 0.09, 0.1085], [-0.207, 0.024, 0.095, 0.1105]], colour)
+  f.box(x, 0.0785, -0.272, 0.014, 0.003, 0.012, light, [-0.75, 0, 0])
+  f.bar([x, 0.063, -0.28], [x, 0.061, -0.297], 0.008, steel, 8)
+  for (const m of [-1, 1]) {
+    f.ribbon([[0.022, -0.203], [0.034, -0.2], [0.045, -0.189], [0.05, -0.174], [0.0515, -0.16]].map(([a, z]) => [x + m * a, 0.088, z]), [0, 1, 0], 0.0115, grey, 0.008)
+    f.bar([x + m * 0.0505, 0.076, -0.163], [x + m * 0.0505, 0.1, -0.163], 0.006, steel, 6)
+  }
+  // The heel piece: a tower with a cup over the heel, the spring behind it, and the lever.
+  f.hull(x, [[0.128, 0.03, 0.05, 0.094], [0.138, 0.034, 0.05, 0.112], [0.165, 0.034, 0.05, 0.12], [0.19, 0.03, 0.05, 0.108], [0.205, 0.024, 0.05, 0.09]], dark)
+  f.hull(x, [[0.1, 0.02, 0.089, 0.098], [0.112, 0.031, 0.088, 0.103], [0.132, 0.034, 0.088, 0.112], [0.15, 0.03, 0.092, 0.118]], grey)
+  f.hull(x, [[0.195, 0.02, 0.054, 0.092], [0.235, 0.019, 0.054, 0.088], [0.247, 0.015, 0.058, 0.084]], grey).bar([x, 0.071, 0.243], [x, 0.071, 0.254], 0.01, steel, 8)
+  f.hull(x, [[0.146, 0.017, 0.114, 0.125], [0.17, 0.021, 0.115, 0.1285], [0.205, 0.019, 0.112, 0.1245], [0.24, 0.022, 0.113, 0.1245], [0.262, 0.021, 0.119, 0.1285], [0.27, 0.014, 0.1225, 0.128]], colour)
+  if (f.fine) f.hull(x, [[0.236, 0.013, 0.122, 0.1262], [0.248, 0.015, 0.1245, 0.1285], [0.259, 0.012, 0.1275, 0.1302]], dark, 8)
+  if (f.fine) f.box(x, 0.101, 0.2, 0.013, 0.003, 0.014, light, [0.72, 0, 0])
+  // The brake: while the boot is in, its arms are folded up along the sides.
+  for (const m of [-1, 1]) {
+    const out = max(w + 0.007, 0.05)
+    f.pipe([[x + m * 0.03, 0.054, 0.07], [x + m * out, 0.055, 0.075], [x + m * out, 0.06, 0.13], [x + m * (out + 0.001), 0.07, 0.185]], 0.0028, steel, 4)
+    f.hull(x + m * (out + 0.001), [[0.172, 0.0035, 0.061, 0.074], [0.184, 0.0055, 0.06, 0.08], [0.215, 0.0055, 0.065, 0.088], [0.226, 0.003, 0.072, 0.086]], dark, 8)
+  }
+}
 const both = (f) => [['L', -1], ['R', 1]].forEach(([k, s]) => f(k, s))
 export const PIECES = {
   body(f, o) {
@@ -327,18 +395,46 @@ export const PIECES = {
     })
   },
   skis(f, o) {
-    // How wide and how long (m), how far the tip reaches up, and whether the tail does too.
-    const [w, l, tip, tail] = { race: [0.8, 1.12, 0.8], powder: [1.32, 1.04, 1.25], twin: [1.08, 0.94, 1, 1] }[o.planks] || [1, 1, 1]
+    const cut = SKIS[o.planks] || SKIS.piste, bright = luminance(o.skis) > 0.4, dark = '#171d24', steel = '#aeb8c2', grey = '#39434e', sheet = o.sheet || 'tips'
     both((k, s) => f.on('foot' + k, () => {
-      const x = s * 0.1, front = 0.02 - 0.78 * l, sheet = o.sheet || 'tips'
-      f.box(x, 0.022, 0.02, 0.096 * w, 0.018, 1.6 * l, '#141a22').box(x, 0.034, 0.02, 0.09 * w, 0.01, 1.58 * l, o.skis)
-      if (sheet === 'tips') for (const z of [0.6 * l, 0.67 * l, -0.62 * l]) f.box(x, 0.041, z, 0.092 * w, 0.006, 0.045, o.tips)
-      if (sheet === 'stripes') for (const d of [-0.026, 0, 0.026]) f.box(x + d * w, 0.041, 0.02, 0.011 * w, 0.004, 1.56 * l, o.tips)
-      if (sheet === 'chevrons') for (const z of [-0.66, -0.58, -0.5, 0.42, 0.5, 0.58, 0.66]) for (const d of [-1, 1]) f.box(x + d * 0.021 * w, 0.041, z * l, 0.05 * w, 0.005, 0.02, o.tips, [0, d * 0.6, 0])
-      const end = (z, way, high) => f.box(x, 0.05 * high, z - way * 0.06, 0.092 * w, 0.018, 0.16, o.tips, [way * 0.32 * high, 0, 0]).box(x, 0.095 * high, z - way * 0.17, 0.078 * w, 0.016, 0.09, o.tips, [way * 0.7 * high, 0, 0])
-      end(front, 1, tip)
-      if (tail) end(0.02 + 0.78 * l, -1, 0.95)
-      f.box(x, 0.06, -0.21, 0.07, 0.05, 0.09, '#20262e').box(x, 0.065, 0.17, 0.07, 0.06, 0.1, '#20262e')
+      const x = s * 0.1, ski = new Ski(cut, f.fine), { tip, tail, shovel, heel } = ski
+      // Where the colour of the top sheet changes: along the ski, and across it, from -1 to 1.
+      const cross = sheet === 'tips' ? [shovel + 0.13, shovel + 0.15, shovel + 0.165, shovel + 0.18, shovel + 0.19, heel - 0.12, heel - 0.135, heel - 0.15] : []
+      const lanes = sheet === 'stripes' ? [-0.62, -0.5, -0.16, 0.16, 0.5, 0.62] : [], ink = (u, z) => {
+        if (sheet === 'stripes') return abs(u) < 0.16 || (abs(u) > 0.5 && abs(u) < 0.62) ? o.tips : o.skis
+        const at = sheet === 'tips' ? cross.findIndex((c) => z < c) : -1
+        return sheet !== 'tips' ? o.skis : z > heel - 0.12 || [0, 2, 4].includes(at) || (z > heel - 0.15 && z < heel - 0.135) ? o.tips : o.skis
+      }
+      const stops = [...new Set([...ski.stops, ...cross])].sort((a, b) => b - a), across = [0.9, ...lanes.slice().reverse(), -0.9]
+      // Around it: up the right side, over the top to the left, down there, and back under it. A corner is there twice, so that it is one.
+      const rings = stops.map((z, i) => {
+        const { half: w, low, thick: t } = ski.at(z), top = low + t, in2 = min(0.004, w * 0.3), mid = (z + (stops[i + 1] ?? z)) / 2
+        // From further off there is no steel edge to be seen, and no groove above it.
+        const side = (m) => !f.fine ? [[m * w, low], [m * w, low], [m * w, low], [m * w, low], [m * w, low], [m * w, top], [m * w, top]] : [[m * w, low], [m * w, low + 0.0026], [m * w, low + 0.0026], [m * (w - 0.001), top - min(0.003, t * 0.3)], [m * (w - 0.001), top - min(0.003, t * 0.3)], [m * (w - in2), top], [m * (w - in2), top]]
+        const points = [...side(1), ...across.slice(1, -1).map((u) => [u * w, top]), ...side(-1).reverse()], n = points.length
+        return { points: points.map(([a, y]) => [x + a, y, z]), colour: (j) => {
+          if (j === n - 1) return o.tips // the base
+          if (j < 6 || j > n - 8) { const part = j < 6 ? j : n - 2 - j; return part < 2 ? steel : part < 4 || !f.fine ? dark : shade(o.skis, 0.6) }
+          const [a, b] = [points[j][0], points[j + 1][0]]
+          return ink((a + b) / 2 / max(w, 1e-4), mid)
+        } }
+      })
+      f.skin(rings, { cap: false })
+      // What is printed on it, along lines on the top sheet.
+      const on = (u, z, up = 0.0009) => { const { half, low, thick } = ski.at(z); return [x + u * half, low + thick + up, z] }
+      const print = (line, colour) => f.skin(line.map(([u, a, b]) => ({ points: [on(u, max(a, b)), on(u, min(a, b))], colour: () => colour })), { closed: false, cap: false })
+      if (sheet === 'chevrons') for (const [from, many, wide] of [[shovel + 0.05, 4, 0.034], [-0.42, 2, 0.02], [heel - 0.2, 3, 0.028]]) for (let i = 0; i < many; i++) {
+        const z = from + i * wide * 1.9
+        print([-0.86, -0.43, 0, 0.43, 0.86].map((u) => [u, z + abs(u) * 0.05, z + abs(u) * 0.05 + wide]), o.tips)
+      }
+      // Two peaks, the sign of the maker, and how long it is, in bars.
+      const mark = bright ? '#1d2430' : '#fffaf2', z = -0.5
+      print([[-0.6, z, z - 0.001], [-0.15, z, z - 0.062], [0.12, z, z - 0.03]], mark), print([[0.02, z, z - 0.001], [0.3, z, z - 0.04], [0.62, z, z - 0.001]], mark)
+      for (const u of [-0.45, -0.15, 0.15, 0.45]) print([[u - 0.09, 0.36, 0.368], [u + 0.09, 0.36, 0.368]], mark)
+      // A cap keeps the tip from splitting.
+      print([-0.7, 0, 0.7].map((u) => [u, tip + 0.014 + abs(u) * 0.02, tip + 0.03 + abs(u) * 0.03]), dark)
+      if (cut.twin) print([-0.7, 0, 0.7].map((u) => [u, tail - 0.014 - abs(u) * 0.02, tail - 0.03 - abs(u) * 0.03]), dark)
+      binding(f, x, ski, { dark, grey, steel, colour: o.tips, w: ski.at(0).half })
     }))
   },
   poles(f, o) {
