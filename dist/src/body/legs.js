@@ -11,7 +11,7 @@ import { CROTCH, OFF } from './cut.js'
 
 const { min, max, abs, hypot, cos, sin, sqrt, ceil, round, PI } = Math
 const HALF = AROUND / 2, INNER = 9, MID = 4, LOOP = HALF + 1 + INNER // points around half the body, and between the legs from front to back, of which the middle one is held
-const APART = 0.006, FLAT = 6, EVEN = 4, FINE = 3 // how far apart both sides are between the legs, how far from its middle the back is flat, how far around the corners cloth is kept even, and how many points of the mesh there are for each of the net
+const APART = 0.006, FLAT = 6, EVEN = 4, TURN = 0.84, FINE = 3 // how far apart both sides are between the legs, how far from its middle the back is flat, how far around the corners cloth is kept even, how far out the seam still is where the legs begin, and how many points of the mesh there are for each of the net
 const mix = (a, b, t) => a + (b - a) * t, ease = (a, b, x) => ((x = min(1, max(0, (x - a) / (b - a)))), x * x * (3 - 2 * x)), v = new T.Vector3()
 
 // Moves the point at `p` to the middle between those at `a` and `b`. The nearer these are to `long` apart, the less it goes along the line between them.
@@ -152,7 +152,15 @@ export class Legs extends Drape {
     const y = all.reduce((sum, [i, j, s]) => sum + laid[i * 3 + 1] * (1 - s) + laid[j * 3 + 1] * s, 0) / all.length, low = laid[fork.crotch * 3 + 1] - OFF - how.drop, hem = low - (how.inseam * long * rows) / (from - to)
     drop.fill(long)
     this.fall ??= new Float64Array(drop.length)
-    ring.forEach((row, r) => row.forEach((i) => (this.fall[i] = r * long)))
+    // The way down behind is longer than that at the side, as it goes out over the bottom first and then in under it.
+    const middle = laid[fork.crotch * 3 + 2], outs = ring.map((_, r) => middle - level(kit, from + ((to - from) * r) / rows).reduce((z, [i, j, s]) => min(z, laid[i * 3 + 2] * (1 - s) + laid[j * 3 + 2] * s), 9)), most = max(...outs)
+    this.full = max(1, min(split - 3, outs.findIndex((out) => out > most * 0.94)))
+    const path = outs.map((out, r) => (r > this.full ? most * (1 - (1 - TURN) * ((r - this.full) / (split - this.full)) ** 2) : out))
+    ring.forEach((row, r) => row.forEach((i, c) => {
+      const by = (1 - ease(3, 13, min(c, AROUND - c))) * (1 - 0.5 * how.tight)
+      if (r) drop[i] = mix(long, hypot(long, path[r] - path[r - 1]), by)
+      this.fall[i] = r ? this.fall[ring[r - 1][c]] + drop[i] : 0
+    }))
     // How high each point of the seam is.
     const high = (this.high_ = seam.map((_, j) => { const t = ((j + 1) / (MID + 1)) * (PI / 2); return low + (y - low) * (1 - sin(j <= MID ? t : PI - t)) }))
     // The skin that the inner seams go along: on the inside and the outside of each leg, at the level of each row.
@@ -164,7 +172,7 @@ export class Legs extends Drape {
     }))
     sides.forEach((leg, s) => { for (let c = 0; c < LOOP; c++) {
       const outer = c <= HALF, side = ease(0, 13, min(c, HALF - c)), each = outer ? mix((y - hem) / down, long, side) : (high[s ? INNER - 1 - (c - HALF - 1) : c - HALF - 1] - hem) / down
-      for (let k = 1; k <= down; k++) (drop[leg[k][c]] = each), (this.fall[leg[k][c]] = (outer ? split * long : 0) + k * each)
+      for (let k = 1; k <= down; k++) (drop[leg[k][c]] = each), (this.fall[leg[k][c]] = (outer ? this.fall[leg[0][c]] : 0) + k * each)
     } })
   }
   // How far it stands out at most when it is hung, for how far down: what is wider than that begins in folds.
@@ -185,7 +193,7 @@ export class Legs extends Drape {
   }
   // The cloth of each leg stays on its own side of the middle between them.
   aside() {
-    const { at, sides, down, middle, gap, drop, net: { pinned } } = this, q = (HALF / 2) * 3, w = q * 3
+    const { at, sides, split, down, middle, gap, drop, net: { pinned } } = this, q = (HALF / 2) * 3, w = q * 3
     let x = at[w] - at[q], y = at[w + 1] - at[q + 1], z = at[w + 2] - at[q + 2]
     const l = 1 / (hypot(x, y, z) || 1)
     ;(x *= l), (y *= l), (z *= l)
@@ -198,24 +206,29 @@ export class Legs extends Drape {
       let X = at[0] - at[f], Y = at[1] - at[f + 1], Z = at[2] - at[f + 2]
       const d = X * x + Y * y + Z * z, m = 1 / (hypot(X -= x * d, Y -= y * d, Z -= z * d) || 1)
       ;(X *= m), (Y *= m), (Z *= m)
-      // Loose cloth goes straight across the hollow in the middle of the back, down to where the legs begin.
-      if (loose > 0) for (let r = 1; r <= this.split; r++) {
-        const row = this.ring_[r], a = row[AROUND - FLAT] * 3, b = row[FLAT] * 3, by = 0.6 * loose * min(1, (this.split + 1 - r) / 3)
-        const p = at[a] * X + at[a + 1] * Y + at[a + 2] * Z, q = at[b] * X + at[b + 1] * Y + at[b + 2] * Z
-        for (let c = 1 - FLAT; c < FLAT; c++) {
-          const i = row[(c + AROUND) % AROUND] * 3, off = (p + ((q - p) * (c + FLAT)) / (2 * FLAT) - at[i] * X - at[i + 1] * Y - at[i + 2] * Z) * by
-          if (off > 0) (at[i] += X * off), (at[i + 1] += Y * off), (at[i + 2] += Z * off)
-          // Evenly, so that none of it lies over the rest.
-          const t = (c + FLAT) / (2 * FLAT), aside = ((at[a] * (1 - t) + at[b] * t - at[i]) * x + (at[a + 1] * (1 - t) + at[b + 1] * t - at[i + 1]) * y + (at[a + 2] * (1 - t) + at[b + 2] * t - at[i + 2]) * z) * by
-          at[i] += x * aside, at[i + 1] += y * aside, at[i + 2] += z * aside
+      // Loose cloth goes straight across the hollow in the middle of the back, down to where the bottom is furthest out. From there the seam turns
+      // in under it, to where the legs begin, in a curve that goes on between them.
+      if (loose > 0) {
+        const { full } = this, base = spot[0] * X + spot[1] * Y + spot[2] * Z, out = (i) => at[i * 3] * X + at[i * 3 + 1] * Y + at[i * 3 + 2] * Z, most = out(this.ring_[full][0]) - base
+        for (let r = 1; r <= split; r++) {
+          const row = this.ring_[r], a = row[AROUND - FLAT] * 3, b = row[FLAT] * 3, p = out(row[AROUND - FLAT]), q = out(row[FLAT])
+          const t = max(0, (r - full) / (split - full)), curve = base + most * (1 - (1 - TURN) * t * t)
+          for (let c = 1 - FLAT; c < FLAT; c++) {
+            const i = row[(c + AROUND) % AROUND] * 3, s = (c + FLAT) / (2 * FLAT), near = 1 - (c / FLAT) ** 2, now = out(i / 3)
+            const off = r <= full ? max(0, p + (q - p) * s - now) * 0.6 * loose : (curve - now) * 0.5 * near * loose
+            at[i] += X * off, at[i + 1] += Y * off, at[i + 2] += Z * off
+            // Evenly, so that none of it lies over the rest.
+            const by = 0.6 * loose * min(1, (split + 1 - r) / 3), aside = ((at[a] * (1 - s) + at[b] * s - at[i]) * x + (at[a + 1] * (1 - s) + at[b + 1] * s - at[i + 1]) * y + (at[a + 2] * (1 - s) + at[b + 2] * s - at[i + 2]) * z) * by
+            at[i] += x * aside, at[i + 1] += y * aside, at[i + 2] += z * aside
+          }
         }
-      }
-      // Behind, a leg hangs down from there, and its inner corner does not turn in under it.
-      if (loose > 0) for (let s = 0; s < 2; s++) for (let c = 0; c < 5; c++) {
-        const col = s ? HALF - c : c, o = sides[s][0][col] * 3, from = at[o] * X + at[o + 1] * Y + at[o + 2] * Z
-        for (let k = 1; k <= down; k++) {
-          const i = sides[s][k][col] * 3, off = (from - 0.2 * k * this.long - at[i] * X - at[i + 1] * Y - at[i + 2] * Z) * 0.4 * loose * (1 - c / 5)
-          if (off > 0) (at[i] += X * off), (at[i + 1] += Y * off), (at[i + 2] += Z * off)
+        // The inner corners of a leg, behind and in front, hang down from there: they neither stand out nor turn in. In front that is so on
+        // straight legs only: with bent knees, as on skis, cloth there goes forward with the thighs, unless wind blows against it (`blown`).
+        for (let s = 0; s < 2; s++) for (let c = 0; c < 5; c++) {
+          for (const front of this.blown || reach > 0.5 ? [0, 1] : [0]) for (let k = 1, col = s ^ front ? HALF - c : c, from = out(sides[s][0][col]); k <= down; k++) {
+            const i = sides[s][k][col] * 3, off = (from + (front ? 0.1 : -0.15) * k * this.long - out(i / 3)) * 0.4 * loose * (1 - c / 5)
+            at[i] += X * off, at[i + 1] += Y * off, at[i + 2] += Z * off
+          }
         }
       }
       // Tight cloth goes into the cleft and to the middle of it, but free to go up and down along it.
@@ -234,6 +247,11 @@ export class Legs extends Drape {
         even(at, p, a, b, gap[i] + gap[row[(c + LOOP - 1) % LOOP]], by * 0.5)
         if (under) even(at, p, above[c] * 3, under[c] * 3, drop[i] + drop[under[c]], by * 0.5)
       }
+    }
+    // Nor does the seam, which is one curve from front to back.
+    if (loose > 0) for (let j = 0; j < INNER; j++) if (this.seam[j] >= pinned) {
+      const i = this.seam[j], a = this.seam[j - 1] ?? this.ring_[split][HALF], b = this.seam[j + 1] ?? this.ring_[split][0]
+      even(at, i * 3, a * 3, b * 3, gap[i] * 2, 0.5 * loose)
     }
     // The seam between the legs does not get caught on one of them.
     const o = middle[0] * 3, near = at[o] * x + at[o + 1] * y + at[o + 2] * z
@@ -260,9 +278,9 @@ export class Legs extends Drape {
     if (this.hungAs && this.wider(this.hungAs)) this.hung = false
     this.lengths()
     const { gap, wide, kit, laid, split, down, long, ring_: ring, seam, sides, from, to, rows, fork, how } = this, R = kit.rest.array
-    // The fullness is at the sides. In the middle of the back, and less so in front, cloth goes straight across, so that no fold falls into the cleft.
+    // The fullness is at the sides. In the middle of the back and of the front cloth goes straight across, so that no fold falls into the cleft.
     this.flat = (r) => {
-      const snug = min(wide[r], max(wide[0], (min(this.body, wide[0] * AROUND + 2.5 * r * long) / AROUND) * 0.97)), share = (c) => max(1 - ease(5, 14, min(c, AROUND - c)), 0.6 * (1 - ease(3, 9, abs(c - HALF)))) * (1 - how.tight), all = Array.from({ length: AROUND }, (_, c) => share(c)), sum = all.reduce((a, b) => a + b, 0)
+      const snug = min(wide[r], max(wide[0], (min(this.body, wide[0] * AROUND + 2.5 * r * long) / AROUND) * 0.97)), share = (c) => max(1 - ease(5, 14, min(c, AROUND - c)), 0.9 * (1 - ease(4, 11, abs(c - HALF)))) * (1 - how.tight), all = Array.from({ length: AROUND }, (_, c) => share(c)), sum = all.reduce((a, b) => a + b, 0)
       return all.map((s) => mix(wide[r] + ((wide[r] - snug) * sum) / (AROUND - sum), snug, s))
     }
     ring.forEach((row, r) => {
@@ -287,8 +305,8 @@ export class Legs extends Drape {
     const ends = (up) => {
       const y = mix(hem, height, up), own = deep(y)
       return [0, 1].map((c) => {
-        const w = mix(own[c], max(own[c], ...above.map((e) => e[c])) + min(0.04, (more / (2 * PI)) * max(0, 0.8 - y) * 0.4), loose)
-        return (max(w, quarter(w, h * up)) * 1.005) / (MID + 1)
+        const w = mix(own[c], (c ? max(own[c], ...above.map((e) => e[c] * TURN)) : own[c]) + 0.004 + min(0.02, (more / (2 * PI)) * max(0, 0.8 - y) * 0.2), loose)
+        return (max(w, quarter(w, h * up)) * mix(1.005, 0.85, loose)) / (MID + 1)
       })
     }, first = ends(1)
     seam.forEach((i, j) => (gap[i] = first[j < MID ? 0 : 1]))
@@ -304,9 +322,9 @@ export class Legs extends Drape {
     }
   }
   take(other) {
-    // Cut much lower or higher between the legs, or much wider or narrower, than when it was last hung, it is hung anew.
-    const { drop, tight } = this.how, as = other.hungAs
-    if (!as || abs(as.drop - drop) > 0.012 || abs(as.tight - tight) > 0.25 || this.wider(as)) return this
+    // Cut much lower or higher between the legs, or much longer, shorter, wider or narrower, than when it was last hung, it is hung anew.
+    const { drop, tight, inseam } = this.how, as = other.hungAs
+    if (!as || abs(as.drop - drop) > 0.012 || abs(as.inseam - inseam) > 0.04 || abs(as.tight - tight) > 0.25 || this.wider(as)) return this
     this.hungAs = as
     return super.take(other)
   }
@@ -341,10 +359,12 @@ export class Legs extends Drape {
     strands(this).forEach((list, n) => {
       const line = theirs[n]
       list.forEach((i, r) => {
-        const down = r * this.long + (n < AROUND + 2 ? lower : 0), at = max(0, down / other.long), above = max(0, -down), a = min(line.length - 2, Math.floor(at)), s = at - a
+        const down = r * this.long + (n < AROUND + 2 ? lower : 0), at = max(0, down / other.long), above = max(0, -down), a = min(line.length - 2, Math.floor(at)), s = min(1, at - a)
+        // What is longer than it was goes on the way that the cloth above it goes, and not that of the hem, which may be turned up.
+        const past = max(0, at - line.length + 1) * other.long, e = line[line.length - 1] * 3, o = line[max(0, line.length - 6)] * 3, way = past ? past / (hypot(other.at[e] - other.at[o], other.at[e + 1] - other.at[o + 1], other.at[e + 2] - other.at[o + 2]) || 1) : 0
         for (let c = 0; c < 3; c++) {
           const p = other.at[line[a] * 3 + c], q = other.at[line[a + 1] * 3 + c]
-          this.at[i * 3 + c] = p + (q - p) * s + (c === 1 ? (n < AROUND + 2 ? above : up) : 0)
+          this.at[i * 3 + c] = p + (q - p) * s + (past ? (other.at[e + c] - other.at[o + c]) * way : 0) + (c === 1 ? (n < AROUND + 2 ? above : up) : 0)
         }
       })
     })
@@ -356,11 +376,11 @@ export class Legs extends Drape {
   // points is on a curve through four of those, or between two such curves, one of which is the row above.
   drawn() {
     const { split, down, rows, ring_: ring, sides, from, to, top } = this, index = [], rest = [], cut = [], ids = [], known = new Map(), curves = [], blend = []
-    // Both legs have to draw the same line from the front and the back to the seam between them. It goes on from what is above there.
-    const ends = new Map([[ring[split][HALF], ring[split - 1][HALF]], [ring[split][0], ring[split - 1][0]]]), sewn = new Set(this.seam)
     const curve = (list, k, f) => {
-      const n = list.length, a = list[k % n], b = list[(k + 1) % n], key = f ? a + ' ' + b + ' ' + f : '' + a
-      if (!known.has(key)) known.set(key, curves.length), curves.push(f ? [sewn.has(b) && ends.has(a) ? ends.get(a) : list[(k + n - 1) % n], a, b, sewn.has(a) && ends.has(b) ? ends.get(b) : list[(k + 2) % n], f / FINE] : [a, a, a, a, 0])
+      const n = list.length, a = list[k % n], b = list[(k + 1) % n], key = f ? a + ' ' + b + ' ' + f : '' + a, back = b + ' ' + a + ' ' + (FINE - f)
+      // The seam between the legs is the same for both, but the other way around for one of them.
+      if (f && known.has(back)) return known.get(back)
+      if (!known.has(key)) known.set(key, curves.length), curves.push(f ? [list[(k + n - 1) % n], a, b, list[(k + 2) % n], f / FINE] : [a, a, a, a, 0])
       return known.get(key)
     }
     // Folds end before the seams in the middle of the front and of the back, and there are none between the legs.

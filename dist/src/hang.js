@@ -12,7 +12,7 @@ import { reach, hemline, cropped, shorts } from './look.js'
 import { clamp, mix, smooth, min, max, sin, cos, PI } from './math.js'
 
 const KIND = 7, BAND = 0.033, OFF = 0.0085 // what suit.js paints on it; how high the waistband is, and how far the cloth is off the skin (m)
-const WEIGHT = { denim: 0.75, ripstop: 0.25, silk: 0.15 } // cloth below 0.35 flutters
+const WEIGHT = { denim: 0.75, ripstop: 0.25, silk: 0.2 } // cloth below 0.35 flutters
 
 /** Where it begins, where it hangs from and where it ends, on the average body (m); and how it is cut. */
 export function plan(kit, joints, waist) {
@@ -275,13 +275,14 @@ export class Swaying {
       dt = min(dt, 0.05)
       this.time += dt
       // Around each leg shorts catch less air than a skirt.
-      const airy = drape.split ? 0.35 : 1
+      drape.blown = true
+      const airy = drape.split ? 0.35 - 0.2 * drape.flutter : 1
       flip(force.copy(felt.force)).multiplyScalar(airy)
       force.y = min(0, force.y)
       // On a slope it hangs straight down, and in a flip towards the feet.
       flip(to.copy(felt.below))
       force.addScaledVector(to.set(to.x, to.y + 1, to.z), drape.pull * smooth(0.45, 0.8, 1 - to.y))
-      const { speed: S } = drape, t = this.time, gust = (drape.split ? 0.6 : 0.9) * min(1, felt.gust * 9)
+      const { speed: S } = drape, t = this.time, gust = (drape.split ? 0.6 : 0.9) * (1 - drape.flutter) * min(1, felt.gust * 9) // very light cloth flutters by itself
       for (let i = drape.net.pinned; i < n; i++) {
         const low = air[i * 2], turn = air[i * 2 + 1], wave = gust * low * sin(t * 13 + turn * 4 - low * 5)
         S[i * 3] += (force.x * low - sin(turn) * wave) * dt, S[i * 3 + 1] += force.y * low * dt, S[i * 3 + 2] += (force.z * low - cos(turn) * wave) * dt

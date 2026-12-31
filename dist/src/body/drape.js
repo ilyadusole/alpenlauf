@@ -352,7 +352,7 @@ export class Drape {
     for (let n = 0; n < AROUND * 3; n++) now[n % 3] += pin[n] / AROUND
     this.clock = (this.clock ?? 0) + time
     this.wind = (this.wind ?? 0) + (min(3, this.rush ?? 0) - (this.wind ?? 0)) * min(1, time * 5)
-    return flutter * (3.5 + 7 * this.wind)
+    return flutter * (5 + 7.5 * this.wind)
   }
   // Whether two points are so close in the net that nothing has to keep them apart.
   beside(i, k) {
