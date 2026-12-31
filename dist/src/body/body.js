@@ -979,7 +979,7 @@ export class Body extends T.Group {
     if (this.clothes?.visible && this.cords) join(this.clothes, this.cords.filter((c) => c?.visible))
     for (const name in this.ties ?? {}) {
       const mesh = this.ties[name], knot = this.clothes?.geometry.userData.knots?.[name], seen = 1 - this.through.value
-      mesh.visible = !!knot && this.clothes.visible && seen > 0.2
+      mesh.visible = !!knot && !knot.under && this.clothes.visible && seen > 0.2
       if (!mesh.visible) continue
       if (mesh.material.transparent !== seen < 1) (mesh.material.transparent = seen < 1), (mesh.material.needsUpdate = true)
       mesh.material.opacity = seen

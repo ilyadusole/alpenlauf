@@ -284,7 +284,7 @@ function fur(g, long, layers) {
 function clear(body, least, g, close) {
   if (!close) return g
   const { position: { array: P }, normal: { array: N } } = body.mesh.geometry.attributes, CELL = 0.014, cells = new Map(), key = (x, y, z) => (Math.floor(x / CELL) + 512) * 1048576 + (Math.floor(y / CELL) + 512) * 1024 + Math.floor(z / CELL) + 512
-  const { position: Q } = g, high = body.clothes?.visible ? beneath(body.kit, body.clothes.geometry, null, P, N) : null
+  const { position: Q } = g, high = body.clothes?.visible ? beneath(body.kit, body.clothes.geometry, body.ways, P, N) : null
   let low = 9, top = -9
   for (let i = 1; i < Q.length; i += 3) (low = min(low, Q[i])), (top = max(top, Q[i]))
   for (let i = 0; i < P.length / 3; i++) {
@@ -321,7 +321,7 @@ export function cloth(body, kit, only = () => true, fine = 2) {
   make('socks', kit.socks !== 'none' && bare(kit), sockTop(kit), fit === 'leggings', kit.under, kit.tights, kit.baseLegs)
   make('warmers', warm(kit), warmTop(kit), kit.socks, fit === 'leggings')
   if (warm(kit) && fluff(kit) > 0.001 && list.at(-1)?.wear[0] === KNIT) list.push(fur(list.at(-1), fluff(kit), fine > 1 ? 11 : 4))
-  make('jacket', cut !== 'none', ...coat)
+  make('jacket', cut !== 'none', ...coat, kit.under, kit.under !== 'thermals' && [kit.swimTop, kit.swimEdge, kit.swimBack, kit.swimHold])
   make('hands', hands !== 'none', hands)
   make('neck', neck !== 'none', neck)
   make('straps', back !== 'none', ...coat)
@@ -457,7 +457,7 @@ function cutters(body, kit, fine) {
       folds: ([x, , z], t) => 0.0125 * slouch(atan2(abs(x) - mix(0.1, 0.179, t), z - 0.01) + (x < 0 ? 2.1 : 0), (low - t) * LEG) * smooth(0, 0.03, (low - t) * LEG),
     })
   },
-  jacket: () => garment(s, JACKET, {
+  jacket: () => clear(body, 0.002, garment(s, JACKET, {
     // A shirt hangs free. Others are gathered at the hem and at the wrists.
     stuff: puffy ? null : coat, held: (i, d) => (light ? (arm(i) ? 0 : smooth(1.3, 1.4, rest[i * 3 + 1])) : max(tight(d), arm(i) ? 0 : max(smooth(hem + 0.052, hem + 0.012, rest[i * 3 + 1]), smooth(1.37, 1.42, rest[i * 3 + 1])))),
     inside: (i, rest, limb) => min(arm(i) ? 1 : rest[i * 3 + 1] - hem, (light ? 1.425 : kit.neck === 'scarf' ? 1.42 : 1.436) - max(0, rest[i * 3 + 2]) * (light ? 0.24 : 0.1) - rest[i * 3 + 1], arm(i) ? (cuff - limb[i * 3]) * ARM : 1, tank ? scoop(rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2]) : 1),
@@ -474,7 +474,7 @@ function cutters(body, kit, fine) {
         if (free >= 0) (hold[k] -= off), (hold[free] += off), (bone[free] = hips)
       }
     },
-  }),
+  }), light && kit.under !== 'thermals'),
   hands: () => garment(s, GLOVES, { inside: (i, rest, limb) => (arm(i) ? (limb[i * 3] - 0.9) * ARM : -1), off: () => (mitts ? 0.02 : 0.009), least: () => (mitts ? 0.01 : 0.006), rounds: mitts ? 9 : 2, fine: fine > 1 ? 1 : 0, folds: () => 0 }),
   neck: () => cowl(s, body, kit.neck === 'scarf', fine > 1 ? 1 : 0),
   straps: (pieces) => straps(s, body, pieces),
@@ -705,6 +705,7 @@ export function skier(body, look) {
     f.pos.push(-p.x, p.y, -p.z), f.nor.push(-q.x, q.y, -q.z), f.col.push(...colour), f.kind.push(kind), f.bones.push(a[0], b[0]), f.weight.push(a === b ? 0 : b[1] / (a[1] + b[1]))
   }
   const start = () => f.kind.length
+  let skirt = null
   for (const g of pieces) {
     const base = start()
     f.parts.push([f.index.length, 1])
@@ -718,7 +719,9 @@ export function skier(body, look) {
       to.fromArray(f.pos, n * 3)
       f.pos.length -= 3, f.nor.length -= 3, f.col.length -= 3, f.kind.length--, f.bones.length -= 2, f.weight.length--
       return all
-    }, g = baked(body, kit, waistline(kit), joint, spot)
+    }, g = baked(body, kit, waistline(kit), joint, spot, padding(body, kit))
+    skirt = [base, base + g.thigh.length, hemOf(g.position)]
+    f.skirt = g.live
     f.parts.push([f.index.length, 1])
     for (const v of g.index) f.index.push(base + v)
     for (const v of g.position) f.pos.push(v)
@@ -825,8 +828,17 @@ export function skier(body, look) {
       }
     }
   }
+  // Legs move a little within a skirt that is baked in. What it hides of them is slimmer, so that nothing comes through.
+  if (skirt) {
+    const [from, to, low] = skirt, legs = [boneIndex.thighL, boneIndex.thighR, boneIndex.shinL, boneIndex.shinR], hip = joint.thighL[1]
+    for (let i = 0; i < f.kind.length; i++) {
+      if ((i >= from && i < to) || !legs.includes(f.bones[i * 2])) continue
+      const y = f.pos[i * 3 + 1], much = 0.014 * smooth(low + 0.004, low + 0.05, y) * smooth(hip + 0.04, hip - 0.06, y)
+      for (let c = 0; c < 3; c++) f.pos[i * 3 + c] -= f.nor[i * 3 + c] * much
+    }
+  }
   const g = f.geometry(), n = f.kind.length, list = (name) => g.attributes[name].array
-  return { cover: kit.cover, joints: joint, tall: body.tall + stand.up, position: list('position'), normal: list('normal'), aPaint: list('aPaint'), aBones: Uint8Array.from(f.bones), aWeight: Uint8Array.from(f.weight, (w) => Math.round(w * 255)), aRest: Float32Array.from(rest), aWear: Float32Array.from(wear), index: n > 65535 ? Uint32Array.from(f.index) : Uint16Array.from(f.index) }
+  return { cover: kit.cover, skirt: f.skirt, joints: joint, tall: body.tall + stand.up, position: list('position'), normal: list('normal'), aPaint: list('aPaint'), aBones: Uint8Array.from(f.bones), aWeight: Uint8Array.from(f.weight, (w) => Math.round(w * 255)), aRest: Float32Array.from(rest), aWear: Float32Array.from(wear), index: n > 65535 ? Uint32Array.from(f.index) : Uint16Array.from(f.index) }
 }
 /** Whether a point of the hair is under the helmet or the hat, which leave no room for it. */
 export function capped(body, kit) {
@@ -843,6 +855,20 @@ export function rebuild(d) {
   set('position', 3), set('normal', 4, true), set('aPaint', 4, true), set('aBones', 2), set('aWeight', 1, true), set('aRest', 3), set('aWear', 4)
   g.setIndex(new T.BufferAttribute(d.index, 1))
   return g
+}
+
+// Where the lowest part of a skirt begins.
+const hemOf = (P) => P.filter((_, i) => i % 3 === 1).sort((a, b) => a - b)[Math.floor(P.length / 30)]
+/** How thick that is what is worn under a skirt, for each point of the skin (m). */
+export function padding(body, kit) {
+  const { kit: K } = body, { position: { array: P }, normal: { array: N } } = body.mesh.geometry.attributes, J = (k) => K.joints[K.boneAt[k]].y, hip = J('LeftUpLeg'), knee = J('LeftLeg'), foot = J('LeftFoot'), R = K.rest.array
+  const out = body.clothes?.visible ? beneath(K, body.clothes.geometry, body.ways, P, N) : new Float32Array(K.count), socks = kit.socks !== 'none' && bare(kit) ? sockTop(kit) : 9, wool = warm(kit) ? warmTop(kit) : 9
+  for (let i = 0; i < K.count; i++) {
+    const y = R[i * 3 + 1], t = y > knee ? (0.5 * (hip - y)) / (hip - knee) : 0.5 + (0.5 * (knee - y)) / (knee - foot)
+    if (y > hip + 0.05 || K.part[i] === 1) continue
+    out[i] += max(0.0065 * smooth(socks - 0.05, socks - 0.01, t), (0.014 + fluff(kit)) * smooth(wool - 0.05, wool - 0.01, t))
+  }
+  return out
 }
 
 /** Leaves out what the clothes hide of the body, its underlayers and its hair, so that nothing pokes through. Without `kit` all of it is back. */
@@ -875,4 +901,27 @@ export function tuck(body, kit) {
   thin(body.mesh.geometry, K.lods[0], hidden)
   thin(body.clothes?.geometry, whole(body.clothes?.geometry), hidden)
   thin(body.locks?.geometry, whole(body.locks?.geometry), kit && capped(body, kit))
+  // The cords and bows of a bikini follow the pose, so what they lie on says where they are.
+  const knots = body.clothes?.geometry.userData.knots, cords = (body.cords || []).filter((c) => c?.geometry.index)
+  for (const knot of Object.values(knots || {})) knot.under = !!kit && hidden(knot.at.x, knot.at.y, knot.at.z)
+  if (!cords.length) return
+  const S = body.mesh.geometry.attributes.position.array, CELL = 0.03, near = new Map(), key = (x, y, z) => (Math.floor(x / CELL) + 512) * 1048576 + (Math.floor(y / CELL) + 512) * 1024 + Math.floor(z / CELL) + 512
+  if (kit) for (let i = 0; i < K.count; i++) {
+    if (K.part[i] === 1 || K.eye[i]) continue
+    const p = body.mesh.getVertexPosition(i, new T.Vector3()), k = key(p.x, p.y, p.z), one = [p.x, p.y, p.z, +hidden(S[i * 3], S[i * 3 + 1], S[i * 3 + 2])]
+    near.has(k) ? near.get(k).push(one) : near.set(k, [one])
+  }
+  for (const { geometry: g } of cords) {
+    const seen = new Map(), under = (x, y, z) => {
+      const id = `${x},${y},${z}`
+      if (seen.has(id)) return seen.get(id)
+      let least = 9, is = 0
+      for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) for (const [u, v, w, h] of near.get(key(x + a * CELL, y + b * CELL, z + c * CELL)) || []) {
+        const d = (x - u) ** 2 + (y - v) ** 2 + (z - w) ** 2
+        if (d < least) (least = d), (is = h)
+      }
+      return seen.set(id, is), is
+    }
+    thin(g, whole(g), under)
+  }
 }

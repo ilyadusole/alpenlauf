@@ -4,9 +4,11 @@ import { Solids, solidMaterial, depthMaterial } from './solids.js'
 import { Skeleton, boneIndex } from './skeleton.js'
 import { dress, LENS } from './wardrobe.js'
 import { rebuild } from './tailor.js'
+import { Swaying, Recorded } from './hang.js'
 import { suitUniforms, dye } from './suit.js'
 import { clamp, mix, ease, sin, cos, abs, min, max, PI, TAU, atan2, turnTo, hypot, random } from './math.js'
 
+const ROUND = new T.Matrix4().makeRotationY(PI) // the cloth faces the other way
 // Your skier: one mesh, dressed from an outfit, that follows the bones of a skeleton.
 export class Skier {
   constructor(stage, world, outfit) {
@@ -27,9 +29,13 @@ export class Skier {
     this.lens.frustumCulled = false
     this.lens.matrixAutoUpdate = false
     this.lens.renderOrder = 6
+    // A skirt that moves, if that is wanted: it is a mesh of its own.
+    this.skirt = new T.Mesh(new T.BufferGeometry(), solidMaterial({ shine: 0.22, cap: 0, suit: this.suit, double: true }))
+    this.skirt.frustumCulled = this.skirt.matrixAutoUpdate = false
     this.outfit = outfit
     this.dress(outfit)
-    stage.scene.add(this.mesh, this.lens)
+    stage.scene.add(this.mesh, this.lens, this.skirt)
+    stage.cast(this.skirt, depthMaterial(), null)
     stage.cast(this.mesh, depthMaterial(this.skeleton.uniform), null)
     this.scarfPoints = Array.from({ length: 7 }, () => new T.Vector3())
     this.#scarf()
@@ -37,22 +43,32 @@ export class Skier {
   dress(o) {
     this.outfit = o
     this.#wear(dress(o))
+    this.#sway(null)
     this.skeleton.fit()
     this.scarfless = false
     if (this.scarf) this.scarf.material.uniforms.uColour.value.set(o.scarf)
   }
   // Someone from the designer: `made` is what tailor.js made of them, and `kit` their clothes.
   become(made, kit) {
-    this.#wear(rebuild(made))
+    const sways = !!made.skirt && this.stage.quality.sway
+    this.#wear(rebuild(made), sways)
     this.skeleton.fit(made.joints)
+    this.#sway(sways ? made.skirt : null)
     dye(this.suit, { ...kit, cover: made.cover })
     this.scarfless = kit.neck !== 'scarf'
     this.scarf.material.uniforms.uColour.value.set(kit.scarf)
     this.show(this.mesh.visible)
   }
-  #wear(g) {
-    const paint = g.attributes.aPaint.array, all = g.index.array, plain = [], lenses = []
-    for (let i = 0; i < all.length; i += 3) (paint[all[i] * 4 + 3] === LENS * 85 ? lenses : plain).push(all[i], all[i + 1], all[i + 2])
+  #sway(live) {
+    this.sway?.dispose()
+    this.sway = live && new (this.stage.quality.sway === 'live' ? Swaying : Recorded)(live, this.skeleton)
+    this.skirt.visible = !!live && this.mesh.visible
+    if (live) this.skirt.geometry = this.sway.geometry
+  }
+  // `sways`: without the skirt that is baked in.
+  #wear(g, sways) {
+    const wear = g.attributes.aWear?.array, paint = g.attributes.aPaint.array, all = g.index.array, plain = [], lenses = []
+    for (let i = 0; i < all.length; i += 3) if (!sways || wear[all[i] * 4] !== 7) (paint[all[i] * 4 + 3] === LENS * 85 ? lenses : plain).push(all[i], all[i + 1], all[i + 2])
     const pane = new T.BufferGeometry()
     for (const [name, a] of Object.entries(g.attributes)) pane.setAttribute(name, a)
     pane.setIndex(lenses)
@@ -112,6 +128,11 @@ export class Skier {
     // All of the head in one point, inside the chest.
     this.gone.makeScale(0, 0, 0).setPosition(this.inside.setFromMatrixPosition(chest.matrixWorld))
     this.#wave(min(dt, 0.05), wind, s.speed < 3)
+    if (this.sway) {
+      this.sway.follow(dt, [s.vx || 0, s.vy || 0, s.vz || 0], [wind.x, 0, wind.z], this.skeleton.p, s.speed)
+      this.skirt.matrix.copy(this.skeleton.root.matrixWorld).multiply(ROUND)
+      this.skirt.matrixWorld.copy(this.skirt.matrix)
+    }
   }
   // `own`: seen through their own eyes.
   show(on, own = false) {
@@ -119,6 +140,7 @@ export class Skier {
     for (const name of ['neck', 'head']) this.seen.value[boneIndex[name]] = own ? this.gone : this.skeleton.uniform.value[boneIndex[name]]
     this.mesh.visible = on
     this.lens.visible = on && !own
+    this.skirt.visible = on && !!this.sway
     this.scarf.visible = on && !own && !this.scarfless
   }
 }

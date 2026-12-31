@@ -19,9 +19,11 @@ export const POSES = {
 }
 const ROUND = new T.Matrix4().makeRotationY(PI) // the game's skier faces the other way
 
+/** Moves a skeleton on by `dt`, for someone on even snow whose skiing `state` describes. */
+export const move = (skeleton, state, time, dt) => skeleton.pose({ ...EVEN, time, ...state }, { sharp: false }, dt, null)
 /** Puts a skeleton into the pose of gliding. */
 export function glide(skeleton) {
-  for (let i = 0; i < 120; i++) skeleton.pose({ ...EVEN, time: i / 60, ...POSES.glide[1](0) }, { sharp: false }, 1 / 60, null)
+  for (let i = 0; i < 120; i++) move(skeleton, POSES.glide[1](0), i / 60, 1 / 60)
 }
 
 export class Stance {

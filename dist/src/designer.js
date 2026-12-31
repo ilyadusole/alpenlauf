@@ -6,7 +6,7 @@ import { FIGURES } from './body/figures.js'
 import { FACES } from './body/face.js'
 import { bustOf } from './body/bust.js'
 import { Hang } from './hang.js'
-import { sew, skier, standing, frame, sticks, tuck, measured, waistline } from './tailor.js'
+import { sew, skier, standing, frame, sticks, tuck, measured, waistline, padding } from './tailor.js'
 import { scrollBar } from './scroll-bar.js'
 import { Stance, POSES } from './stance.js'
 import { suitMaterials } from './suit.js'
@@ -159,7 +159,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     }
     // The skirt really hangs.
     const old = hang
-    hang = k?.fit === 'skirt' ? new Hang(body, k, waistline(k), old) : null
+    hang = k?.fit === 'skirt' ? new Hang(body, k, waistline(k), old, padding(body, k)) : null
     if (hang) skirt.geometry = hang.geometry
     skirt.visible = !!hang
     old?.dispose()

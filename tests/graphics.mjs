@@ -7,8 +7,9 @@ assert.equal(new Set(used).size, used.length, 'no two settings change the same t
 for (const tier of Object.keys(TIERS)) for (const touch of [false, true]) {
   // Nothing picked: the level as it is.
   const plain = quality(tier, {}, touch), t = TIERS[tier]
-  for (const k of Object.keys(t)) if (k !== 'dig' && k !== 'samples') assert.deepEqual(plain[k], t[k], `${tier} ${k}`)
+  for (const k of Object.keys(t)) if (k !== 'dig' && k !== 'samples' && k !== 'sway') assert.deepEqual(plain[k], t[k], `${tier} ${k}`)
   assert.equal(plain.most, t.pixels)
+  assert.equal(plain.sway, tier === 'high' && !touch ? 'live' : 'recorded')
   assert.equal(plain.dig, touch ? 1024 : t.dig)
   assert.equal(plain.samples, touch ? (tier === 'high' ? 2 : 0) : t.samples)
   for (const part of Object.keys(PARTS)) for (const level of Object.keys(levels(part, touch))) {

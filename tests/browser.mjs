@@ -693,14 +693,14 @@ const tests = [
       await Promise.all([page.waitForEvent('domcontentloaded'), page.click(id)])
       await ready()
     }
-    const parts = ['sharp', 'smooth', 'shadows', 'ground', 'trees', 'air']
+    const parts = ['sharp', 'smooth', 'shadows', 'ground', 'trees', 'air', 'cloth']
     await dropIn(page)
     await run(page, 40)
     await page.keyboard.press('KeyP')
     const x = await page.evaluate(() => lauftal.p.x)
     assert.ok(await page.isHidden('#parts'))
     await page.click('#own summary')
-    assert.deepEqual(await pressed(), Object.fromEntries(parts.map((k) => [k, 'low'])))
+    assert.deepEqual(await pressed(), { ...Object.fromEntries(parts.map((k) => [k, 'low'])), cloth: 'medium' })
     assert.ok(await page.isHidden('#useown') && await page.isHidden('#dropown'))
     // Picked and put back: nothing to use.
     await page.click('[data-part=trees][data-level=high]')
@@ -712,7 +712,7 @@ const tests = [
     await again('#useown')
     assert.ok(await page.isVisible('#parts') && await page.isVisible('#dropown') && await page.isHidden('#useown'))
     assert.deepEqual(await pressed(), Object.fromEntries(parts.map((k) => [k, 'high'])))
-    assert.equal(await page.textContent('#changed'), '6 changed')
+    assert.equal(await page.textContent('#changed'), '7 changed')
     assert.equal(await page.getAttribute('#pause [data-tier=low]', 'aria-pressed'), 'true')
     const now = await page.evaluate(() => {
       const { stage, p } = lauftal, { quality: q } = stage
@@ -1472,9 +1472,41 @@ const tests = [
       tap('[data-is=poses] button', 'Stand')
       const made = skier(room.body, room.look), of = made.aWear.filter((k, i) => i % 4 === 0 && k === 7).length
       skirts.push(of > 300 && of < 3000, made.position.every(Number.isFinite))
+      // On the mountain it is a blend of what was recorded, or really hangs. Either way it goes along with the skier.
+      const people = lauftal.skier, shown = people.mesh.visible, { quality } = lauftal.stage, kept = quality.sway, { base, moves } = made.skirt.few.shapes
+      skirts.push(moves.length === 11 && [base, ...moves].every((m) => m.length === base.length && m.every(Number.isFinite)))
+      for (const sway of ['', 'recorded', 'live']) {
+        quality.sway = sway
+        people.become(made, room.look.kit)
+        people.show(true)
+        const low = [0, 1].map((tuck) => {
+          for (let i = 0; i < 40; i++) people.pose({ ...lauftal.p, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: -15, speed: 15, edge: 0.5, tuck, air: false, crash: 0, rail: null, normal: [0, 1, 0], yaw: 0, time: i / 60 }, { sharp: false }, 1 / 60, { x: 0, z: 0 })
+          return sway ? people.skirt.geometry.attributes.position.array.reduce((m, v, i) => (i % 3 === 1 ? Math.min(m, v) : m), 9) : 0.3
+        })
+        skirts.push(people.skirt.visible === !!sway && low.every((y) => y > 0.1 && y < 0.7) && (!sway || low[0] !== low[1]))
+      }
+      people.show(shown)
+      quality.sway = kept
       tap('.things button', 'Shorts')
       room.wear()
       skirts.push(!room.hang && !room.skirt.visible)
+      // What clothes cover of the cords and bows of a bikini is left out.
+      const was = structuredClone(room.look.kit)
+      Object.assign(room.look.kit, room.ready('spring'), { under: 'swim', backTies: 'long', hipTies: 'long' })
+      room.go('outfit', 'under')
+      room.wear()
+      room.draw(9)
+      room.go('outfit', 'sets')
+      room.wear()
+      room.draw(9)
+      const { cords, ties } = room.body, chest = room.body.joints[room.body.kit.boneAt.Spine2].y, C = cords[0].geometry
+      const covered = [Array.from(C.index.array).filter((v) => C.attributes.position.getY(v) < chest).length + cords[1].geometry.index.count, ...['hip1', 'hip-1', 'band'].map((k) => ties[k].visible)]
+      room.look.kit = was
+      room.go('outfit', 'under')
+      room.wear()
+      room.draw(9)
+      room.go('outfit', 'sets')
+      room.wear()
       // The shortest top and thermals still cover the chest, whatever the body.
       const { surface, measured } = await import('./src/tailor.js'), { hemline, thermals } = await import('./src/look.js'), { DEFAULTS } = await import('./src/body/body.js'), covers = []
       for (const set of [{}, { bust: 2.4, bustGel: -1.2, bustSkin: -1.2, age: 80 }, { fat: 54, age: 80 }]) {
@@ -1501,7 +1533,7 @@ const tests = [
         poses[b] = [room.stance.much, ...room.stance.body.bone.Hips.position.toArray(), ...room.stance.body.bone.LeftLeg.quaternion.toArray()].every(Number.isFinite)
       }
       tap('[data-is=poses] button', 'Stand')
-      return { by, retro, back, plain, usual, baggy, poses, legs, covers, socks, skirts, under: room.look.kit.under, gl: room.renderer.getContext().getError() }
+      return { by, retro, back, plain, usual, baggy, poses, legs, covers, socks, skirts, covered, under: room.look.kit.under, gl: room.renderer.getContext().getError() }
     })
     // Held for five seconds, the button of the underlayers shows the rest of them; a short press does not.
     const under = page.locator('#designer [data-is=places] button', { hasText: 'Underlayers' }), offered = () => page.evaluate(() => [...document.querySelectorAll('#designer .things button')].some((b) => b.textContent.trim() === 'Bikini'))
@@ -1524,7 +1556,8 @@ const tests = [
     assert.equal(Object.keys(seen.by).length, 24)
     assert.deepEqual([seen.legs, seen.covers], [true, [true, true, true]], 'socks, leg warmers, and tops that cover')
     assert.ok(seen.socks[0] > 500 && seen.socks[1] < seen.socks[0] * 0.01, `${seen.socks[1]} of ${seen.socks[0]} points of the socks are under the skin`)
-    assert.deepEqual(seen.skirts, [true, true, true, true, true], 'skirts')
+    assert.deepEqual(seen.skirts, Array(9).fill(true), 'skirts')
+    assert.deepEqual(seen.covered, [0, false, false, false], 'a bikini under a T-shirt')
     assert.ok(seen.retro !== seen.back)
     assert.ok(seen.plain.includes('Sleeveless') && !seen.plain.includes('Bikini'))
     assert.deepEqual([seen.under, seen.gl], ['thermals', 0])

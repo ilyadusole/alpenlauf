@@ -169,7 +169,10 @@ attribute vec4 aPaint;
 attribute vec3 iTint;
 #endif
 #ifdef BONES
-uniform mat4 uBones[BONES]; attribute vec2 aBones; attribute float aWeight; attribute vec4 aWear;
+uniform mat4 uBones[BONES]; attribute vec2 aBones; attribute float aWeight;
+#endif
+#if defined(BONES) || defined(SUITED)
+attribute vec4 aWear;
 #endif
 varying vec3 vPos, vN, vColor, vLocal; varying float vKind;
 #ifdef SUITED
