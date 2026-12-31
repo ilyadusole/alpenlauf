@@ -11,6 +11,7 @@ import { CROTCH, OFF } from './cut.js'
 
 const { min, max, abs, hypot, cos, sin, sqrt, ceil, round, PI } = Math
 const HALF = AROUND / 2, INNER = 9, MID = 4, LOOP = HALF + 1 + INNER // points around half the body, and between the legs from front to back, of which the middle one is held
+const BACK = 30 // how far around from its middle the back reaches
 const APART = 0.006, FLAT = 6, EVEN = 4, TURN = 0.84, FINE = 3 // how far apart both sides are between the legs, how far from its middle the back is flat, how far around the corners cloth is kept even, how far out the seam still is where the legs begin, and how many points of the mesh there are for each of the net
 const mix = (a, b, t) => a + (b - a) * t, ease = (a, b, x) => ((x = min(1, max(0, (x - a) / (b - a)))), x * x * (3 - 2 * x)), v = new T.Vector3()
 
@@ -99,7 +100,9 @@ export class Legs extends Drape {
     // Where the middle of the seam hangs, and which way is down there.
     this.lowest = { spot: low.toArray(), way: c.toArray() }
     if (holds) low.toArray(to, this.seam[MID] * 3)
-    fork.legs.forEach((rows, s) => rows.forEach(({ near, far, share }, k) => {
+    this.thighs ??= [[], []]
+    fork.legs.forEach((rows, s) => rows.forEach(({ near, far, behind, share }, k) => {
+      this.thighs[s][k] = spot(behind, a).toArray()
       spot(near, a), spot(far, b)
       b.subVectors(a, b).normalize()
       a.addScaledVector(b, beneath)
@@ -165,10 +168,10 @@ export class Legs extends Drape {
     const high = (this.high_ = seam.map((_, j) => { const t = ((j + 1) / (MID + 1)) * (PI / 2); return low + (y - low) * (1 - sin(j <= MID ? t : PI - t)) }))
     // The skin that the inner seams go along: on the inside and the outside of each leg, at the level of each row.
     this.inside = (low - hem) / down
-    const R = kit.rest.array, x = ([i, j, s]) => R[i * 3] * (1 - s) + R[j * 3] * s, each = ((low - hem) / down) * (((from - to) / rows) / long)
+    const R = kit.rest.array, x = ([i, j, s]) => R[i * 3] * (1 - s) + R[j * 3] * s, z = ([i, j, s]) => R[i * 3 + 2] * (1 - s) + R[j * 3 + 2] * s, each = ((low - hem) / down) * (((from - to) / rows) / long)
     fork.legs = [-1, 1].map((side) => Array.from({ length: down }, (_, k) => {
       const y = fork.high - OFF - how.drop - (k + 1) * each, all = level(kit, max(0.36, min(y, fork.high - 0.024))).filter((p) => x(p) * side > 0)
-      return { near: all.reduce((a, b) => (abs(x(b)) < abs(x(a)) ? b : a)), far: all.reduce((a, b) => (abs(x(b)) > abs(x(a)) ? b : a)), share: min(1, (fork.high - y) / 0.024) }
+      return { near: all.reduce((a, b) => (abs(x(b)) < abs(x(a)) ? b : a)), far: all.reduce((a, b) => (abs(x(b)) > abs(x(a)) ? b : a)), behind: all.reduce((a, b) => (z(b) < z(a) ? b : a)), share: min(1, (fork.high - y) / 0.024) }
     }))
     sides.forEach((leg, s) => { for (let c = 0; c < LOOP; c++) {
       const outer = c <= HALF, side = ease(0, 13, min(c, HALF - c)), each = outer ? mix((y - hem) / down, long, side) : (high[s ? INNER - 1 - (c - HALF - 1) : c - HALF - 1] - hem) / down
@@ -230,6 +233,15 @@ export class Legs extends Drape {
             at[i] += X * off, at[i + 1] += Y * off, at[i + 2] += Z * off
           }
         }
+        // All of the back falls from where the bottom is furthest out, a little in, and never blows out behind like a sail. What is wider than that
+        // is in folds, or at the sides. A leg that goes back takes its cloth along.
+        const room = max(0, this.wide[this.rows] * AROUND - this.body) / (2 * PI)
+        for (let r = this.full + 1; r <= split + down; r++) for (let c = -BACK; c <= BACK; c++) {
+          const k = r - split, s = c < 0 ? 1 : 0, i = (k > 0 ? sides[s][k][s ? HALF + c : c] : this.ring_[r][(c + AROUND) % AROUND]) * 3
+          const leg = k > 0 && this.thighs[s][k - 1], skin = leg ? leg[0] * X + leg[1] * Y + leg[2] * Z + 0.015 : -9
+          const limit = max(base + most - 0.12 * max(0, k) * this.long, skin) + 0.004 + room * room * ease(FLAT, 16, abs(c)), off = min(0, limit - out(i / 3)) * mix(0.5, 0.2, min(1, room * 4)) * loose
+          at[i] += X * off, at[i + 1] += Y * off, at[i + 2] += Z * off
+        }
       }
       // Tight cloth goes into the cleft and to the middle of it, but free to go up and down along it.
       for (const { i, p, share } of this.tacks) {
@@ -280,7 +292,7 @@ export class Legs extends Drape {
     const { gap, wide, kit, laid, split, down, long, ring_: ring, seam, sides, from, to, rows, fork, how } = this, R = kit.rest.array
     // The fullness is at the sides. In the middle of the back and of the front cloth goes straight across, so that no fold falls into the cleft.
     this.flat = (r) => {
-      const snug = min(wide[r], max(wide[0], (min(this.body, wide[0] * AROUND + 2.5 * r * long) / AROUND) * 0.97)), share = (c) => max(1 - ease(5, 14, min(c, AROUND - c)), 0.9 * (1 - ease(4, 11, abs(c - HALF)))) * (1 - how.tight), all = Array.from({ length: AROUND }, (_, c) => share(c)), sum = all.reduce((a, b) => a + b, 0)
+      const snug = min(wide[r], max(wide[0], (min(this.body, wide[0] * AROUND + 2.5 * r * long) / AROUND) * 0.97)), share = (c) => max(1 - ease(6, 19, min(c, AROUND - c)), 0.9 * (1 - ease(4, 11, abs(c - HALF)))) * (1 - how.tight), all = Array.from({ length: AROUND }, (_, c) => share(c)), sum = all.reduce((a, b) => a + b, 0)
       return all.map((s) => mix(wide[r] + ((wide[r] - snug) * sum) / (AROUND - sum), snug, s))
     }
     ring.forEach((row, r) => {

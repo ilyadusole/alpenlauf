@@ -203,7 +203,7 @@ export function baked(body, kit, waist, joints, skin, over) {
   const still = drape.net.pinned * 3, cloth = { ...drape, points: Uint32Array.from(drape.points, own), ring: pin(drape.ring), upper: pin(drape.upper), pin: new Float32Array(still), pinned: new Float32Array(still) }
   if (drape.fork) {
     const on = ([i, j, s]) => [own(i), own(j), s]
-    cloth.fork = { crotch: own(drape.fork.crotch), legs: drape.fork.legs.map((rows) => rows.map(({ near, far, share }) => ({ near: on(near), far: on(far), share }))) }
+    cloth.fork = { crotch: own(drape.fork.crotch), legs: drape.fork.legs.map((rows) => rows.map(({ near, far, behind, share }) => ({ near: on(near), far: on(far), behind: on(behind), share }))) }
     cloth.tacks = drape.tacks.map(({ back, front, out, ...t }) => ({ ...t, back: on(back), front: on(front), out: on(out) }))
   }
   for (const k of ['kit', 'geometry', 'laid', 'seat', 'settle', 'strands', 'curves', 'curved', 'cutAs', 'drawnAt', 'blend', 'alike', 'facing', 'stand', 'rowsAt', 'flat']) delete cloth[k]
