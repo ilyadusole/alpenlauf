@@ -12,7 +12,7 @@ import { settle, stuffs } from './fabric.js'
 import { baked } from './hang.js'
 import { beneath } from './body/beneath.js'
 import { CROTCH } from './body/cut.js'
-import { intoBoots, meant, hangs, shorts, reach, sleeve, hemline, bare, COVER, cropped, thermals, sockTop, warmTop, BELT, waistline, tucked } from './look.js'
+import { gathered, intoBoots, meant, hangs, shorts, reach, sleeve, hemline, bare, COVER, cropped, thermals, sockTop, warmTop, BELT, waistline, tucked } from './look.js'
 import { blur, facing, refine, raise, legFolds, fittedFolds, topFolds, down, slouch } from './folds.js'
 import { clamp, smooth, mix, min, max, abs, hypot, sin, cos, atan2, noise } from './math.js'
 
@@ -119,7 +119,7 @@ export function surface(body) {
   const thigh = dir('LeftUpLeg', 'LeftLeg'), core = (i) => mix(v.set(abs(P[i * 3]), P[i * 3 + 1], P[i * 3 + 2]).sub(knee).cross(thigh).length(), shank(i), smooth(0.44, 0.56, limb[i * 3 + 1]))
   // Which way things fall from each part of an arm once it hangs down.
   const falls = [dir('LeftArm', 'LeftForeArm'), dir('LeftForeArm', 'LeftHand')]
-  return { kit, index, skin, shank, core, n, near: kit.sides, P, N: g.normal.array, rest, limb, own, measure, falls, bone: kit.skinIndex.array, hold: kit.skinWeight.array, part: kit.part, eye: kit.eye }
+  return { kit, index, skin, knee, shin, shank, core, n, near: kit.sides, P, N: g.normal.array, rest, limb, own, measure, falls, bone: kit.skinIndex.array, hold: kit.skinWeight.array, part: kit.part, eye: kit.eye }
 }
 const lerp = (a, b, t, i, j, k = 3) => Array.from({ length: k }, (_, c) => a[i * k + c] + (a[j * k + c] - a[i * k + c]) * t)
 
@@ -168,7 +168,7 @@ function span(Q, list, share = 0.94) {
 // `inside(i, rest, limb)` is how far a point is inside of the garment, in metres, and below 0 outside. `off(i)`: how far the cloth is off the
 // skin, `least` of it however much it is evened out, in `rounds`. With `stuff` (see fabric.js) it then hangs from where it is `held`.
 // `sleeved`: `along` is how far down the arm and not the leg. `folds(rest, along, seam)`: how far it bulges out (m), in `fine` rounds of finer cloth.
-function garment(s, kind, { inside, off, least, rounds, hem = 0.7, stuff, held, bridge, follow, close, sleeved, folds, fine = 0, loose, across, supple = 0 }) {
+function garment(s, kind, { inside, off, least, rounds, hem = 0.7, stuff, held, bridge, follow, close, sleeved, folds, fine = 0, loose, across, supple = 0, most, ring }) {
   const { P, N, near, index, n } = s, at = s.rest.slice(), far = s.limb.slice(), from = new Float32Array(n).fill(-1), Q = new Float32Array(P.subarray(0, n * 3)), used = []
   for (const i of new Set(index)) {
     from[i] = inside(i, s.rest, s.limb)
@@ -186,8 +186,10 @@ function garment(s, kind, { inside, off, least, rounds, hem = 0.7, stuff, held, 
       for (const j of list) (x += was[j * 3]), (y += was[j * 3 + 1]), (z += was[j * 3 + 2])
       const m = 0.55 / list.length
       Q[k] = was[k] * 0.45 + x * m, Q[k + 1] = was[k + 1] * 0.45 + y * m, Q[k + 2] = was[k + 2] * 0.45 + z * m
-      const high = (Q[k] - P[k]) * N[k] + (Q[k + 1] - P[k + 1]) * N[k + 1] + (Q[k + 2] - P[k + 2]) * N[k + 2], more = least(i) - high
+      const high = (Q[k] - P[k]) * N[k] + (Q[k + 1] - P[k + 1]) * N[k + 1] + (Q[k + 2] - P[k + 2]) * N[k + 2]
+      const more = least(i) - high, less = most ? high - max(most(i), least(i)) : 0
       if (more > 0) for (let c = 0; c < 3; c++) Q[k + c] += N[k + c] * more
+      if (less > 0) for (let c = 0; c < 3; c++) Q[k + c] -= N[k + c] * less
     }
   }
   for (let round = 0; round < rounds; round++) even()
@@ -206,6 +208,16 @@ function garment(s, kind, { inside, off, least, rounds, hem = 0.7, stuff, held, 
     })
     // The small folds come from folds.js.
     for (let round = 0; round < 5; round++) even()
+  }
+  // A band around the shin: `much` is 1 where it is, by how far down the leg the cloth has come, and `wide` how far from the middle of the shin, by how much it is in front.
+  if (ring) for (const i of used) {
+    if (s.own(i)) continue
+    s.measure(i, Q[i * 3], Q[i * 3 + 1], Q[i * 3 + 2], false, at, far)
+    const t = far[i * 3 + 1], a = ring.much(t)
+    if (!a) continue
+    const side = P[i * 3] < 0 ? -1 : 1, q = new T.Vector3(Q[i * 3] * side, Q[i * 3 + 1], Q[i * 3 + 2]).sub(s.knee), away = q.clone().addScaledVector(s.shin, -q.dot(s.shin)), l = away.length() || 1
+    q.addScaledVector(away, mix(1, ring.wide(away.z / l, t) / l, a)).sub(away).add(s.knee)
+    ;(Q[i * 3] = q.x * side), (Q[i * 3 + 1] = q.y), (Q[i * 3 + 2] = q.z)
   }
   // How far it may move, and how much of that towards the skin: see net.js.
   const free = new Float32Array(n), room = new Float32Array(n)
@@ -428,7 +440,7 @@ export function cloth(body, kit, only = () => true, fine = 2) {
     if (!kept.has(key)) kept.set(key, cutters(body, kit, fine)[name](list))
     list.push(kept.get(key))
   }
-  const coat = [cut, cloth, neck === 'scarf', kit.topRoom, kit.topLong, kit.topArms, kit.topSoft, kit.topFolds, back !== 'none'], pants = [tucked(kit), fit, kit.cuffs, weft, cut === 'none' || hemline(kit), kit.legRoom, kit.legLong, kit.legWaist, kit.legFlare, kit.legSoft, kit.legFolds]
+  const coat = [cut, cloth, neck === 'scarf', kit.topRoom, kit.topLong, kit.topArms, kit.topSoft, kit.topFolds, back !== 'none'], pants = [tucked(kit), fit, kit.cuffs, weft, cut === 'none' || hemline(kit), kit.legRoom, kit.legLong, kit.legWaist, kit.legFlare, kit.legSoft, kit.legFolds, kit.hem, kit.legGather]
   make('trousers', fit !== 'none' && !hangs(kit), ...pants, cut)
   make('socks', kit.socks !== 'none' && bare(kit), sockTop(kit), fit === 'leggings', kit.under, kit.tights, kit.baseLegs)
   make('warmers', warm(kit), warmTop(kit), kit.socks, fit === 'leggings')
@@ -516,12 +528,16 @@ function cutters(body, kit, fine) {
   const end = reach(kit), cuff = sleeve(kit), boots = end > 0.62 && !bare(kit) && !intoBoots(kit)
   const hem = hemline(kit), waist = waistline(kit), top = kit.cut === 'none' || cropped(kit) ? waist : 1.03
   const leg = (i, rest, limb) => (end - limb[i * 3 + 1]) * LEG
+  // A gathered hem: `drawn` is 1 where it is drawn in, and `puff` how far the cloth above bulges out over that (m).
+  const tied = gathered(kit), up = (i) => (end - limb[i * 3 + 1]) * LEG, drawn = (i) => (tied === null || arm(i) ? 0 : smooth(0.07, 0.036, up(i)))
+  const puff = (i) => (tied === null ? 0 : (0.008 + 0.052 * tied) * smooth(0.034, 0.075, up(i)) * smooth(0.28, 0.075, up(i)))
   // Without a jacket the top is tucked into the trousers.
   const shirt = (i) => (!arm(i) && (cut === 'none' || cropped(kit)) ? 0.021 * smooth(waist - 0.17, waist - 0.08, rest[i * 3 + 1]) * (tucked(kit) || cut === 'none' ? 1 : 0.3) : 0)
   // How far trousers have to be off the skin to go over a boot, which comes further out at the front.
   const over = (i) => {
     const t = limb[i * 3 + 1]
-    return !boots || t < 0.64 || arm(i) ? 0 : smooth(0.64, 0.76, t) * max(0, mix(fitted ? 0.064 : slim ? 0.068 : 0.074, (fitted ? 0.083 : 0.09) + 0.046 * max(0, N[i * 3 + 2]), smooth(0.48, 0.71, t)) - s.shank(i))
+    if (!boots || t < 0.64 || arm(i)) return 0
+    return smooth(0.64, 0.76, t) * max(0, mix(fitted ? 0.064 : slim ? 0.068 : 0.074, (fitted ? 0.083 : 0.09) + 0.046 * max(0, N[i * 3 + 2]), smooth(0.48, 0.71, t)) - s.shank(i))
   }
   // What is under a top stays close, however wide it is further down.
   const under = (i, off) => (cut === 'none' ? off : mix(off, min(off, light || knit ? 0.007 : 0.017), smooth(hem - 0.045, hem - 0.012, rest[i * 3 + 1])))
@@ -537,6 +553,7 @@ function cutters(body, kit, fine) {
     const t = limb[i * 3 + 1] / end, inner = max(0, -Math.sign(P[i * 3]) * N[i * 3])
     // Between the legs there is not much room.
     const wide = loose * (1 - 0.6 * inner * smooth(0.02, 0.05, loose)) * (1 - 0.65 * smooth(top - 0.09, top, rest[i * 3 + 1]))
+    if (tied !== null) return max(over(i), mix(under(i, max(shirt(i), 0.0045, tube(i), wide) + puff(i)), 0.005, drawn(i)))
     return max(over(i), under(i, max(shirt(i), 0.0045, tube(i), wide + (kit.legFlare || 0) * (kit.legFlare > 0 ? 0.055 : 0.02) * smooth(0.35, 1, t) * (1 - 0.5 * inner))))
   }
   // Stretch trousers: thicker than leggings, straight across the hollow between the muscles, and in a boot as thin as they can be.
@@ -571,12 +588,15 @@ function cutters(body, kit, fine) {
     off: () => 0.004, least: () => 0.0028, rounds: 3, hem: 0.9, fine, loose: cropped(kit) || cut === 'none' ? undefined : { give: 0, under: hem - 0.22, skin: () => 0, much: () => 0 }, folds: ([x, y, z], t) => 0.0016 * smooth(0.12, 0, abs(t - 0.5)) * abs(sin(t * 210 + z * 30)),
   } : {
     inside: (i, rest, limb) => (arm(i) ? -1 : min(waist - rest[i * 3 + 1], leg(i, rest, limb))),
-    stuff: pants, held: (i) => max(smooth(top - 0.1, top - 0.04, rest[i * 3 + 1]), boots ? smooth(0.74, 0.84, limb[i * 3 + 1]) : 0),
+    stuff: pants, held: (i) => max(smooth(top - 0.1, top - 0.04, rest[i * 3 + 1]), tied !== null ? smooth(0.06, 0.036, up(i)) : boots ? smooth(0.74, 0.84, limb[i * 3 + 1]) : 0),
+    // Elastic sits on the shaft of the boot, which has buckles in front, and further down also goes over the instep and the heel.
+    ring: tied === null || !boots ? undefined : { much: (t) => smooth(0.062, 0.03, (end - t) * LEG), wide: (front, t) => 0.0735 + front * front * (front > 0 ? mix(0.046, 0.06, smooth(0.86, 0.92, t)) : 0.026 * smooth(0.84, 0.9, t)) },
+    most: tied === null ? undefined : (i) => (up(i) < 0.085 && !arm(i) ? legs(i) + 0.001 : 1),
     // It sways about as far as it is wide, but not where it is held: at the waist and on the boots.
-    loose: { give: 1 - pants.stiff, under: 0, skin: (i) => max(boots ? 0.014 : 0.0195, over(i)), swing: baggy ? 1 : 0, much: (i, slack) => (1 - max(smooth(top - 0.13, top - 0.04, rest[i * 3 + 1]), boots ? (baggy ? 0.45 : 1) * smooth(0.7, 0.86, limb[i * 3 + 1]) : 0)) * (0.3 + 0.7 * smooth(0, 0.2, limb[i * 3 + 1])) * (baggy ? swings(i) : 1) * min(baggy ? 0.1 : 0.08, (baggy ? 0.024 : 0.004) + slack * (baggy ? 1.9 : 1.1) + (boots ? 0 : 0.02 * smooth(end - 0.25, end, limb[i * 3 + 1]))) },
+    loose: { give: 1 - pants.stiff, under: 0, skin: (i) => max(boots ? 0.014 : 0.0195, over(i)), swing: baggy ? 1 : 0, much: (i, slack) => (1 - max(smooth(top - 0.13, top - 0.04, rest[i * 3 + 1]), tied !== null ? smooth(0.12, 0.025, up(i)) : boots ? (baggy ? 0.45 : 1) * smooth(0.7, 0.86, limb[i * 3 + 1]) : 0)) * (0.3 + 0.7 * smooth(0, 0.2, limb[i * 3 + 1])) * (baggy ? swings(i) : 1) * min(baggy ? 0.1 : 0.08, (baggy ? 0.024 : 0.004) + slack * (baggy ? 1.9 : 1.1) + (boots ? 0 : 0.02 * smooth(end - 0.25, end, limb[i * 3 + 1]))) },
     // Close at the waist, and straight down over the boots.
-    off: legs, least: (i) => max(over(i), min(legs(i), max(shirt(i), close, tube(i) - 0.004))), rounds: 8,
-    fine, folds: (r, t) => legFolds(r, t, { end, boots, much: 1.7 * pants.crease, room: kit.legRoom, baggy }),
+    off: legs, least: (i) => max(over(i), min(legs(i), mix(max(shirt(i), close, tube(i) - 0.004) + 0.9 * puff(i), 0.004, drawn(i)))), rounds: 8,
+    fine, folds: (r, t) => legFolds(r, t, { end, boots, much: 1.7 * pants.crease, room: kit.legRoom, baggy, tied }),
   }), fine > 1 && !boots, 1.5e-4),
   socks: () => clear(body, 0.0022, garment(s, SOCKS, {
     inside: (i, rest, limb) => (arm(i) ? -1 : min(limb[i * 3 + 1] - sockTop(kit), 0.97 - limb[i * 3 + 1]) * LEG),
@@ -716,7 +736,7 @@ function gear(body, kit, joint, { up }, only = () => true) {
     // Both sides are drawn at once. Bodies are the same on both sides, but for how far apart those are.
     const x = joint[bone + 'R'][0] - b.x, start = f.pos.length
     move([0, b.y, b.z], [0, joint[bone + 'R'][1], joint[bone + 'R'][2]])
-    PIECES[piece](f, { ...kit, covered: warm(kit) || !bare(kit) })
+    PIECES[piece](f, { ...kit, covered: warm(kit) || !bare(kit), snug: gathered(kit) !== null && reach(kit) > 0.8 })
     for (let i = start; i < f.pos.length; i += 3) f.pos[i] += Math.sign(f.pos[i]) * x
   }
   if (only('boots')) sided('boots', 'foot')

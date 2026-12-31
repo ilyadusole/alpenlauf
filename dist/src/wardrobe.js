@@ -221,7 +221,8 @@ export const PIECES = {
         f.tube(x, [[0.2, 0.04, 0.03, dark, 0.026], [0.3, 0.043, 0.03, dark, 0.05], [0.345, 0.041, 0.028, dark, 0.062]], 12)
       })
       f.on('shin' + k, () => {
-        for (const [y, z] of o.covered ? [[0.222, 0.072]] : [[0.232, 0.077], [0.292, 0.089]]) {
+        // Elastic in a hem is tight there, so what is below it isn't made.
+        for (const [y, z] of o.snug ? [] : o.covered ? [[0.222, 0.072]] : [[0.232, 0.077], [0.292, 0.089]]) {
           buckle(Array.from({ length: 13 }, (_, i) => {
             const a = (1 - i / 6) * 1.75
             return [x + s * sin(a) * 0.0655, y, -cos(a) * (z - 0.004) - (z - 0.07) * 0.6]

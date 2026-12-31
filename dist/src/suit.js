@@ -2,7 +2,7 @@
 // from the average body, so it sits in the same place on everyone, and stays sharp however few points the cloth has.
 // The designer and the mountain use the same.
 import * as T from 'three'
-import { CHOICES, meant, reach, intoBoots, sleeve, hemline, sockTop, lens, waistline } from './look.js'
+import { CHOICES, meant, reach, gathered, intoBoots, sleeve, hemline, sockTop, lens, waistline } from './look.js'
 import { WEAVE, stuffs } from './fabric.js'
 import { PRINTED, printOf } from './body/fabric.js'
 import { LOOSE, looseUniforms } from './loose.js'
@@ -50,7 +50,7 @@ export function dye(u, kit) {
   u.uCut.value.set(which('pattern', kit.pattern), which('legs', kit.legs), { puffer: 1, vest: 1, jumper: 2, tee: 3, tank: 5 }[kit.cut] ?? 0, kit.cut === 'none' ? 0 : 1)
   u.uEnds.value.set(hemline(kit), sleeve(kit), reach(kit), waistline(kit))
   u.uUnder.value = kit.fit === 'leggings' ? 0.027 : 0.012 // socks go over leggings
-  u.uFitted.value = kit.fit !== 'fitted' ? 0 : intoBoots(kit) ? 2 : 1
+  u.uFitted.value = gathered(kit) !== null ? -1 : kit.fit !== 'fitted' ? 0 : intoBoots(kit) ? 2 : 1
   // What is printed on the top, on the bottoms and on the underlayers.
   ;[[kit.topPrint, 0.5 + 0.5 * (kit.topPrintSize || 0), kit.topInk], [kit.legPrint, 0.5 + 0.5 * (kit.legPrintSize || 0), kit.legInk], [kit.basePrint, meant(kit, 'basePrintSize'), kit.baseInk]].forEach(([print, printSize, ink], i) => (u.uPrint.value[i].set(...printOf({ print, printSize })), u.uInk.value[i].set(ink)))
   u.uSock.value.set(which('socks', kit.socks), sockTop(kit))
@@ -146,7 +146,13 @@ vec3 suitColour(out float high) {
     if (uCut.y > 0.5 && uCut.y < 1.5) c = mix(c, uDye[4], within(-0.021, 0.021, r.z - depth) * side * step(r.y, 1.0));
     if (uCut.y > 1.5 && uCut.y < 2.5) c = mix(c, uDye[4], within(0.36, 0.66, far + 0.06 * abs(x - axis) / 0.06) * step(depth, r.z));
     if (uCut.y > 2.5 && uCut.y < 3.5) c = tartan(c, uDye[4], vec2(around, r.y));
-    c = mix(c, c * 0.62, within(0.0, uFitted > 0.5 ? 0.003 : 0.008, far - end + (uFitted > 0.5 ? 0.03 : 0.055)));
+    if (uFitted < -0.5) {
+      // Elastic in the hem: a band full of small ribs, and gathers that rise from it.
+      float up = (end - far) * 0.8, rib = 0.5 + 0.5 * sin(around * 900.0 + 2.0 * suitNoise(vec3(around * 40.0, up * 30.0, 3.0))), band = 1.0 - smoothstep(0.022, 0.024, up);
+      c *= 1.0 - 0.3 * band * (1.0 - rib) - 0.34 * within(0.0225, 0.0255, up);
+      c *= 1.0 - 0.3 * exp(-pow((up - 0.028) / 0.012, 2.0)) * suitFolds(vec2(around * 30.0, up * 6.0), 4.0);
+      high += 0.0009 * rib * band;
+    } else c = mix(c, c * 0.62, within(0.0, uFitted > 0.5 ? 0.003 : 0.008, far - end + (uFitted > 0.5 ? 0.03 : 0.055)));
     if (uFitted > 0.5) {
       // Shaped panels: one seam curves from the hip pocket over the outside of the knee, one runs behind, and one inside the leg.
       float turn = atan(x - axis, r.z - depth), knee = (far - 0.5) / 0.16, wide = 0.085, line = 0.0011;

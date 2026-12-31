@@ -1,6 +1,6 @@
 // The design of a skier: only what is safe gets through, everything on offer exists, and cloth stays on the body.
 import assert from 'node:assert/strict'
-import { intoBoots, shorts, tidy, start, ready, surprise, range, offers, meant, reach, sleeve, hemline, thermals, sockTop, warmTop, lens, COVER, AMOUNT, UNUSUAL, unusual, daring, UNDERLAYER, SLIDERS, STUFF, CHOICES, PLACES, OUTFITS, waistline, cropped, tucked, layers } from '../dist/src/look.js'
+import { intoBoots, shorts, tidy, start, ready, surprise, range, offers, meant, reach, sleeve, hemline, thermals, sockTop, warmTop, lens, COVER, AMOUNT, UNUSUAL, unusual, daring, UNDERLAYER, SLIDERS, STUFF, CHOICES, PLACES, OUTFITS, waistline, cropped, tucked, layers, gathered } from '../dist/src/look.js'
 import { settle, stuffs, FABRICS } from '../dist/src/fabric.js'
 import { sketch, outfit } from '../dist/src/sketch.js'
 
@@ -53,6 +53,12 @@ assert.ok(reach(into) > reach(fitted) && intoBoots(into) && !intoBoots(fitted) &
 assert.ok(offers('cuffs', fitted) && !offers('cuffs', usual) && !offers('cuffs', { ...into, legLong: -1 }) && offers('socks', { ...into, legLong: -1 }))
 assert.ok(offers('legFlare', fitted) && !offers('legFlare', into) && offers('legs', fitted, 'sides') && !offers('legs', usual, 'sides'))
 assert.deepEqual(layers(fitted).map(([name]) => name).at(-1), 'Trousers')
+// Loose and slim trousers can be gathered at the hem, a little or a lot. That is no wide hem then.
+for (const fit of Object.keys(CHOICES.fit[1])) {
+  const kit = { ...usual, fit, hem: 'gathered' }, can = fit === 'loose' || fit === 'slim'
+  assert.deepEqual([offers('hem', kit), gathered(kit)], [can, can ? 0.5 : null], fit)
+  if (can) assert.ok(offers('legGather', kit) && !offers('legFlare', kit) && offers('legFlare', { ...kit, hem: 'open' }) && !offers('legGather', { ...kit, hem: 'open' }) && gathered({ ...kit, legGather: -1 }) === 0 && gathered({ ...kit, legGather: 1 }) === 1)
+}
 // The waist: lower or higher where it is seen, and under a top never so high that it comes through.
 for (const cut of Object.keys(CHOICES.cut[1])) for (const topLong of [-1, 0, 1]) {
   const at = [-1, -0.5, 0, 0.5, 1].map((legWaist) => waistline({ ...usual, cut, topLong, legWaist })), seen = cut === 'none' || cropped({ ...usual, cut, topLong })

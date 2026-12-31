@@ -1502,6 +1502,22 @@ const tests = [
       }
       tap('.things button', 'Loose')
       room.wear()
+      // A gathered hem is drawn in around the boot, and the cloth above it is wider than that.
+      const girth = () => {
+        const { aRest, aWear, position } = room.sewn.geometry.attributes, end = reach(room.look.kit), ring = (from, to) => {
+          const xs = [], zs = []
+          for (let i = 0; i < aWear.count; i++) if (Math.round(aWear.getX(i)) === 2 && aRest.getX(i) > 0 && aWear.getY(i) > end - to && aWear.getY(i) < end - from) xs.push(position.getX(i)), zs.push(position.getZ(i))
+          return Math.max(...xs) - Math.min(...xs) + Math.max(...zs) - Math.min(...zs)
+        }
+        return [ring(0, 0.02), ring(0.08, 0.13)]
+      }
+      const { reach } = await import('./src/look.js'), open = girth()
+      tap('.things button', 'Gathered')
+      room.wear()
+      const drawn = girth()
+      skirts.push(drawn[1] > drawn[0] + 0.04 && open[1] < open[0] + 0.02 && drawn[0] < open[0] - 0.02)
+      tap('.things button', 'Open')
+      room.wear()
       skirts.push(!room.hang && !room.skirt.visible)
       // What clothes cover of the cords and bows of a bikini is left out.
       const was = structuredClone(room.look.kit)
@@ -1576,7 +1592,7 @@ const tests = [
     assert.equal(Object.keys(seen.by).length, 24)
     assert.deepEqual([seen.legs, seen.covers], [true, [true, true, true]], 'socks, leg warmers, and tops that cover')
     assert.ok(seen.socks[0] > 500 && seen.socks[1] < seen.socks[0] * 0.01, `${seen.socks[1]} of ${seen.socks[0]} points of the socks are under the skin`)
-    assert.deepEqual(seen.skirts, Array(25).fill(true), 'skirts')
+    assert.deepEqual(seen.skirts, Array(26).fill(true), 'skirts and hems')
     assert.deepEqual(seen.covered, [0, false, false, false], 'a bikini under a T-shirt')
     assert.ok(seen.retro !== seen.back)
     assert.ok(seen.plain.includes('Sleeveless') && !seen.plain.includes('Bikini'))
