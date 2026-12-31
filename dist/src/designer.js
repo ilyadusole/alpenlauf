@@ -11,7 +11,7 @@ import { sew, skier, standing, frame, sticks, tuck, measured, padding } from './
 import { scrollBar } from './scroll-bar.js'
 import { Stance, POSES } from './stance.js'
 import { suitMaterials, suitShadow, depths, receding } from './suit.js'
-import { strapped, AREAS, FEATURES, ENDS, range, HAIR, AMOUNTS, COMPLEXION, FIGURE, SWATCHES, CHOICES, STUFF, PLACES, COLOURS, OUTFITS, TAILORING, PRINT_SIZE, UNDERLAYER, UNUSUAL, unusual, daring, hangs, meant, thermals, offers, ready, start, surprise, tidy, waistline, layers } from './look.js'
+import { strapped, belted, AREAS, FEATURES, ENDS, range, HAIR, AMOUNTS, COMPLEXION, FIGURE, SWATCHES, CHOICES, STUFF, PLACES, COLOURS, OUTFITS, TAILORING, PRINT_SIZE, UNDERLAYER, UNUSUAL, unusual, daring, hangs, meant, thermals, offers, ready, start, surprise, tidy, waistline, layers } from './look.js'
 import { sketch, outfit } from './sketch.js'
 import { clamp } from './math.js'
 
@@ -234,8 +234,8 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   }
   let fields = []
   // A colour shows up only on something that is worn.
-  const WORN = { topInk: 'cut', legInk: 'fit', jacket: 'cut', panel: 'cut', trim: 'cut', trousers: 'fit', stripe: 'fit', warmers: 'calves', sock: 'socks', hoops: 'socks', straps: 'socks', helmet: 'head', band: 'head', goggles: 'eyewear', scarf: 'neck', glove: 'hands', pack: 'back' }
-  const dyed = (n) => look.kit[WORN[n]] !== 'none' && !(n === 'panel' && look.kit.pattern === 'plain') && !(n === 'topInk' && look.kit.topPrint === 'plain') && !(n === 'legInk' && look.kit.legPrint === 'plain') && !(n === 'stripe' && look.kit.legs === 'plain') && !(n === 'hoops' && look.kit.socks === 'plain') && !(n === 'straps' && !strapped(look.kit)) && !(/^(warmers|sock|hoops)$/.test(n) && !offers('socks', look.kit))
+  const WORN = { topInk: 'cut', legInk: 'fit', jacket: 'cut', panel: 'cut', trim: 'cut', trousers: 'fit', stripe: 'fit', warmers: 'calves', sock: 'socks', hoops: 'socks', straps: 'socks', beltInk: 'socks', helmet: 'head', band: 'head', goggles: 'eyewear', scarf: 'neck', glove: 'hands', pack: 'back' }
+  const dyed = (n) => look.kit[WORN[n]] !== 'none' && !(n === 'panel' && look.kit.pattern === 'plain') && !(n === 'topInk' && look.kit.topPrint === 'plain') && !(n === 'legInk' && look.kit.legPrint === 'plain') && !(n === 'stripe' && look.kit.legs === 'plain') && !(n === 'hoops' && look.kit.socks === 'plain') && !(n === 'straps' && !strapped(look.kit)) && !(n === 'beltInk' && !(belted(look.kit) && /pointed|scallop|alpine/.test(look.kit.beltCut))) && !(/^(warmers|sock|hoops)$/.test(n) && !offers('socks', look.kit))
   const title = (text, ...more) => el('h3', {}, text, ...more)
   const BASE = ['under', 'sleeves', 'tights', 'baseCloth', 'basePrint', 'swimBack', 'hipTies', 'backTies'] // choices that the body wears itself
   const choose = (k) => {
@@ -403,7 +403,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   }
   for (const [k, [, choices, colours, , cut]] of Object.entries(PLACES)) pages[k] = () => {
     const [, shape, , stuff] = TAILORING[cut] || [], bared = open.has('trousers') || open.has('socks')
-    return [...choices.flatMap((c, i) => [...(offers(c, look.kit) ? choose(c) : []), ...(!cut ? [] : c === (k === 'trousers' ? 'sewnAt' : choices[0]) ? cuts(shape) : c === 'cloth' || c === 'weft' || c === 'calves' || c === 'eyewear' ? cuts(stuff) : PRINT_SIZE[c] && look.kit[c] !== 'plain' ? cuts(PRINT_SIZE[c]) : [])]), ...dyes(k, colours), ...(k === 'socks' && !offers(k, look.kit) ? [el('p', { className: 'fine', textContent: bared ? 'Your trousers cover socks and leg warmers.' : 'Your trousers cover your socks.' }), !bared ? '' : el('div', { className: 'row' }, ...['shorts', 'skirt', 'leggings'].map((fit) => press(`Wear ${fit === 'skirt' ? 'a skirt' : fit}`, false, () => (remember(), (look.kit.fit = fit), dress(), build()), { className: 'plain' })))] : [])]
+    return [...choices.flatMap((c, i) => [...(offers(c, look.kit) ? choose(c) : []), ...(!cut ? [] : c === (k === 'trousers' ? 'sewnAt' : choices[0]) ? cuts(shape) : c === 'cloth' || c === 'weft' || c === 'calves' || c === 'eyewear' ? cuts(stuff) : PRINT_SIZE[c] && look.kit[c] !== 'plain' ? cuts(PRINT_SIZE[c]) : [])]), ...(k === 'socks' && strapped(look.kit) && !belted(look.kit) ? [el('p', { className: 'fine', textContent: 'The belt itself shows over leggings, with a short top.' })] : []), ...dyes(k, colours), ...(k === 'socks' && !offers(k, look.kit) ? [el('p', { className: 'fine', textContent: bared ? 'Your trousers cover socks and leg warmers.' : 'Your trousers cover your socks.' }), !bared ? '' : el('div', { className: 'row' }, ...['shorts', 'skirt', 'leggings'].map((fit) => press(`Wear ${fit === 'skirt' ? 'a skirt' : fit}`, false, () => (remember(), (look.kit.fit = fit), dress(), build()), { className: 'plain' })))] : [])]
   }
   for (const [k, [, list]] of Object.entries(AREAS)) pages[k] = () => sliders(list)
   for (const [k, list] of Object.entries(FEATURES)) pages[k] = () => sliders(list)

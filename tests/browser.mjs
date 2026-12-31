@@ -1469,13 +1469,15 @@ const tests = [
         if ((sock.position[v * 3] - skin.position.getX(best)) * skin.normal.getX(best) + (sock.position[v * 3 + 1] - skin.position.getY(best)) * skin.normal.getY(best) + (sock.position[v * 3 + 2] - skin.position.getZ(best)) * skin.normal.getZ(best) < 0) below++
       }
       const socks = [all, below]
-      // The straps on them end on the sock, two on each leg, and lie on the skin and not in it, on any body.
+      // The straps on them end on the sock, two to four on each leg, and lie, as every belt does, on the skin and not in it, on any body.
       const straps = await (async () => {
         const { cloth, measured } = await import('./src/tailor.js'), { DEFAULTS } = await import('./src/body/body.js'), out = []
-        for (const set of [{}, { fat: 54 }, { fat: 14, legLength: 1 }]) for (const fit of ['shorts', 'leggings']) {
+        for (const [set, strapCut, ...belts] of [[{}, 'two', 'plain', 'alpine'], [{ fat: 54 }, 'three', 'wide', 'scallop'], [{ fat: 14, legLength: 1 }, 'forked', 'pointed', 'double']]) for (const [fit, beltCut] of [['shorts', 'plain'], ...belts.map((b) => ['leggings', b])]) {
           room.body.set({ ...DEFAULTS, ...set })
           room.body.cutOut = null
-          const kit = measured(room.body, { ...room.look.kit, fit, cut: 'none', socks: 'plain', sockHigh: 0.7, sockHold: 'straps', under: 'thermals', tights: 'bare' }), [g] = cloth(room.body, kit, (n) => n === 'garter'), { position: { array: P }, normal: { array: N } } = room.body.mesh.geometry.attributes
+          const kit = measured(room.body, { ...room.look.kit, fit, cut: 'none', socks: 'plain', sockHigh: 0.7, sockHold: 'straps', strapCut, beltCut, under: 'thermals', tights: 'bare' }), { position: { array: P }, normal: { array: N } } = room.body.mesh.geometry.attributes
+          // With leggings below it, a belt stays on the hips when the legs bend.
+          const names = [...room.body.kit.bones, ...room.body.kit.soft].map(({ name }) => name), g = cloth(room.body, kit, (n) => n === 'garter' || n === 'trousers').find((p) => p.wear[0] === 9)
           let clips = 0, under = 0, many = 0, belt = 0
           for (let i = 0; i < g.position.length / 3; i++) {
             if (g.wear[i * 4 + 2] !== 0) continue
@@ -1485,7 +1487,12 @@ const tests = [
             for (let v = 0; v < P.length / 3; v++) { const d = (P[v * 3] - g.position[i * 3]) ** 2 + (P[v * 3 + 1] - g.position[i * 3 + 1]) ** 2 + (P[v * 3 + 2] - g.position[i * 3 + 2]) ** 2; if (d < near) (near = d), (on = v) }
             many++, (under += near > 0.025 ** 2 || [0, 1, 2].reduce((sum, c) => sum + (g.position[i * 3 + c] - P[on * 3 + c]) * N[on * 3 + c], 0) < 0)
           }
-          out.push([clips, under === 0, many > 100, belt > 0, g.position.every(Number.isFinite)].join())
+          let pull = 0, folded = 0
+          for (let i = 0; i < g.position.length / 3; i++) if (g.wear[i * 4 + 1] === 1) {
+            for (let c = i * 4; c < i * 4 + 4; c++) if (/(UpLeg|Fold|Seat)$/.test(names[g.bone[c]])) pull = Math.max(pull, g.hold[c] / 255)
+            if (g.wear[i * 4 + 5] === 1 && g.wear[i * 4 + 6] === g.wear[i * 4 + 2]) folded += Math.hypot(...[0, 1, 2].map((c) => g.position[i * 3 + 3 + c] - g.position[i * 3 + c])) < 0.001
+          }
+          out.push([clips, under === 0, many > 100, belt > 0, g.position.every(Number.isFinite), pull < 0.25, folded].join())
         }
         room.body.set({ ...DEFAULTS, ...room.look.body })
         room.body.cutOut = null
@@ -1638,7 +1645,7 @@ const tests = [
     for (const [name, [controls, nameless, triangles]] of Object.entries(seen.by)) assert.ok((controls > 0 || name === 'Outfit Socks') && nameless === 0 && triangles > 5000, `${name}: ${controls}, ${nameless}, ${triangles}`)
     assert.equal(Object.keys(seen.by).length, 24)
     assert.deepEqual([seen.legs, seen.covers], [true, Array(30).fill(true)], 'socks, leg warmers, and tops that cover')
-    assert.deepEqual(seen.straps, Array(3).fill(['4,true,true,false,true', '4,true,true,true,true']).flat(), 'straps')
+    assert.deepEqual(seen.straps, [4, 6, 8].flatMap((n) => [`${n},true,true,false,true,true,0`, ...Array(2).fill(`${n},true,true,true,true,true,0`)]), 'straps')
     assert.ok(seen.socks[0] > 500 && seen.socks[1] < seen.socks[0] * 0.01, `${seen.socks[1]} of ${seen.socks[0]} points of the socks are under the skin`)
     assert.deepEqual(seen.skirts, Array(26).fill(true), 'skirts and hems')
     assert.deepEqual(seen.covered, [0, false, false, false], 'a bikini under a T-shirt')

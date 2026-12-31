@@ -1,6 +1,6 @@
 // The design of a skier: only what is safe gets through, everything on offer exists, and cloth stays on the body.
 import assert from 'node:assert/strict'
-import { strapped, intoBoots, shorts, tidy, start, ready, surprise, range, offers, meant, reach, sleeve, hemline, thermals, sockTop, warmTop, lens, COVER, AMOUNT, UNUSUAL, unusual, daring, UNDERLAYER, SLIDERS, STUFF, CHOICES, PLACES, OUTFITS, waistline, cropped, tucked, layers, gathered } from '../dist/src/look.js'
+import { strapped, belted, intoBoots, shorts, tidy, start, ready, surprise, range, offers, meant, reach, sleeve, hemline, thermals, sockTop, warmTop, lens, COVER, AMOUNT, UNUSUAL, unusual, daring, UNDERLAYER, SLIDERS, STUFF, CHOICES, PLACES, OUTFITS, waistline, cropped, tucked, layers, gathered } from '../dist/src/look.js'
 import { settle, stuffs, FABRICS } from '../dist/src/fabric.js'
 import { sketch, outfit } from '../dist/src/sketch.js'
 
@@ -94,6 +94,7 @@ const tall = { ...usual, fit: 'shorts', socks: 'plain', sockHigh: 0.7, sockHold:
 assert.ok(strapped(tall) && strapped({ ...tall, fit: 'none', under: 'thermals' }) && daring(tall).includes('socks'), 'straps')
 for (const less of [{ sockHold: 'none' }, { socks: 'none' }, { sockHigh: 0 }, { fit: 'loose' }, { fit: 'none', under: 'swim' }, { fit: 'none', under: 'suit' }]) assert.ok(!strapped({ ...tall, ...less }), JSON.stringify(less))
 assert.ok(!offers('calves', usual) && offers('calves', { ...usual, fit: 'shorts' }), 'leg warmers are for bare calves')
+assert.ok(belted({ ...tall, fit: 'leggings', cut: 'none' }) && !belted({ ...tall, cut: 'none' }) && !belted({ ...tall, fit: 'leggings', cut: 'jumper' }) && !offers('beltCut', tall) && offers('strapCut', tall), 'the belt shows over leggings, and not under a long top')
 let seed = 7
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
 for (let i = 0; i < 300; i++) {

@@ -118,6 +118,18 @@ const DRAW = {
   fit: trousers, legs: trousers, weft: (k) => fabric(k.weft, k.trousers),
   planks: skis, sheet: skis, socks: (k) => svg(k.socks === 'none' ? NOTHING : within('M22 8h20v34l10 8q4 8-6 8H30q-8 0-8-10z', `<path d="M0 0h64v64H0z" fill="${k.sock}"/>` + (k.socks === 'plain' ? '' : k.socks === 'tops' ? line('M20 17h24M20 25h24', k.hoops, 4) : line('M20 14h24M20 22h24M20 30h24M20 38h24M20 46h36M20 54h36', k.hoops, 4)))), calves: (k) => svg(k.calves === 'warmers' ? WARMERS(k) : NOTHING),
   sockHold: (k) => svg(shape('M20 34h24v22H20z', k.sock) + (k.sockHold === 'none' ? line('M20 38h24M20 42h24', SHADE, 2) : shape('M12 8h40v6H12z', k.straps) + line('M24 14v23M40 14v23', k.straps, 2.5) + line('M24 36v4M40 36v4', '#c9d4da', 4))),
+  strapCut: (k) => {
+    const clasp = (x, y = 48) => line(`M${x} ${y}v5`, '#c9d4da', 4)
+    return svg({ two: line('M22 14v34M42 14v34', k.straps, 2.5) + clasp(22) + clasp(42), three: line('M16 14v34M32 14v34M48 14v34', k.straps, 2.5) + clasp(16) + clasp(32) + clasp(48), forked: line('M32 14v16L20 48M32 30l12 18', k.straps, 2.5) + clasp(20) + clasp(44) }[k.strapCut] + shape('M6 8h52v6H6z', k.straps))
+  },
+  beltCut: (k) => {
+    const c = k.straps, i = k.beltInk, hang = line('M18 30v26M46 30v26', c, 2.5), full = (d, more = '') => svg(hang + shape(d, c) + more)
+    return {
+      plain: () => full('M6 22h52v8H6z'), wide: () => full('M6 14h52v20H6z', line('M22 14v20M42 14v20', SHADE, 1.5)), pointed: () => full('M6 18l26-3 26 3v8L32 44 6 26z', line('M7 25l25 16 25-16', i, 1.5)),
+      double: () => full('M6 14h52v6H6zM6 26h52v6H6z'), scallop: () => full('M6 16h52v10a6.5 6.5 0 0 1-13 0 6.5 6.5 0 0 1-13 0 6.5 6.5 0 0 1-13 0 6.5 6.5 0 0 1-13 0z', line('M7 19h50', i, 1.5)),
+      alpine: () => full('M6 14h52v20H6z', line('M17 18v12M12 21l10 6M22 21l-10 6M32 18v12M27 21l10 6M37 21l-10 6M47 18v12M42 21l10 6M52 21l-10 6', i, 2)),
+    }[k.beltCut]()
+  },
   sleeves: (k) => svg(UNDER[k.sleeves](k)), baseCloth: (k) => fabric({ knit: 'soft', twill: 'denim', swim: 'down' }[k.baseCloth] || k.baseCloth, k.base), basePrint: (k) => fabric(k.basePrint, k.base, PRINT, k.baseInk), swimBack: (k) => svg(shape(k.swimBack === 'full' ? 'M10 18h44q1 14-16 28h-12Q9 32 10 18z' : 'M10 18h44l-20 6-2 24-2-24z', k.base)), hipTies: (k) => TIE(k.hipTies, k), backTies: (k) => TIE(k.backTies, k),
   // Drawn as what they are: slim, and as long as they go.
   tights: (k) => { const e = TIGHTS[k.tights]; return svg(shape(LEGS({ fit: 'loose', legRoom: -0.6, legLong: (e - 0.865) / 0.305 }), k.leggings)) },

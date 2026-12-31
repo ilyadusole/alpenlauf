@@ -18,6 +18,8 @@ float layer(vec4 wear, float y) {
   if (wear.x < 3.5) return 0.0;
   if (wear.x < 5.5) return -0.005;
   if (wear.x < 6.5) return 0.005;
+  // The belt lies on top of leggings, also where they bulge as the hip bends.
+  if (wear.x > 8.5 && uUnder > 0.02) return wear.y > 0.5 ? 0.004 : 0.011;
   // A skirt goes deeper under a top that hangs over it, but never as deep as the legs.
   return wear.x < 7.5 ? 0.018 + 0.011 * step(0.5, uCut.w) * smoothstep(uEnds.x, uEnds.x + 0.025, y) : 0.024;
 }
@@ -44,15 +46,16 @@ export function receding(material, u, share = 1) {
 }
 
 const which = (k, name) => Math.max(0, Object.keys(CHOICES[k][1]).indexOf(name))
-export const suitUniforms = () => ({ ...looseUniforms(), uPrint: { value: Array.from({ length: 3 }, () => new T.Vector2()) }, uInk: { value: Array.from({ length: 3 }, () => new T.Color()) }, uUnder: { value: 0.012 }, uFitted: { value: 0 }, uDye: { value: Array.from({ length: 12 }, () => new T.Color()) }, uCut: { value: new T.Vector4() }, uEnds: { value: new T.Vector4() }, uSock: { value: new T.Vector2() }, uLens: { value: new T.Vector2(...lens({})) }, uStuff: { value: [0, 1].map(() => new T.Vector4()) }, uTouch: { value: [0, 1].map(() => new T.Vector2()) } })
+export const suitUniforms = () => ({ ...looseUniforms(), uPrint: { value: Array.from({ length: 3 }, () => new T.Vector2()) }, uInk: { value: Array.from({ length: 3 }, () => new T.Color()) }, uUnder: { value: 0.012 }, uFitted: { value: 0 }, uDye: { value: Array.from({ length: 13 }, () => new T.Color()) }, uCut: { value: new T.Vector4() }, uEnds: { value: new T.Vector4() }, uSock: { value: new T.Vector2() }, uBelt: { value: 0 }, uLens: { value: new T.Vector2(...lens({})) }, uStuff: { value: [0, 1].map(() => new T.Vector4()) }, uTouch: { value: [0, 1].map(() => new T.Vector2()) } })
 export function dye(u, kit) {
-  ;['jacket', 'panel', 'trim', 'trousers', 'stripe', 'glove', 'scarf', 'pack', 'warmers', 'sock', 'hoops', 'straps'].forEach((k, i) => u.uDye.value[i].set(kit[k]))
+  ;['jacket', 'panel', 'trim', 'trousers', 'stripe', 'glove', 'scarf', 'pack', 'warmers', 'sock', 'hoops', 'straps', 'beltInk'].forEach((k, i) => u.uDye.value[i].set(kit[k]))
   u.uCut.value.set(which('pattern', kit.pattern), which('legs', kit.legs), { puffer: 1, vest: 1, jumper: 2, tee: 3, tank: 5 }[kit.cut] ?? 0, kit.cut === 'none' ? 0 : 1)
   u.uEnds.value.set(hemline(kit), sleeve(kit), reach(kit), waistline(kit))
   u.uUnder.value = kit.fit === 'leggings' ? 0.027 : 0.012 // socks go over leggings
   u.uFitted.value = gathered(kit) !== null ? -1 : kit.fit !== 'fitted' ? 0 : intoBoots(kit) ? 2 : 1
   // What is printed on the top, on the bottoms and on the underlayers.
   ;[[kit.topPrint, 0.5 + 0.5 * (kit.topPrintSize || 0), kit.topInk], [kit.legPrint, 0.5 + 0.5 * (kit.legPrintSize || 0), kit.legInk], [kit.basePrint, meant(kit, 'basePrintSize'), kit.baseInk]].forEach(([print, printSize, ink], i) => (u.uPrint.value[i].set(...printOf({ print, printSize })), u.uInk.value[i].set(ink)))
+  u.uBelt.value = which('beltCut', kit.beltCut)
   u.uSock.value.set(which('socks', kit.socks), sockTop(kit))
   u.uLens.value.set(...lens(kit))
   stuffs(kit).forEach((s, i) => (u.uStuff.value[i].set(s.weave, s.size, s.depth, s.crease), u.uTouch.value[i].set(s.shine, s.fuzz)))
@@ -67,7 +70,7 @@ vec3 beneath(vec3 c) {
 }`
 export const SUIT = PRINTED + /* glsl */ `
 uniform vec2 uPrint[3]; uniform vec3 uInk[3]; uniform float uFitted;
-uniform vec3 uDye[12]; uniform vec4 uEnds; uniform vec2 uSock; uniform vec4 uCut, uStuff[2]; uniform vec2 uTouch[2];
+uniform vec3 uDye[13]; uniform float uBelt; uniform vec4 uEnds; uniform vec2 uSock; uniform vec4 uCut, uStuff[2]; uniform vec2 uTouch[2];
 varying vec3 vRest; varying vec4 vWear;
 float suitNoise(vec3 p) {
   vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -106,6 +109,34 @@ float suitMetal = 0.0; // 1 where that is of metal
 vec3 suitColour(out float high) {
   vec3 r = vRest; float far = vWear.y, x = abs(r.x), end = uEnds.z; high = 0.0;
   if (vWear.x > 8.5) {
+    if (far > 0.5) {
+      // The belt: around it, 24 times as long as a flower is wide, and up from its middle, as a share.
+      float s = atan(r.x, r.z - 0.01) * 0.14, up = -vWear.z, side = abs(up), knit = 0.5 + 0.5 * sin(r.y * 3400.0); vec3 c = uDye[11] * (0.9 + 0.1 * knit), ink = uDye[12];
+      high = 0.0002 * knit;
+      // It closes behind, with small hooks one above the other.
+      float back = 0.4398 - abs(s), hook = 1.0 - smoothstep(0.0012, 0.0016, length(vec2(back - 0.004, (fract(r.y / 0.008) - 0.5) * 0.008)));
+      c *= 1.0 - 0.4 * within(-1.0, 0.0008, back);
+      if (hook * step(side, 0.8) > 0.5) { suitMetal = 1.0; high += 0.0006; return vec3(0.95, 0.95, 0.96); }
+      if (uBelt < 0.5 || (uBelt > 2.5 && uBelt < 3.5)) return c * (1.0 - 0.22 * within(0.74, 0.84, side));
+      if (uBelt < 1.5) {
+        // Shaped panels with seams between them, and an elastic edge.
+        float seam = abs(fract(s / 0.10996 + 0.5) - 0.5) * 0.10996; high -= 0.0006 * exp(-pow(seam / 0.0018, 2.0));
+        return c * (1.0 - 0.4 * (1.0 - smoothstep(0.0006, 0.0012, seam)) * step(side, 0.84)) * (1.0 - 0.3 * within(0.83, 0.87, side));
+      }
+      if (uBelt < 2.5) return mix(c, ink, within(0.86, 0.95, side));
+      if (uBelt < 4.5) {
+        float down = (1.0 - up) * 0.018, edge = 0.0275 + 0.0075 * abs(cos(s / 0.01833 * 3.14159));
+        if (down > edge) discard;
+        return mix(mix(c, ink, within(edge - 0.0026, edge - 0.0008, down)), ink, within(0.86, 0.94, up));
+      }
+      // Edelweiss with leaves in between, and a zigzag along both edges.
+      vec2 q = vec2((fract(s / 0.03665) - 0.5) * 0.03665, up * 0.02); float l = length(q), a = atan(q.y, q.x), leaf = length(vec2(abs(abs(q.x) - 0.0147) , q.y - 0.35 * (abs(q.x) - 0.0147)) / vec2(0.0032, 0.0062));
+      float star = 1.0 - smoothstep(-0.0004, 0.0004, l - 0.0092 * (0.58 + 0.42 * pow(abs(cos(a * 3.0)), 0.8))), zig = within(-0.0006, 0.0006, abs(q.y) - 0.0152 - 0.0022 * abs(fract(s / 0.0061086) - 0.5));
+      c = mix(c, mix(ink, vec3(0.2, 0.5, 0.3), 0.75), 1.0 - smoothstep(0.85, 1.05, leaf));
+      c = mix(c, ink * (0.82 + 0.18 * abs(cos(a * 3.0))), max(star, zig)); c = mix(c, vec3(1.0, 0.76, 0.2), 1.0 - smoothstep(0.0021, 0.0026, l));
+      high += 0.0005 * max(star, zig);
+      return c;
+    }
     // Fine elastic. At its end is a clasp, a loop of wire around a button, and further up a slim frame that sets how long it is.
     float across = abs(vWear.z), loop = length(vec2((far - 0.009) / 0.0088, vWear.z)), rib = 0.5 + 0.5 * sin(far * 3400.0);
     if (far < 0.009 && loop > 1.0) discard;
