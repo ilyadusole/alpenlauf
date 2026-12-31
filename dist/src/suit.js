@@ -102,13 +102,19 @@ vec3 tartan(vec3 a, vec3 b, vec2 p) {
   return mix(c, mix(a, vec3(1.0), 0.75), (thin.x + thin.y) * 0.36);
 }
 // The colour at this place, and in \`high\` how far the cloth bulges out there (m).
+float suitMetal = 0.0; // 1 where that is of metal
 vec3 suitColour(out float high) {
   vec3 r = vRest; float far = vWear.y, x = abs(r.x), end = uEnds.z; high = 0.0;
   if (vWear.x > 8.5) {
-    // Elastic with a seam along both edges. Its clip is of metal, and so is the slide that sets how long it is.
-    float clip = max(within(-1.0, 0.026, far), within(0.085, 0.099, far)), hole = within(0.007, 0.019, far) * within(-0.55, 0.55, vWear.z), rib = 0.5 + 0.5 * sin(far * 2600.0);
-    high = 0.0003 * rib * (1.0 - clip) + 0.0012 * clip * (1.0 - hole);
-    return mix(uDye[11] * (0.86 + 0.14 * rib) * (1.0 - 0.25 * within(0.7, 0.8, abs(vWear.z))), mix(vec3(0.62, 0.65, 0.68), uDye[11] * 0.6, hole), clip);
+    // Fine elastic. At its end is a clasp, a loop of wire around a button, and further up a slim frame that sets how long it is.
+    float across = abs(vWear.z), loop = length(vec2((far - 0.009) / 0.0088, vWear.z)), rib = 0.5 + 0.5 * sin(far * 3400.0);
+    if (far < 0.009 && loop > 1.0) discard;
+    float wire = within(0.7, 1.0, loop) * step(far, 0.0182), slide = within(0.064, 0.0715, far) * max(1.0 - within(0.0657, 0.0698, far), step(0.78, across));
+    suitMetal = max(wire, slide);
+    // Wire is round, so it has a bright side and a dark one.
+    float off = wire > slide ? abs(loop - 0.85) / 0.15 : min(min(abs(far - 0.06485), abs(far - 0.07065)) / 0.00085, abs(across - 0.89) / 0.11);
+    high = mix(0.0002 * rib, 0.0009 * sqrt(max(0.0, 1.0 - off * off)), suitMetal);
+    return mix(uDye[11] * (0.88 + 0.12 * rib) * (1.0 - 0.2 * within(0.72, 0.82, across)) * (1.0 - 0.45 * within(-1.0, 0.7, loop) * (1.0 - within(-1.0, 0.42, loop))), vec3(0.95, 0.95, 0.96), suitMetal);
   }
   if (vWear.x > 7.5) {
     // Socks: three stripes below the elastic, or hoops all the way down.
@@ -285,6 +291,7 @@ function suitMaterial() {
           float shade = diffuseColor.r; diffuseColor.rgb = suitColour(high) * shade;
           if (vWear.x < 1.5) stuff = uStuff[0], touch = uTouch[0]; else if (vWear.x < 2.5 || (vWear.x > 6.5 && vWear.x < 7.5)) stuff = uStuff[1], touch = uTouch[1]; else if (vWear.x < 3.5) stuff = vec4(1.0, 0.0022, 0.6, 0.0);
           else touch = vec2(0.0, 0.8), stuff.z = 0.5;
+          if (vWear.x > 8.5) touch = vec2(0.45, 0.25) * (1.0 - suitMetal), stuff.z = 0.0;
           // Along the body and around it, or along the sleeve.
           bool sleeve = vWear.x < 1.5 && vWear.z > 0.0; vec3 side = abs(cross(dFdx(vRest), dFdy(vRest)));
           at = vec2(side.x > side.z ? vRest.z : vRest.x, sleeve ? vWear.y * 0.42 : vRest.y) / stuff.y;
@@ -293,10 +300,11 @@ function suitMaterial() {
           diffuseColor.rgb *= 1.0 + (wn(vec2(at.x * 0.9, at.y * 0.04)) * 0.5 + wn(vec2(at.x * 0.04, at.y * 0.9)) * 0.5 - 0.5) * 0.18 * stuff.z;
           diffuseColor.rgb *= mix(1.0, 0.7 + 0.38 * threads, near * stuff.z);
         }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = worn ? mix(0.95, 0.34, touch.x) : vWear.y > 0.5 ? 0.12 : vWear.z < -1.5 ? 0.85 : 0.42;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = worn ? mix(0.95, 0.34, touch.x) : vWear.y > 0.5 ? 0.12 : vWear.z < -1.5 ? 0.85 : 0.42;\nroughnessFactor = mix(roughnessFactor, 0.14, suitMetal);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = max(metalnessFactor, suitMetal);')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (worn) normal = suitBump(normal, -vViewPosition, high + threads * near * stuff.z * stuff.y * 0.35);')
       // Fibres that stand off the cloth catch the light around its edges.
-      .replace('#include <opaque_fragment>', 'if (worn) outgoingLight += (diffuseColor.rgb * 0.9 + 0.08) * pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), 2.6) * touch.y * 0.5;\n#include <opaque_fragment>')
+      .replace('#include <opaque_fragment>', 'outgoingLight *= 1.0 + 0.9 * suitMetal;\nif (worn) outgoingLight += (diffuseColor.rgb * 0.9 + 0.08) * pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), 2.6) * touch.y * 0.5;\n#include <opaque_fragment>')
   }
   return m
 }

@@ -240,6 +240,10 @@ void main() {
     if (vWear.x > 0.5) shine = 0.015 + (vWear.x < 1.5 ? 0.11 * uTouch[0].x : vWear.x < 2.5 || vWear.x > 6.5 ? 0.11 * uTouch[1].x : 0.0);
   #endif
   col += (skyColor(normalize(vec3(r.x, abs(r.y), r.z))) * (0.04 + 0.7 * fres) + uSunColor * pow(sat(dot(r, uSunDir)), 90.0) * 5.0 * sun) * shine;
+  #if defined(SUITED) && !defined(LENS)
+    // Polished metal is as bright as what it mirrors.
+    if (suitMetal > 0.0) col = mix(col, (skyColor(normalize(vec3(r.x, abs(r.y), r.z))) * mix(0.35, 0.95, smoothstep(-0.25, 0.3, r.y)) + 0.1 * c * (uSunColor * sun + lamps)) * c + uSunColor * pow(sat(dot(r, uSunDir)), 160.0) * 2.5 * sun, suitMetal);
+  #endif
   if (glass > 0.5) {
     float lit = step(0.32, hash21(floor(vPos.xz * 0.45) + floor(vPos.y * 0.4)));
     col += vec3(1.0, 0.56, 0.2) * uNight * lit * (1.5 + 0.8 * grain);

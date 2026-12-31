@@ -744,7 +744,7 @@ function garter(s, body, kit, sock, close) {
       })
     }
     for (const side of ring ? [1] : [1, -1]) {
-      const base = out.position.length / 3, a = new T.Vector3(), b = new T.Vector3(), o = new T.Vector3(), w = new T.Vector3(), shape = [[-1, -0.001, -1], [-0.92, 0.001, -0.35], [0, 0.0014, 0], [0.92, 0.001, 0.35], [1, -0.001, 1]], rows = ring ? m + 1 : m
+      const base = out.position.length / 3, a = new T.Vector3(), b = new T.Vector3(), o = new T.Vector3(), w = new T.Vector3(), shape = [[-1, -0.0008, -1], [-0.9, 0.0005, -0.35], [0, 0.0008, 0], [0.9, 0.0005, 0.35], [1, -0.0008, 1]], rows = ring ? m + 1 : m
       for (let i = 0; i < rows; i++) {
         const { p, n } = get(i), d = far(i), by = new Map(), low = clamp((hip.y - p[1]) / (hip.y - knee.y), 0, 1) * 0.5
         a.set(...get(i - 1).p), b.set(...get(i + 1).p), o.set(...n).normalize(), w.subVectors(b, a).cross(o).normalize()
@@ -752,7 +752,7 @@ function garter(s, body, kit, sock, close) {
           const v = side > 0 ? get(k).on : nearest(P, -P[get(k).on * 3], P[get(k).on * 3 + 1], P[get(k).on * 3 + 2])
           for (let c = v * 4; c < v * 4 + 4; c++) if (hold[c]) by.set(bone[c], (by.get(bone[c]) || 0) + hold[c])
         }
-        const goes = four(by), high = mix(tights, sock + 0.003, smooth(top - 0.02, top - 0.004, low)), broad = half * (d < 0.03 ? 1.25 : 1)
+        const goes = four(by), high = mix(tights, sock + 0.003, smooth(top - 0.02, top - 0.004, low)), broad = half * (d < 0.019 ? 1.2 : 1)
         for (const [x, more, lean] of shape) {
           b.set(...p).addScaledVector(w, x * broad).addScaledVector(o, high + more)
           out.position.push(b.x * side, b.y, b.z)
@@ -769,12 +769,12 @@ function garter(s, body, kit, sock, close) {
     }
   }
   // Straight down, from the waist to just outside of the middle of the leg.
-  const many = close ? 40 : 18, end = hip.y - (top * 2 + 0.05) * (hip.y - knee.y), leg = mix(hip.x, knee.x, top * 2)
+  const many = close ? 56 : 22, end = hip.y - (top * 2 + 0.05) * (hip.y - knee.y), leg = mix(hip.x, knee.x, top * 2)
   for (const turn of [0, Math.PI]) {
     const line = Array.from({ length: many }, (_, i, t = i / (many - 1)) => at(mix(waist, end, t), mix(hip.x * 0.95, leg + 0.018, t), turn)).filter(Boolean)
-    band(line, 0.0085, (i) => ((line.length - 1 - clamp(i, 0, line.length - 1)) / (many - 1)) * (waist - end))
+    band(line, 0.0052, (i) => ((line.length - 1 - clamp(i, 0, line.length - 1)) / (many - 1)) * (waist - end))
   }
-  if (open) band(Array.from({ length: close ? 56 : 28 }, (_, i, n = close ? 56 : 28) => at(waist, 0, (i / n) * 2 * Math.PI)).filter(Boolean), 0.017, () => 1, true)
+  if (open) band(Array.from({ length: close ? 56 : 28 }, (_, i, n = close ? 56 : 28) => at(waist, 0, (i / n) * 2 * Math.PI)).filter(Boolean), 0.0115, () => 1, true)
   return [1, 2].reduce((g) => clear(body, (v) => least[v], g, close, 1e-4), out)
 }
 function nearest(P, x, y, z) {
