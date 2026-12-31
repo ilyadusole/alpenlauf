@@ -324,10 +324,10 @@ async function start() {
   }
 
   // ---- Runs, trails and bells ----
-  const medal = (run, t) => {
-    const pace = run.length / t, par = { blue: 19, red: 20.5, black: 17 }[run.colour]
-    return pace > par ? 'gold' : pace > par * 0.8 ? 'silver' : pace > par * 0.62 ? 'bronze' : ''
-  }
+  // What share of the speed for gold each medal takes, and how much of it a time was worth.
+  const MEDALS = { bronze: 0.62, silver: 0.8, gold: 1 }
+  const worth = (run, t) => run.length / t / { blue: 19, red: 20.5, black: 17 }[run.colour]
+  const medal = (run, t) => Object.keys(MEDALS).findLast((m) => worth(run, t) > MEDALS[m]) || ''
   const passages = new Passages()
   function progress(dt) {
     const s = p.snow, run = s.run && s.edge < 1.5 ? s.run : null
@@ -387,8 +387,8 @@ async function start() {
     if (a && a.done > a.run.length * 0.72) {
       const old = saved.best[a.run.n], best = !old || a.t < old, m = medal(a.run, a.t)
       if (best) saved.best[a.run.n] = a.t
-      const n = Object.keys(saved.best).length
-      html = `<h2><i class="disc ${a.run.colour}">${a.run.n}</i>${escape(a.run.name)}</h2><p class="big">${minutes(a.t)}${m ? `<em class="medal ${m}">${m}</em>` : ''}</p><p>${best ? (old ? (old - a.t < 0.05 ? 'A new best time' : `${minutes(old - a.t)} faster than before`) : 'First time down') : `Best ${minutes(old)}`}</p><p>${Math.round(a.top * 3.6)} km/h top speed, ${session.points - a.points} points</p><p>${n} of ${world.runs.length} runs skied</p>`
+      const n = Object.keys(saved.best).length, next = Object.entries(MEDALS).find(([k, v]) => worth(a.run, a.t) <= v)
+      html = `<h2><i class="disc ${a.run.colour}">${a.run.n}</i>${escape(a.run.name)}</h2><p class="big">${minutes(a.t)}${m ? `<em class="medal ${m}">${m}</em>` : ''}</p><div class="race" style="--much:${clamp(worth(a.run, a.t) / 1.06).toFixed(3)}">${Object.entries(MEDALS).map(([k, v]) => `<i class="medal ${k}" style="left:${(v / 1.06 * 100).toFixed(1)}%"></i>`).join('')}</div><p>${best ? (old ? (old - a.t < 0.05 ? 'A new best time' : `${minutes(old - a.t)} faster than before`) : 'First time down') : `Best ${minutes(old)}`}</p><p>${Math.round(a.top * 3.6)} km/h top speed, ${session.points - a.points} points</p><p>${next ? `${next[0]} is ${minutes(max(0.1, a.t - a.run.length / (a.run.length / a.t / worth(a.run, a.t) * next[1])))} away` : `${n} of ${world.runs.length} runs skied`}</p>`
     } else html = `<h2>Back at the base</h2><p class="big">${metres(p.descent)} down</p><p>${metres(p.distance)} skied, ${Math.round(p.top * 3.6)} km/h top speed</p><p>Stay on one run from top to bottom to set a time.</p>`
     $('result').innerHTML = html
     $('result').classList.add('on')
@@ -568,7 +568,7 @@ async function start() {
     b.style.left = (x / MAP_W) * 100 + '%'
     b.style.top = (y / MAP_H) * 100 + '%'
     b.setAttribute('aria-label', 'Go to ' + pin.name)
-    b.title = pin.name
+    b.innerHTML = `<span>${escape(pin.name)}</span>`
     b.onclick = () => leaveMap(pin.go)
     $('sheet').append(b)
   }
@@ -597,9 +597,10 @@ async function start() {
     }
     // Trails and traverses have no number and no time: only whether you have skied them.
     const way = (t, kind, i) => `<button data-way="${kind} ${i}"><i class="disc ${t.colour}"></i><span>${escape(t.name)}<small>${metres(t.length)}, ${metres(t.drop)} down, from ${escape(leaves(t))}</small></span><b>${saved[kind].includes(t.id) ? 'Skied' : ''}</b></button>`
-    $('list').innerHTML = world.peaks.slice().sort((a, b) => b.y - a.y).map((q) => `<h3>${escape(q.name)}</h3>` + world.runs.filter((r) => r.from === q.id).map(row).join('')).join('')
+    $('list').innerHTML = world.peaks.slice().sort((a, b) => b.y - a.y).map((q) => `<h3>${escape(q.name)}<small>${Math.round(VILLAGE_ALTITUDE + q.y).toLocaleString('en')} m</small></h3>` + world.runs.filter((r) => r.from === q.id).map(row).join('')).join('')
       + '<h3>Forest trails</h3>' + world.trails.map((t, i) => way(t, 'trails', i)).join('') + '<h3>Traverses</h3>' + world.links.map((t, i) => way(t, 'links', i)).join('')
-    $('tally').textContent = `${Object.keys(saved.best).length}/${world.runs.length} runs, ${saved.trails.length}/${world.trails.length} forest trails, ${saved.links.length}/${world.links.length} traverses, ${saved.bells.length}/${props.bells.length} cowbells`
+    $('tally').innerHTML = [['Runs', Object.keys(saved.best), world.runs], ['Trails', saved.trails, world.trails], ['Traverses', saved.links, world.links], ['Cowbells', saved.bells, props.bells]]
+      .map(([what, done, all]) => `<p style="--much:${(done.length / all.length).toFixed(3)}"><b>${done.length}</b>/${all.length}<small>${what}</small></p>`).join('')
     for (const b of $('list').querySelectorAll('button')) {
       const [kind, i] = b.dataset.way?.split(' ') || []
       b.onclick = () => leaveMap(() => (kind ? dropIn(world[kind][i], 4) : dropIn(world.runs.find((r) => r.n === +b.dataset.run))))

@@ -182,10 +182,11 @@
     </dialog>
 
     <dialog id="map" class="panel" aria-label="Piste map" tabindex="-1">
-      <div class="card">
-        <header><h2>Lauftal</h2><p id="tally"></p><button id="closemap" class="plain">Close</button></header>
-        <div class="split" tabindex="-1">
-          <div id="sheet"><canvas id="chart" role="img" aria-label="Map of the runs and lifts"></canvas></div>
+      <div class="split" tabindex="-1">
+        <div id="sheet"><canvas id="chart" role="img" aria-label="Map of the runs and lifts"></canvas></div>
+        <div id="side">
+          <header><h2>Piste map</h2><button id="closemap" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" /></svg></button></header>
+          <div id="tally"></div>
           <div id="list" tabindex="-1"></div>
         </div>
       </div>

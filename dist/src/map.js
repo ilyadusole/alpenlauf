@@ -1,5 +1,6 @@
-// The piste map: the mountain drawn from its own heights, as on the boards at the lifts.
-import { GRID, CELL, X0, Z0, VILLAGE_ALTITUDE } from './grid.js'
+// The piste map: the mountain drawn from its own heights, as on the boards at the lifts. The names of
+// the tops are not in the picture, so that they can be read at any size.
+import { GRID, CELL, X0, Z0 } from './grid.js'
 import { clamp, mix, smooth, hypot, floor, min, max } from './math.js'
 
 export const COLOURS = { blue: '#1c6fc4', red: '#d3222a', black: '#1d2126', trail: '#2f7d4a' }
@@ -87,22 +88,5 @@ export function drawMap(world) {
     g.font = `600 22px ${FONT}`
     g.fillText(r.n, x, y + 2)
   }
-  const label = (text, x, y, size, colour, align = 'center') => {
-    g.font = `600 ${size}px ${FONT}`
-    g.textAlign = align
-    g.lineWidth = 7
-    g.lineJoin = 'round'
-    g.strokeStyle = '#fffffff0'
-    g.strokeText(text, x, y)
-    g.fillStyle = colour
-    g.fillText(text, x, y)
-  }
-  for (const p of world.peaks) {
-    const [x, y] = toMap(p.x, p.z)
-    label(p.name, x, y - 66, 34, '#0f2a43')
-    label(`${Math.round(VILLAGE_ALTITUDE + p.y).toLocaleString('en')} m`, x, y - 36, 24, '#38556f')
-  }
-  const [vx, vy] = toMap(0, 90)
-  label('Lauftal', vx, vy + 34, 36, '#0f2a43')
   return canvas
 }

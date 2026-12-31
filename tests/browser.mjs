@@ -207,9 +207,9 @@ const tests = [
     assert.match(page.url(), /graphics=medium&own=air\.low/)
     assert.equal(await page.evaluate(() => lauftal.stage.quality.flakes), 5000)
   }),
-  () => visit('a run to the bottom, twice', async (page) => {
+  () => visit('a run to the bottom, three times', async (page) => {
     await dropIn(page)
-    for (const [t, says] of [[100, /1:40\.0/], [59.97, /1:00\.0.*0:40\.0 faster/s]]) {
+    for (const [t, says] of [[100, /1:40\.0/], [59.97, /1:00\.0.*0:40\.0 faster/s], [230, /3:50\.0.*Best 1:00\.0.*bronze is 0:01\.9 away/s]]) {
       await page.evaluate((t) => {
         const { world } = lauftal, r = world.runs[0], q = world.onRun(r, r.length - 60)
         lauftal.dropIn(r)
@@ -711,6 +711,7 @@ const tests = [
       key('KeyM')
       out.rows = list().length === W.trails.length + W.links.length
       out.first = list()[0].textContent
+      out.tally = document.getElementById('tally').textContent
       out.went = []
       // Every one of them puts you on it, at its start.
       for (let i = 0; i < W.trails.length + W.links.length; i += 5) {
@@ -735,6 +736,7 @@ const tests = [
     })
     assert.ok(got.rows)
     assert.match(got.first, /Wichtelweg.*down, from Panorama/)
+    assert.match(got.tally, /^\d+\/12Runs\d+\/7Trails\d+\/9Traverses\d+\/24Cowbells$/)
     assert.deepEqual(got.went, [true, true, true, true])
     assert.deepEqual(got.fading, [true, []])
     assert.deepEqual(got.later, ['pause'])
