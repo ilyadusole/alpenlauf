@@ -16,7 +16,7 @@ function dressBand(x, y, z, a, l, p, q) {
 
 export const dress = {
   name: 'dress', label: 'Fitted dress', layer: 2, place: 'top', edge: dressEdge, band: dressBand, needs: [scoop, armhole],
-  limbs: true, elastic: true, looseness: 0.0006, sleeveless: true, covers: ['band', 'hips'], clashes: ['skirt'],
+  limbs: true, elastic: true, looseness: 0.0006, sleeveless: true, covers: ['band', 'hips'],
   sheer: 'over', usual: { colour: '#6a1f2c', ...FABRICS.swim[1], ...CLOTH, shine: 0.2, length: 0.54, neck: 0.55 }, // length: 0 just covers the bottom, 1 to below the knee. neck: 0 is high, 1 low
   sliders: { length: 'Length', neck: 'Neckline' },
   lengths: ({ dress: { length, neck } }, { leg, hip }) => [mix(0.06, 0.16, neck), hip - leg * mix(0.12, 0.62, length)],

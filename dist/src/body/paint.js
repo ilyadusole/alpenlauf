@@ -4,7 +4,7 @@ import * as T from 'three'
 import { scalp, COMB, combing, STRANDS, DIRECT, LID, LID_DOWN } from './hair.js'
 import { NIPPLE_X, NIPPLE_Y, nippleProfile } from './tailor.js'
 import { outfit, outer, inside, trimmed, BUMP } from './cloth.js'
-import { OUTER, slots, has, EDGES } from './pieces.js'
+import { OUTER, slots, has, EDGES, BRIEFS, POUCH } from './pieces.js'
 import { waistband, panelEnd } from './bikini.js'
 import { glsl } from './pattern.js'
 import { cloths, FABRICS, CLOTH, tone as seen, INSERTS } from './fabric.js'
@@ -24,11 +24,14 @@ export const DRESS = {
   brows: 0.5, // from thin to thick
   hair: { colour: '#2e1f17', style: null, volume: 0.35 }, // one of STYLES in hair.js; null is long on a feminine frame, short on a masculine one
   underwear: '#090a0e', // a triangle top and a G-string: their colour. false is without them, in T-shirt and shorts
-  over: [], // what goes over the underwear, any of OUTER in pieces.js: 'socks', 'leggings', 'shorts', 'tank', 'longsleeve', 'shirt', 'skirt', 'dress', 'loose' and 'warmers'.
+  over: [], // what goes over the underwear, any of OUTER in pieces.js: 'socks', 'leggings', 'shorts', 'tank', 'longsleeve', 'shirt', 'skirt', 'pleated', 'wrapped', 'puffer', 'dress', 'loose', 'warmers', 'scarf' and 'hat'.
   // The settings of each are under its name, but for the shirt, which has `top`, and the shorts, which have `bottom`.
   front: null, // of the bikini bottoms: 'flat' or 'pouch'; null is what goes with the frame
   back: 0, // of the bikini bottoms: 0 is a string, 1 covers the seat
+  style: 'bikini', // what the underwear is: 'bikini' or 'bodysuit', which is one piece. suitNeck and suitBack: how deep it is cut in front and behind; suitWide: how wide behind; suitLeg: how high at the side; suitFront and suitSeat: how much of the front and of the bottom it covers
+  suitNeck: 0.4, suitBack: 0.3, suitWide: 0.5, suitLeg: 0.55, suitFront: 0.4, suitSeat: 0.75,
   halter: false, // true wears the bikini top on a flat masculine chest too; everyone else always does
+  topOn: true, bottomsOn: true, // false takes that piece of the bikini off
   topSize: 0.5, bottomSize: 0.5, // how much the cups and the front panel cover, from 0 to 1
   lining: 0.15, // of the cups, from thin to padded
   ties: 'none', // at the hips: 'bow', 'long' or 'ring'
@@ -42,7 +45,7 @@ export const DRESS = {
   softness: 0.5, // 0 stands off the body in smooth lines, 1 follows it and gathers
   stretch: 0.3, // how far it gives: one that hardly does holds the bust more firmly
   weight: 0.45, // how heavy it is, which shows where it hangs
-  print: 'plain', ink: '#f4f5f6', printSize: 0.5, // a pattern, one of PRINTS in fabric.js, its colour and how large it is
+  print: 'plain', ink: '#f4f5f6', printSize: 0.5, fluff: 0, // a pattern, one of PRINTS in fabric.js, its colour and how large it is
   tightness: 0.5, // of straps and band: tight ones lift the bust and press into the skin
   shine: 0.5, // 0 is matt, 0.5 satin, 1 like wet vinyl
   trim: false, // the colour of edges, strings and ties; false is that of the cloth
@@ -70,11 +73,12 @@ export function cover(d, kit, sort, laid) {
     thick[i] = (0.004 + d.hair.volume * (0.018 + 0.03 * smooth(1.58, 1.65, y))) * (d.hair.style !== 'none') * smooth(-0.004, 0.045, scalp(x, y, z))
     if (d.underwear && kit.limb.array[i * 3] <= 0) {
       // Beside the front panel the strings press in, wherever they run on this body: see `#cover` in body.js.
-      const panel = smooth(-0.02, 0.02, z) * (1 - smooth(join, join + 0.02, x)), band = waistband(x, y, z, wear) * panel
-      if (y > 0.84 && y < 1.09 || wear.top && wear.laid[i * 3 + 1] > 1.27) belt.push(i)
+      const briefs = wear.bottom === BRIEFS || wear.bottom === POUCH
+      const panel = briefs ? smooth(-0.02, 0.02, z) * (1 - smooth(join, join + 0.02, x)) : 0, band = briefs ? waistband(x, y, z, wear) * panel : 0
+      if (y > 0.84 && y < 1.09 && briefs || wear.top && wear.laid[i * 3 + 1] > 1.27) belt.push(i)
       // The narrow back strip already sits in a fold. Leave the surrounding skin alone.
       const hem = max(smooth(-0.03, 0.03, z), smooth(0.9, 0.94, y))
-      const edge = hem * (1 - smooth(0, 0.019, abs(inside(kit, wear, wear.bottom, i)))) * (z < 0 || y > 0.88 ? panel : 1)
+      const edge = !briefs ? 0 : hem * (1 - smooth(0, 0.019, abs(inside(kit, wear, wear.bottom, i)))) * (z < 0 || y > 0.88 ? panel : 1)
       const topEdge = !wear.top ? 0 : (1 - smooth(1.265, 1.285, wear.laid[i * 3 + 1])) * (1 - smooth(0, 0.022, abs(inside(kit, wear, wear.top, i))))
       const depth = max((0.005 - 0.0035 * smooth(0.03, 0.07, z) * (1 - smooth(0.05, 0.09, x))) * band, 0.0018 * edge, 0.0018 * topEdge)
       if (depth) pressure.push(i * 3, depth)
@@ -120,7 +124,7 @@ export function paint(dress, kit) {
     u.uComb.value.set(...COMB[way], +(way === 'parted'))
     u.uLong.value = d.hair.style === 'none' ? 0 : 1
     u.uEdge.value.set(...wear.set)
-    const over = outer(d, kit, sort)
+    const over = outer(d, kit, sort).filter((o) => !o.garment.made)
     u.uOver.value.forEach((to, i) => {
       if (!over[i]) return to.set(0, 0, 0, 0)
       const { piece, garment, set, cloth } = over[i]

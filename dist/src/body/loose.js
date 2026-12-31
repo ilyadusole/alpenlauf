@@ -15,7 +15,7 @@ function looseBand(x, y, z, a, l, p, q) {
 
 export const loose = {
   name: 'loose', label: 'Loose dress', layer: 2, place: 'top', edge: looseEdge, band: looseBand, needs: [scoop, armhole],
-  limbs: true, elastic: true, looseness: 0.0012, sleeveless: true, covers: ['band', 'hips'], clashes: ['skirt', 'dress'],
+  limbs: true, elastic: true, looseness: 0.0012, sleeveless: true, covers: ['band', 'hips'],
   sheer: 'over', usual: { colour: '#7f9c6e', ...FABRICS.cotton[1], ...CLOTH, length: 0.55, flare: 0.35, neck: 0.4, waist: 0.53 }, // length: 0 just covers the bottom, 1 to the ankle. waist: how high its seam is, 0 on the hips and 1 above the waist. flare: 0 hangs nearly straight, 1 is a full circle. neck: 0 is high, 1 low
   sliders: { length: 'Length', flare: 'Flare', neck: 'Neckline', waist: 'Waist height' },
   lengths: ({ loose: { length, neck } }, { leg, hip }) => [mix(0.06, 0.15, neck), hip - leg * mix(0.12, 0.92, length)],

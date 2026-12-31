@@ -1583,7 +1583,7 @@ const tests = [
     // On the slope they wear what they wear in here, in the same colours, on any body and with any ties.
     const worn = await page.evaluate(async () => {
       const { skier } = await import('./src/tailor.js'), { room } = lauftal, { kit } = room.look, was = { ...kit }, out = []
-      for (const more of [{ under: 'thermals' }, { under: 'swim' }, { under: 'swim', hipTies: 'bow', backTies: 'ring', swimLow: -1, swimTop: -1 }, { under: 'swim', swimBack: 'full', hipTies: 'ring', backTies: 'long', swimLow: 1, swimTop: 1 }]) {
+      for (const more of [{ under: 'thermals' }, { under: 'swim' }, { under: 'swim', hipTies: 'bow', backTies: 'ring', swimLow: -1, swimTop: -1 }, { under: 'swim', swimBack: 'full', hipTies: 'ring', backTies: 'long', swimLow: 1, swimTop: 1 }, { under: 'suit' }, { under: 'suit', ...Object.fromEntries(['suitNeck', 'suitBack', 'suitWide', 'suitLeg'].map((k) => [k, 1])), suitFront: -1, suitSeat: -1 }]) {
         const [red, blue] = ['#c42712', '#1c8fd0'].map((base) => {
           Object.assign(kit, was, { cut: 'none', fit: 'none', ...more, base })
           room.wear()

@@ -55,10 +55,11 @@ export const CHOICES = {
   back: ['Back', { pack: 'Day pack', airbag: 'Airbag pack', none: 'Nothing' }],
   planks: ['Skis', { piste: 'Piste', race: 'Race', powder: 'Powder', twin: 'Twin tip' }],
   sheet: ['Top sheet', { tips: 'Colour tips', stripes: 'Stripes', chevrons: 'Chevrons', plain: 'Plain' }],
-  under: ['Underlayers', { thermals: 'Thermals', swim: 'Bikini' }],
+  under: ['Underlayers', { thermals: 'Thermals', suit: 'Bodysuit', swim: 'Bikini' }],
   sleeves: ['Base layer', { long: 'Long sleeves', short: 'Short sleeves', bare: 'Sleeveless' }],
   tights: ['Legs', { long: 'Long tights', knee: 'To the knee', bare: 'Bare legs' }],
-  baseCloth: ['Fabric', { knit: 'Cotton', satin: 'Satin', twill: 'Twill' }],
+  baseCloth: ['Fabric', { knit: 'Cotton', satin: 'Satin', twill: 'Twill', silk: 'Silk', swim: 'Swimwear', mesh: 'Mesh', wool: 'Wool', denim: 'Denim', ripstop: 'Ripstop nylon' }],
+  basePrint: ['Pattern', { plain: 'Plain', spots: 'Spots', stripes: 'Stripes', hoops: 'Hoops', pinstripe: 'Pinstripe', gingham: 'Gingham', tartan: 'Tartan', zigzag: 'Zigzag', flowers: 'Flowers' }],
   swimBack: ['Back', { string: 'String', full: 'Full' }],
   hipTies: ['Ties at the hips', { none: 'None', bow: 'Bows', long: 'Long ties', ring: 'Rings' }],
   backTies: ['Ties at the back', { none: 'None', bow: 'Bows', long: 'Long ties', ring: 'Rings' }],
@@ -70,16 +71,30 @@ export const TAILORING = {
   lens: ['', {}, 'Lens', { lensSolid: ['Opacity', 'clear', 'solid'], lensMirror: ['Reflection', 'tinted', 'mirror'] }],
   calf: ['', { sockHigh: ['Height', 'ankle', 'thigh'] }, '', { warmHigh: ['Height', 'low', 'over the knee'], warmFluff: ['Fluff', 'smooth', 'very fluffy'] }],
 }
-// What underlayers are made of, and how a bikini is cut: [name, least, usual, most, what that is called].
+// What underlayers are made of, and how a bikini and a bodysuit are cut: [name, least, usual, most, what that is called].
 export const UNDERLAYER = {
   thermals: { baseLong: ['Top length', 0, 0.5, 1, 'cropped', 'long'], baseArms: ['Sleeve length', 0, 0.5, 1, 'shorter', 'longer'], baseLegs: ['Leg length', 0, 0.5, 1, 'shorter', 'longer'] },
   swim: { swimTop: ['Top size', 0.6, 0.9, 1, 'smaller', 'larger'], swimLow: ['Bottom size', 0.6, 0.9, 1, 'smaller', 'larger'], swimLining: ['Cup lining', 0.4, 0.7, 1, 'light', 'padded'], swimHold: ['Strap tension', 0.1, 0.5, 1, 'loose', 'tight'], swimEdge: ['Trim width', 0, 0.35, 1, 'cord', 'wide'], swimBow: ['Tie size', 0, 0.5, 1, 'small', 'large'] },
+  suit: { suitNeck: ['Front depth', 0, 0.4, 1, 'high', 'deep'], suitBack: ['Back depth', 0, 0.3, 1, 'high', 'deep'], suitWide: ['Back width', 0, 0.5, 1, 'narrow', 'wide'], suitLeg: ['Leg height', 0, 0.55, 1, 'low', 'high'], suitFront: ['Front coverage', 0, 0.4, 1, 'less', 'more'], suitSeat: ['Back coverage', 0, 0.75, 1, 'less', 'more'], suitEdge: ['Trim width', 0, 0.35, 1, 'fine', 'wide'] },
+  print: { basePrintSize: ['Pattern size', 0, 0.5, 1, 'small', 'large'] },
   cloth: { baseSoft: ['Softness', 0, 0.6, 1, 'smooth', 'soft'], baseGive: ['Stretch', 0, 0.5, 1, 'firm', 'stretchy'], baseShine: ['Sheen', 0, 0.15, 1, 'matt', 'glossy'], baseWeave: ['Weave', 0, 0.4, 1, 'fine', 'coarse'] },
+}
+// The fabrics of underlayers are those of body/fabric.js: how each is woven, and what the settings of `cloth` above usually are for it.
+export const STUFF = {
+  knit: { weave: 'knit', baseSoft: 0.65, baseGive: 0.4, baseShine: 0, baseWeave: 0.6 },
+  satin: { weave: 'satin', baseSoft: 0.5, baseGive: 0.3, baseShine: 0.5, baseWeave: 0.2 },
+  twill: { weave: 'twill', baseSoft: 0.6, baseGive: 0.15, baseShine: 0.02, baseWeave: 0.55 },
+  silk: { weave: 'satin', baseSoft: 0.95, baseGive: 0.1, baseShine: 0.62, baseWeave: 0.08 },
+  swim: { weave: 'knit', baseSoft: 0.25, baseGive: 0.7, baseShine: 0.4, baseWeave: 0.12 },
+  mesh: { weave: 'mesh', baseSoft: 0.75, baseGive: 0.85, baseShine: 0.25, baseWeave: 0.7 },
+  wool: { weave: 'wool', baseSoft: 0.8, baseGive: 0.6, baseShine: 0, baseWeave: 0.8 },
+  denim: { weave: 'twill', baseSoft: 0.15, baseGive: 0.12, baseShine: 0.04, baseWeave: 1 },
+  ripstop: { weave: 'ripstop', baseSoft: 0.3, baseGive: 0.05, baseShine: 0.38, baseWeave: 0.6 },
 }
 export const AMOUNT = [...Object.values(TAILORING).flatMap(([, a, , b]) => [...Object.keys(a), ...Object.keys(b)]), ...Object.values(UNDERLAYER).flatMap((l) => Object.keys(l))]
 /** What such a setting of an underlayer stands for. */
 export function meant(kit, k) {
-  const [, least, usual, most] = Object.values(UNDERLAYER).find((l) => k in l)[k], v = kit[k] || 0
+  const [, least, middle, most] = Object.values(UNDERLAYER).find((l) => k in l)[k], v = kit[k] || 0, usual = STUFF[kit.baseCloth]?.[k] ?? middle
   return v < 0 ? usual + (usual - least) * v : usual + (most - usual) * v
 }
 /** The shortest top ends here, so that it covers the chest of everyone. `measured` in tailor.js finds how short it can be on one body. */
@@ -182,7 +197,7 @@ const STYLES = { classic: {}, glacier: { pattern: 'yoke', legs: 'stripe', eyewea
 /** All of the clothes of a ready-made outfit. */
 export function ready(name) {
   const { name: _, skin, ...colours } = OUTFITS[name]
-  return { ...Object.fromEntries(AMOUNT.map((k) => [k, 0])), ...Object.fromEntries(Object.entries(CHOICES).map(([k, [, list]]) => [k, Object.keys(list)[0]])), stripe: colours.panel, warmers: colours.scarf, sock: colours.panel, hoops: colours.jacket, base: '#30343d', leggings: '#20262e', baseTrim: '#30343d', ...colours, ...STYLES[name] }
+  return { ...Object.fromEntries(AMOUNT.map((k) => [k, 0])), ...Object.fromEntries(Object.entries(CHOICES).map(([k, [, list]]) => [k, Object.keys(list)[0]])), stripe: colours.panel, warmers: colours.scarf, sock: colours.panel, hoops: colours.jacket, base: '#30343d', leggings: '#20262e', baseTrim: '#30343d', baseInk: '#fffaf2', ...colours, ...STYLES[name] }
 }
 const KIT = ready('classic')
 export const FRESH_FACE = { skin: '#d3a087', eyes: '#5b4030', lips: '', brows: 0.5, sheen: 0.6, pores: 0.5, rosy: 0.5, patchy: 0.5, freckles: 0.1, stubble: 0.4, hair: '#2e1f17', style: '' }

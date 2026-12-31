@@ -2,6 +2,7 @@
 // starts at a ring around the waist. In every frame it falls a little, its threads keep their length, and it stays outside of the skin.
 import * as T from 'three'
 import { level, around } from './skirt.js'
+import { Sewn } from './sewn.js'
 
 const { min, max, abs, hypot, cos, sin, sqrt, ceil, floor, round, exp, PI } = Math
 const AROUND = 96, STEP = 0.021, FOLDS = 11, HEM = 0.004
@@ -76,9 +77,9 @@ function ringAt(kit, y) {
 const felt = new WeakMap()
 
 export class Drape {
-  /** `from` is where it begins and `to` where it ends, on the average figure. One with a waistband goes on up to `top`. */
-  constructor(kit, from, to, top = 0) {
-    this.kit = kit
+  /** `from` is where it begins and `to` where it ends, on the average figure. One with a waistband goes on up to `top`. `how` is how it is sewn, see sewn.js. */
+  constructor(kit, from, to, top = 0, how = null) {
+    Object.assign(this, { kit, top, around: AROUND })
     this.rows = min(34, max(9, round((from - to) / STEP)))
     Object.assign(this, { from, to })
     const { rows } = this, count = (rows + 1) * AROUND
@@ -106,6 +107,11 @@ export class Drape {
       const down = min(rows, max(0, r - 1)) / rows, turn = (k / AROUND) * 2 * PI
       aRest.setXYZ(r * (AROUND + 1) + k, -0.14 * sin(turn), !r && top ? top : from + (to - from) * down, -0.14 * cos(turn)), aLimb.setXYZ(r * (AROUND + 1) + k, -1, -1, 1)
     }
+    if (how) this.geometry = (this.sewn = new Sewn(this, how)).geometry
+  }
+  /** Opens it below row `from`, after the point `at` of each row. */
+  open(at, from) {
+    Object.assign(this, { cutAt: at % AROUND, cutFrom: from })
   }
   of(piece) {
     this.geometry.attributes.aPiece.array.fill(piece)
@@ -120,8 +126,8 @@ export class Drape {
     if (this.upper) this.liftUpper = lift(this.upper)
     return this
   }
-  /** Cuts it for a body: `laid` has its points `at` where they are when it stands still, and how `long` its legs are next to those of the average figure; `flare` how much wider it gets, 0 to 1; for the others see feel(). */
-  fit(laid, { flare, soft, weight }) {
+  /** Cuts it for a body: `laid` has its points `at` where they are when it stands still, and how `long` its legs are next to those of the average figure; `flare` how much wider it gets, 0 to 1, or `spread` that in metres for each metre it is long; for the others see feel(). */
+  fit(laid, { flare, soft, weight, spread }) {
     const { kit, rows, from, to } = this
     this.laid = laid.at
     this.long = ((from - to) * laid.long) / rows
@@ -131,7 +137,7 @@ export class Drape {
       const line = around(flat)
       return line.reduce((sum, p, k) => sum + hypot(flat[p] - flat[line[(k + 1) % line.length]], flat[p + 1] - flat[line[(k + 1) % line.length] + 1]), 0)
     }
-    const waist = girth(from), more = 2 * PI * (0.62 + 0.38 * flare)
+    const waist = girth(from), more = 2 * PI * (spread ?? 0.62 + 0.38 * flare)
     let least = 0
     for (let k = 0; k <= rows; k++) {
       const y = from + ((to - from) * k) / rows
@@ -140,6 +146,11 @@ export class Drape {
       this.wide[k] = max(waist + more * k * this.long, min(least, waist + 7 * k * this.long)) / AROUND
     }
     this.feel({ soft, weight })
+    this.fresh = true
+    if (this.sewn) {
+      this.sewn.fit()
+      return this
+    }
     // Its cut, for the pattern on it: a ring around a middle that is further off the less it widens.
     const { aCut } = this.geometry.attributes, off = waist / more, share = more / (2 * PI)
     for (let i = 0; i < aCut.count; i++) aCut.setXYZ(i, ((i % (AROUND + 1)) / AROUND) * 2 * PI, off + min(rows, max(0, floor(i / (AROUND + 1)) - 1)) * this.long, share)
@@ -153,8 +164,8 @@ export class Drape {
   }
   /** Goes on from how another one hangs, which was longer or shorter, or began higher or lower. */
   take(other) {
-    // From a very different height it is hung anew.
-    if (!other.hung || abs(other.from - this.from) > 0.025) return this
+    // From a very different height, or much longer than before, it is hung anew.
+    if (!other.hung || abs(other.from - this.from) > 0.025 || other.to - this.to > 0.1) return this
     const lower = ((other.from - this.from) * this.long * this.rows) / (this.from - this.to)
     for (let r = 0; r <= this.rows; r++) {
       // What is above the other's upper edge goes straight up from there.
@@ -357,7 +368,7 @@ export class Drape {
       const s = (off / d) * give, p = i < W ? 0 : j < W ? 1 : 0.5, q = j < W ? 0 : i < W ? 1 : 0.5
       at[a] += x * s * p, at[a + 1] += y * s * p, at[a + 2] += z * s * p, at[b] -= x * s * q, at[b + 1] -= y * s * q, at[b + 2] -= z * s * q
     }
-    const bend = 1.85 - 0.45 * soft, stiff = 0.3 - 0.2 * soft
+    const { cutAt = -9, cutFrom = 99 } = this, bend = 1.85 - 0.45 * soft, stiff = 0.3 - 0.2 * soft
     for (let part_ = 1; part_ <= PARTS; part_++) {
       const along = share - part * (1 - part_ / PARTS)
       for (let i = 0; i < W * 3; i++) at[i] = pinned[i] + (pin[i] - pinned[i]) * along
@@ -368,12 +379,14 @@ export class Drape {
       for (let r = 1; r <= rows; r++) for (let n = 0; n < W; n++) {
         const i = r * W + n, e = r * W + ((n + 1) % W)
         tie(i - W, i, long, 1, 0)
-        tie(i, e, wide[r], 0.9, 0)
+        // Where it is open nothing ties one side to the other.
+        const shut = r <= cutFrom || (n !== cutAt && (n + 1) % W !== cutAt)
+        if (r <= cutFrom || n !== cutAt) tie(i, e, wide[r], 0.9, 0)
         if (r > 1) tie(i - 2 * W, i, long * (bend + 0.05), stiff, -1)
-        tie(i, r * W + ((n + 2) % W), wide[r] * bend, stiff, -1)
+        if (shut) tie(i, r * W + ((n + 2) % W), wide[r] * bend, stiff, -1)
         // Across: cloth can be pulled askew, but not far.
         const askew = sqrt(long * long + ((wide[r] + wide[r - 1]) / 2) ** 2)
-        tie(i - W, e, askew, 0.25, 0), tie(e - W, i, askew, 0.25, 0)
+        if (r <= cutFrom || n !== cutAt) tie(i - W, e, askew, 0.25, 0), tie(e - W, i, askew, 0.25, 0)
       }
       for (let k = 0; k < met; k += 2) tie(pairs[k], pairs[k + 1], THICK, 0.6, -1)
       for (let i = W; i < count; i++) {
@@ -400,6 +413,11 @@ export class Drape {
         }
         // Near the waist it hangs, however it swings, unless a thigh lifts it.
         if (i < W * 7 && (touch[t + 3] < -8 || touch[t] * at[p] + touch[t + 1] * at[p + 1] + touch[t + 2] * at[p + 2] > touch[t + 3] + 0.02) && at[p + 1] > at[q + 1] - 0.4 * F(i / W) * long) at[p + 1] = at[q + 1] - 0.4 * F(i / W) * long
+        // Nor does it stay turned up, folded against itself, unless it lies on skin.
+        if (i >= W * 3 && touch[t + 3] < -8) {
+          const o = p - W * 6, high = at[p + 1] - at[p - W * 3 + 1]
+          if (high > 0 && (at[p] - at[o]) ** 2 + (at[p + 1] - at[o + 1]) ** 2 + (at[p + 2] - at[o + 2]) ** 2 < long * long * 1.7) at[p + 1] -= min(high, 0.004)
+        }
         if (touch[t + 3] > -8) {
           const nx = touch[t], ny = touch[t + 1], nz = touch[t + 2], left = 1 - part_ / PARTS
           const under = touch[t + 3] - left * PARTS * (nx * touch[t + 4] + ny * touch[t + 5] + nz * touch[t + 6]) - (at[p] * nx + at[p + 1] * ny + at[p + 2] * nz)
@@ -415,6 +433,7 @@ export class Drape {
     }
   }
   sew() {
+    if (this.sewn) return this.sewn.sew()
     const { at, geometry, rows } = this, { position, normal } = geometry.attributes, P = position.array, N = normal.array, wide = (AROUND + 1) * 3
     const line = (r, n) => (r * AROUND + (n % AROUND)) * 3
     for (let r = 0; r <= rows; r++) for (let n = 0; n <= AROUND; n++) for (let c = 0; c < 3; c++) P[(r + 1) * wide + n * 3 + c] = at[line(r, n) + c]

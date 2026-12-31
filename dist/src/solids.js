@@ -3,7 +3,7 @@
 import * as T from 'three'
 import { U, COMMON, SHADOW } from './light.js'
 import { enough, patches } from './cull.js'
-import { SUIT, LAYERS } from './suit.js'
+import { SUIT, BENEATH, LAYERS } from './suit.js'
 import { LOOSE } from './loose.js'
 
 // The graphics card has its own copy of a shape that never changes, so ours can go.
@@ -207,7 +207,7 @@ void main() {
     gl_Position = recede(viewMatrix * p, layer(aWear));
   #endif
 }`
-const FRAGMENT = COMMON + SHADOW + '#ifdef SUITED\n' + SUIT + '\n#endif\n' + /* glsl */ `varying vec3 vPos, vN, vColor, vLocal; varying float vKind;
+const FRAGMENT = COMMON + SHADOW + '#ifdef SUITED\n' + SUIT + BENEATH + '\n#endif\n' + /* glsl */ `varying vec3 vPos, vN, vColor, vLocal; varying float vKind;
 uniform float uCap, uShine, uOpacity;
 #ifdef LENS
 uniform vec2 uLens;
@@ -217,6 +217,7 @@ void main() {
   vec3 c = vColor;
   #ifdef SUITED
     if (vWear.x > 0.5) { float high; c = suitColour(high); n = suitBump(n, vPos, high); }
+    else if (uPrint.x > 0.5 && vWear.w > 0.01) c = beneath(c);
   #endif
   float sun = sunlight(vPos, n), dist = distance(cameraPosition, vPos);
   vec3 lamps = lampLight(vPos, n);
@@ -234,6 +235,8 @@ void main() {
     gl_FragColor = vec4(haze((col * thick * mix(1.0, 0.6, uLens.y) + seen) / max(cover, 0.001), vPos), cover); return;
   #endif
   #ifdef SUITED
+    // Cloth and skin do not shine like plastic does.
+    if (vWear.x < 0.5 && vWear.z < -1.5 && vKind < 0.5) shine = min(shine, 0.02);
     if (vWear.x > 0.5) shine = 0.015 + (vWear.x < 1.5 ? 0.11 * uTouch[0].x : vWear.x < 2.5 || vWear.x > 6.5 ? 0.11 * uTouch[1].x : 0.0);
   #endif
   col += (skyColor(normalize(vec3(r.x, abs(r.y), r.z))) * (0.04 + 0.7 * fres) + uSunColor * pow(sat(dot(r, uSunDir)), 90.0) * 5.0 * sun) * shine;

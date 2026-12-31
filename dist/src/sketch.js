@@ -35,9 +35,19 @@ const FABRIC = {
   satin: () => shape('M6 40Q26 20 58 26v10Q30 30 6 52z', '#ffffff80'),
   wool: () => line('M8 16l6 5 6-5 6 5 6-5 6 5 6-5 6 5 6-5M8 27l6 5 6-5 6 5 6-5 6 5 6-5 6 5 6-5M8 38l6 5 6-5 6 5 6-5 6 5 6-5 6 5 6-5M8 49l6 5 6-5 6 5 6-5 6 5 6-5 6 5 6-5', SHADE, 2.5),
   denim: () => line('M6 22 22 6M6 34 34 6M6 46 46 6M6 58 58 6M18 58 58 18M30 58 58 30M42 58 58 42', LIGHT, 1.5),
+  mesh: () => line('M14 14h.1M24 14h.1M34 14h.1M44 14h.1M19 23h.1M29 23h.1M39 23h.1M14 32h.1M24 32h.1M34 32h.1M44 32h.1M19 41h.1M29 41h.1M39 41h.1M14 50h.1M24 50h.1M34 50h.1M44 50h.1', SHADE, 4.5),
+  ripstop: () => line('M18 4v56M30 4v56M42 4v56M6 18h52M6 30h52M6 42h52', LIGHT, 1.2),
   cord: () => line('M12 6v52M19 6v52M26 6v52M33 6v52M40 6v52M47 6v52M54 6v52', SHADE, 3),
 }
-const fabric = (name, colour) => svg(within('M10 8q22-5 44 0 5 24 0 48-22 5-44 0-5-24 0-48z', `<path d="M0 0h64v64H0z" fill="${colour}"/>${FABRIC[name]()}`))
+// The patterns that are printed on underlayers.
+const PRINT = {
+  plain: () => '', stripes: (c) => line('M16 4v56M28 4v56M40 4v56M52 4v56', c, 5), hoops: (c) => line('M6 14h52M6 27h52M6 40h52M6 53h52', c, 5), pinstripe: (c) => line('M16 4v56M24 4v56M32 4v56M40 4v56M48 4v56', c, 1.2),
+  spots: (c) => line('M16 15h.1M32 15h.1M48 15h.1M24 26h.1M40 26h.1M16 37h.1M32 37h.1M48 37h.1M24 48h.1M40 48h.1', c, 6),
+  gingham: (c) => line('M16 4v56M30 4v56M44 4v56M6 14h52M6 28h52M6 42h52M6 56h52', c + '80', 7), tartan: (c) => line('M20 4v56M42 4v56M6 20h52M6 42h52', c + '99', 8) + line('M31 4v56M6 31h52', SHADE, 3),
+  zigzag: (c) => line('M6 18l8-7 8 7 8-7 8 7 8-7 8 7 8-7M6 32l8-7 8 7 8-7 8 7 8-7 8 7 8-7M6 46l8-7 8 7 8-7 8 7 8-7 8 7 8-7', c, 4),
+  flowers: (c) => [[20, 18], [42, 26], [22, 42], [44, 48]].map(([x, y]) => line([0, 72, 144, 216, 288].map((a) => `M${(x + 4.5 * Math.sin(a / 57.3)).toFixed(1)} ${(y - 4.5 * Math.cos(a / 57.3)).toFixed(1)}h.1`).join(''), c, 6)).join(''),
+}
+const fabric = (name, colour, list = FABRIC, ink) => svg(within('M10 8q22-5 44 0 5 24 0 48-22 5-44 0-5-24 0-48z', `<path d="M0 0h64v64H0z" fill="${colour}"/>${list[name](ink)}`))
 const LEGS = (k) => {
   if (k.fit === 'none') return ''
   const y = 8 + 52 * Math.min(1, reach(k) * 1.15), t = (y - 6) / 52, wide = 3 * (k.legRoom || 0) + 3 * (k.legFlare || 0) * t, out = (k.fit === 'leggings' ? 1 : k.fit === 'slim' ? 3 : 7) * t + wide, gap = Math.max(1.5, 4 * t - wide * 0.5), n = (v) => v.toFixed(1)
@@ -87,6 +97,7 @@ const UNDER = {
   long: (k) => shape(SLEEVE(1) + 'M24 9h16l8 5v41q-16 4-32 0V14z', k.base) + line('M24 9q8 8 16 0', SHADE, 3),
   short: (k) => shape(SLEEVE(0.25) + 'M24 9h16l8 5v41q-16 4-32 0V14z', k.base) + line('M24 9q8 8 16 0', SHADE, 3),
   bare: (k) => shape('M19 9h7q6 9 12 0h7l3 14v32q-16 4-32 0V23z', k.base),
+  suit: (k) => shape('M19 7h5q8 13 16 0h5l2 17-2 12 6 9q-13 2-15 14h-8Q26 47 13 45l6-9-2-12z', k.base),
   swim: (k) => shape('M19 16q6 0 12 8-6 5-14 2zM45 16q-6 0-12 8 6 5 14 2zM16 42h32q-5 10-16 14-11-4-16-14z', k.base),
 }
 const TIGHTS = { long: 0.87, knee: 0.52, bare: 0.16 }
@@ -96,7 +107,7 @@ const DRAW = {
   cut: jacket, pattern: jacket, cloth: (k) => fabric(k.cloth, k.jacket),
   fit: trousers, legs: trousers, weft: (k) => fabric(k.weft, k.trousers),
   planks: skis, sheet: skis, socks: (k) => svg(k.socks === 'none' ? NOTHING : within('M22 8h20v34l10 8q4 8-6 8H30q-8 0-8-10z', `<path d="M0 0h64v64H0z" fill="${k.sock}"/>` + (k.socks === 'plain' ? '' : k.socks === 'tops' ? line('M20 17h24M20 25h24', k.hoops, 4) : line('M20 14h24M20 22h24M20 30h24M20 38h24M20 46h36M20 54h36', k.hoops, 4)))), calves: (k) => svg(k.calves === 'warmers' ? WARMERS(k) : NOTHING),
-  sleeves: (k) => svg(UNDER[k.sleeves](k)), baseCloth: (k) => fabric({ knit: 'soft', satin: 'satin', twill: 'denim' }[k.baseCloth], k.base), swimBack: (k) => svg(shape(k.swimBack === 'full' ? 'M10 18h44q1 14-16 28h-12Q9 32 10 18z' : 'M10 18h44l-20 6-2 24-2-24z', k.base)), hipTies: (k) => TIE(k.hipTies, k), backTies: (k) => TIE(k.backTies, k),
+  sleeves: (k) => svg(UNDER[k.sleeves](k)), baseCloth: (k) => fabric({ knit: 'soft', twill: 'denim', silk: 'satin', swim: 'down' }[k.baseCloth] || k.baseCloth, k.base), basePrint: (k) => fabric(k.basePrint, k.base, PRINT, k.baseInk), swimBack: (k) => svg(shape(k.swimBack === 'full' ? 'M10 18h44q1 14-16 28h-12Q9 32 10 18z' : 'M10 18h44l-20 6-2 24-2-24z', k.base)), hipTies: (k) => TIE(k.hipTies, k), backTies: (k) => TIE(k.backTies, k),
   // Drawn as what they are: slim, and as long as they go.
   tights: (k) => { const e = TIGHTS[k.tights]; return svg(shape(LEGS({ fit: 'loose', legRoom: -0.6, legLong: (e - 0.865) / 0.305 }), k.leggings)) },
 }

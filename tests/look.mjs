@@ -1,6 +1,6 @@
 // The design of a skier: only what is safe gets through, everything on offer exists, and cloth stays on the body.
 import assert from 'node:assert/strict'
-import { tidy, start, ready, surprise, range, offers, meant, reach, sleeve, hemline, thermals, sockTop, warmTop, lens, COVER, AMOUNT, UNDERLAYER, SLIDERS, CHOICES, PLACES, OUTFITS, waistline, cropped, tucked, layers } from '../dist/src/look.js'
+import { tidy, start, ready, surprise, range, offers, meant, reach, sleeve, hemline, thermals, sockTop, warmTop, lens, COVER, AMOUNT, UNDERLAYER, SLIDERS, STUFF, CHOICES, PLACES, OUTFITS, waistline, cropped, tucked, layers } from '../dist/src/look.js'
 import { settle, stuffs, FABRICS } from '../dist/src/fabric.js'
 import { sketch, outfit } from '../dist/src/sketch.js'
 
@@ -102,5 +102,20 @@ for (const [name, stuff] of Object.entries(FABRICS)) {
     moved = Math.max(moved, by)
   }
   assert.ok(moved > 0.002, `${name} hangs`)
+}
+// Underlayers can be made of every fabric and have every pattern of the body designer, as they are there.
+{
+  const { FABRICS, PRINTS } = await import('../dist/src/body/fabric.js')
+  assert.deepEqual(Object.fromEntries(Object.entries(STUFF).map(([k, { weave, baseSoft: softness, baseGive: stretch, baseShine: shine, baseWeave: texture }]) => [k === 'knit' ? 'cotton' : k, [CHOICES.baseCloth[1][k], { weave, texture, softness, stretch, shine }]])), Object.fromEntries(Object.entries(FABRICS).map(([k, [name, { weight: _, ...f }]]) => [k, [name, f]])))
+  assert.deepEqual(CHOICES.basePrint[1], Object.fromEntries(Object.entries(PRINTS).map(([k, [name]]) => [k, name])))
+}
+// A bodysuit covers the chest and all of the front, however it is cut.
+{
+  const { bodysuit } = await import('../dist/src/body/bodysuit.js'), { suitEdge, ...cuts } = UNDERLAYER.suit, names = Object.keys(cuts)
+  for (let n = 0; n < 2 ** names.length; n++) {
+    const set = bodysuit.lengths(Object.fromEntries(names.map((k, i) => [k, cuts[k][n >> i & 1 ? 3 : 1]])))
+    for (let a = 0; a < 6.3; a += 0.3) assert.ok(bodysuit.edge(0.099 + 0.02 * Math.cos(a), 1.204 + 0.02 * Math.sin(a), 0.13, -1, -1, ...set) > 0.015, `the chest, cut ${n}`)
+    for (const [y, half] of [[0.8, 0.019], [0.84, 0.024], [0.88, 0.028]]) assert.ok(bodysuit.edge(half, y, 0.08, -1, -1, ...set) > 0, `the front at ${y}, cut ${n}`)
+  }
 }
 console.log('Designs and cloth: all checks passed')

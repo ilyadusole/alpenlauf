@@ -1,11 +1,13 @@
 // Clothes: pieces of cloth cut from the body's own surface, so they fit everyone and move along. Each has thickness,
 // a rolled edge, elastic and a fabric. What a garment is, and where it ends, is in a file of its own: see pieces.js.
-import { PIECES, BRA, BRIEFS, POUCH, SHIRT, SHORTS, OUTER, settingsOf, slots, has, much, EDGES } from './pieces.js'
+import { bodysuit } from './bodysuit.js'
+import { PIECES, SUIT, BRA, BRIEFS, POUCH, SHIRT, SHORTS, OUTER, settingsOf, slots, has, much, EDGES } from './pieces.js'
 import { UNDERBUST, STRING_WIDTH, waist, panelEnd } from './bikini.js'
 import { mix, ease } from './pattern.js'
 import { strings, reroute } from './strings.js'
 import { ahead } from './cords.js'
-import { hems, trim, bindings, both as join } from './hems.js'
+import { hems, trim, inward, bindings, both as join } from './hems.js'
+import { FLUFF } from './fluff.js'
 import { WEAVES, PRINTED, printOf, cloths, whole, finish, INSERTS } from './fabric.js'
 import { FOLDS } from './fold.js'
 import { FLEX, blended } from './flex.js'
@@ -21,15 +23,17 @@ export function outfit(d, kit, { pouch = false, top = true } = {}, laid = kit.he
   const J = (n) => kit.joints[kit.boneAt[n]], hip = J('LeftUpLeg').y, up = J('LeftArm').y - hip
   const arm = J('LeftArm').distanceTo(J('LeftForeArm')) + J('LeftForeArm').distanceTo(J('LeftHand')), leg = hip - J('LeftFoot').y
   const sizes = { arm, leg, hip, up }
-  const on = { top: d.underwear ? (top || d.halter ? BRA : 0) : SHIRT, bottom: d.underwear ? ((d.front ? d.front === 'pouch' : pouch) ? POUCH : BRIEFS) : SHORTS }
+  // A bodysuit is a top that goes on down to between the legs.
+  const wearTop = d.underwear ? (top || d.halter) && d.topOn !== false : true, wearBottom = !d.underwear || d.bottomsOn !== false
+  const on = d.underwear && d.style === 'bodysuit' ? { top: SUIT, bottom: 0 } : { top: wearTop ? (d.underwear ? BRA : SHIRT) : 0, bottom: d.underwear ? (!wearBottom ? 0 : (d.front ? d.front === 'pouch' : pouch) ? POUCH : BRIEFS) : SHORTS }
   // The cut and both shaders share the same four lengths: two of the top, two of the bottom.
-  return { ...on, set: [on.top, on.bottom].flatMap((piece) => (piece ? PIECES[piece].lengths(d, sizes) : [0, 0])), ...sizes, laid }
+  return { ...on, set: on.top === SUIT ? bodysuit.lengths(d, sizes) : [on.top, on.bottom].flatMap((piece) => (piece ? PIECES[piece].lengths(d, sizes) : [0, 0])), ...sizes, laid }
 }
-/** What someone wears over the underwear, from the inside to the outside: each garment in the same way, by itself, with its `cloth`. */
+/** What someone wears over the underwear, from the inside to the outside: each garment in the same way, by itself, with its `cloth`. Of skirts and dresses, only one. */
 export function outer(d, kit, sort) {
   if (!d.underwear || !d.over.length) return []
   const { arm, leg, hip, up, laid } = outfit(d, kit, sort), covered = cloths(d).every((c) => c.opacity >= 1)
-  return OUTER.filter((g, i, all) => d.over.includes(g.name) && !all.some((o) => o.clashes?.includes(g.name) && d.over.includes(o.name))).map((g) => {
+  return OUTER.filter((g, i, all) => d.over.includes(g.name) && !(g.skirt && all.some((o, k) => k > i && o.skirt && d.over.includes(o.name)))).map((g) => {
     const piece = PIECES.indexOf(g), set = [0, 0, 0, 0], long = g.lengths(d, { arm, leg, hip, up })
     slots(piece).forEach((k, i) => (set[k] = long[i]))
     return { garment: g, piece, top: g.place === 'top' ? piece : 0, bottom: g.place === 'top' ? 0 : piece, set, arm, leg, laid, seam: g.skirt?.(d), cloth: whole({ ...d[settingsOf(g)], ...((!g.sheer || (g.sheer === 'over' && !covered)) && { opacity: 1 }) }) }
@@ -42,8 +46,8 @@ const edgeAt = ({ edge, cut }, seam) => (cut ? (x, y, z, a, l, p, q) => cut(edge
 /** How far inside a piece a vertex of the body is. */
 export const inside = (kit, wear, piece, i) => {
   if (!piece) return -1
-  const R = figure(kit, piece, wear), L = kit.limb.array, [p, q] = slots(piece).map((k) => wear.set[k])
-  return edgeAt(PIECES[piece], wear.seam)(abs(R[i * 3]), R[i * 3 + 1], R[i * 3 + 2], L[i * 3] * wear.arm, L[i * 3 + 1] * wear.leg, p, q)
+  const R = figure(kit, piece, wear), L = kit.limb.array, set = slots(piece).map((k) => wear.set[k])
+  return edgeAt(PIECES[piece], wear.seam)(abs(R[i * 3]), R[i * 3 + 1], R[i * 3 + 2], L[i * 3] * wear.arm, L[i * 3 + 1] * wear.leg, ...set)
 }
 
 const drawers = new WeakMap()
@@ -62,15 +66,15 @@ export function cut(kit, index, wear) {
   const keys = [[wear.bottom, ...(wear.bottom ? sizes(wear.bottom) : [])].join(), [wear.top, ...(wear.top ? sizes(wear.top) : []), ...cut].join()]
   return kept(kit, keys.join('+'), () => {
     const [a, b] = [wear.bottom, wear.top].map((piece, i) => piece && kept(kit, keys[i], () => cutPiece(kit, index, wear, piece))).filter(Boolean)
-    const made = b ? both(a, b) : { ...a }
-    if (PIECES[wear.bottom]?.corded) made.strings = strings(made, wear.set[0], wear.set[3], panelEnd(wear.set[3]), waist(wear.set), wear.set[2] > 0.5), made.bind = bindings(made, (piece) => !!PIECES[piece]?.cups)
+    const made = a && b ? both(a, b) : { ...(a ?? b) }
+    if (PIECES[wear.top]?.corded || PIECES[wear.bottom]?.corded) made.strings = strings(made, wear.set[0], wear.set[3], panelEnd(wear.set[3]), waist(wear.set), wear.set[2] > 0.5), made.bind = bindings(made, (piece) => !!PIECES[piece]?.cups)
     return made
   })
 }
 // Two pieces as one mesh.
 function both(a, b) {
   const made = { count: a.count + b.count, hems: join(a.hems, b.hems, a.count) }, m = a.edge.length / 5
-  for (const [k, u] of Object.entries(a)) if (!['count', 'flat', 'strings', 'cup', 'tight', 'drawn', 'hems'].includes(k)) {
+  for (const [k, u] of Object.entries(a)) if (!['count', 'flat', 'strings', 'cup', 'tight', 'drawn', 'hems', 'calm'].includes(k)) {
     const v = b[k], add = k === 'index' ? () => a.count : k === 'edge' ? (i) => (i % 5 < 3 ? a.count : m) : null, x = u.array ?? u, y = v.array ?? v
     const all = new x.constructor(x.length + y.length)
     all.set(x)
@@ -88,7 +92,7 @@ function cutPiece(kit, index, wear, piece) {
   // What stays the same about a point however the piece is cut: a top is cut anew whenever the bust changes.
   const garment = PIECES[piece], stock = garment.cups ? kept(kit, `stock${index.length}`, () => new Map()) : new Map()
   {
-    const R = figure(kit, piece, wear), own = new Map(), depth = new Float32Array(kit.total).map((_, i) => (kit.eye[i] ? -1 : inside(kit, wear, piece, i))), [p, q] = slots(piece).map((k) => wear.set[k])
+    const R = figure(kit, piece, wear), own = new Map(), depth = new Float32Array(kit.total).map((_, i) => (kit.eye[i] ? -1 : inside(kit, wear, piece, i))), set = slots(piece).map((k) => wear.set[k])
     // A point has a number: that of its vertex, or one for the pair of points that it lies between.
     const blank = (lists) => {
       const from = new Map(), limb = [0, 0, 0]
@@ -100,7 +104,7 @@ function cutPiece(kit, index, wear, piece) {
       const at = [0, 0, 0], { from, limb } = same
       for (const [i, s] of from) for (let c = 0, k = i * 3; c < 3; c++) at[c] += R[k + c] * s
       own.set(key, points.length)
-      points.push({ from, at, limb, same, piece, d: edge(abs(at[0]), at[1], at[2], limb[0] * wear.arm, limb[1] * wear.leg, p, q), rim: 0 })
+      points.push({ from, at, limb, same, piece, d: edge(abs(at[0]), at[1], at[2], limb[0] * wear.arm, limb[1] * wear.leg, ...set), rim: 0 })
       return points.length - 1
     }
     const edge = edgeAt(garment, wear.seam), stocked = (key, lists) => {
@@ -254,7 +258,7 @@ function cutPiece(kit, index, wear, piece) {
   }
   made.skin = new T.BufferAttribute(made.skin, 4)
   made.weight = new T.BufferAttribute(made.weight, 4, true)
-  made.hems = hems(made)
+  made.hems = hems(made, PIECES[piece].rounded)
   return made
 }
 
@@ -341,6 +345,40 @@ function stretch(made, at, up, flat, soft, relief, contour, padding) {
   }
 }
 
+// Along its edges cloth is stretched evenly, and not as unevenly as the skin under it, so that the seam runs along the edge. It slides
+// along the skin to where the points around it say.
+const SEAM = 0.018
+function calm(made, at, up) {
+  const { rest: { array: R }, depth, rim, index: { array: t }, count: n } = made
+  if (!made.calm) {
+    const near = [], pairs = []
+    for (let i = 0; i < n; i++) if (!rim[i] && depth[i] < SEAM) near.push(i)
+    for (let i = 0; i < t.length; i += 3) for (let c = 0; c < 3; c++) {
+      const a = t[i + c], b = t[i + ((c + 1) % 3)]
+      if (depth[a] < SEAM || depth[b] < SEAM) pairs.push(a, b)
+    }
+    made.calm = { near: Uint32Array.from(near), pairs: Uint32Array.from(pairs) }
+  }
+  const { near, pairs } = made.calm, by = new Float32Array(n * 3), sum = new Float32Array(n * 3), many = new Uint8Array(n)
+  for (let i = 0; i < by.length; i++) by[i] = at[i] - R[i]
+  const was = by.slice()
+  for (let k = 0; k < pairs.length; k++) many[pairs[k]]++
+  for (let round = 0; round < 8; round++) {
+    sum.fill(0)
+    for (let k = 0; k < pairs.length; k += 2) {
+      const a = pairs[k] * 3, b = pairs[k + 1] * 3
+      for (let c = 0; c < 3; c++) (sum[a + c] += by[b + c]), (sum[b + c] += by[a + c])
+    }
+    for (const i of near) for (let c = i * 3; c < i * 3 + 3; c++) by[c] = 0.4 * by[c] + (0.6 * sum[c]) / many[i]
+  }
+  for (const i of near) {
+    const k = i * 3, x = by[k] - was[k], y = by[k + 1] - was[k + 1], z = by[k + 2] - was[k + 2], w = 1 - ease(SEAM / 2, SEAM, depth[i]), d = x * up[k] + y * up[k + 1] + z * up[k + 2], far = min(1, 0.004 / (hypot(x, y, z) || 1)) * w
+    // Where the body is hollow, what slides straight on would sink in.
+    const u = (x - d * up[k]) * far, v = (y - d * up[k + 1]) * far, h = (z - d * up[k + 2]) * far, lift = 10 * (u * u + v * v + h * h)
+    ;(at[k] += u + lift * up[k]), (at[k + 1] += v + lift * up[k + 1]), (at[k + 2] += h + lift * up[k + 2])
+  }
+}
+
 export function sew(made, P, N, was, pouch = 0, skin, way, { raise, softness: soft = 0.5, tightness: tight = 0.5, lining = 0, nippleSize = 0.5, nippleProjection = 0.5 } = {}) {
   const n = made.count, g = was?.userData.made === made ? was : new T.BufferGeometry(), { toes, bulky } = PIECES[made.piece.array[0]] ?? {}
   if (g !== was) {
@@ -356,7 +394,7 @@ export function sew(made, P, N, was, pouch = 0, skin, way, { raise, softness: so
   // Keep the shared pattern immutable when different figures wear the same cut.
   // Widen the pressure area with the tip, but keep the seam taper and height independent.
   const { width, height } = nippleProfile(nippleSize, nippleProjection), scale = width / 0.0035
-  const relief = height * (1 - ease(0, 1, lining))
+  const relief = PIECES[made.piece.array[0]]?.whole ? 0 : height * (1 - ease(0, 1, lining))
   const contour = relief ? made.contour.map((h, i) =>
     h ? pow(h, 1 / (scale * scale)) * made.pad[i] * ease(0.004, 0.012, made.depth[i]) : 0
   ) : made.contour
@@ -450,6 +488,8 @@ export function sew(made, P, N, was, pouch = 0, skin, way, { raise, softness: so
   }
   for (let i = 0; i < m; i++) for (let c = 0; c < 3; c++) for (let k = 0; k < 3; k++) at[e[i * 5 + k] * 3 + c] += line[i * 3 + c] - first[i * 3 + c]
   trim(made.hems, at, up)
+  if (made.hems.edges) calm(made, at, up)
+  if (made.hems.beside) inward(made.hems, made.edge, at, g.attributes.aLimb.array), (g.attributes.aLimb.needsUpdate = true)
   // The edge turns from facing out to facing sideways, so it looks rolled.
   for (let i = 0; i < t.length; i += 3) {
     const [a, b, c] = [t[i], t[i + 1], t[i + 2]]
@@ -535,9 +575,9 @@ const PHYSICAL = [['= specularIntensity;', '= gloss.y;'], ['material.sheenColor 
 /** How wide the trim along the edges is, in metres. The edges of tops count no further than 12 mm inwards, those of shorts 20. */
 export const trimmed = (c, underwear) => (underwear ? 0.006 + 0.0048 * c.trimWidth : 0.0068 + 0.012 * c.trimWidth)
 /** The cloth of any piece: its colour, weave, finish and trim are those of fabric.js, one set for the top and one for the bottom. */
-export function fabric({ over = 0 } = {}) {
+export function fabric({ over = 0, fluff = false } = {}) {
   const pair = (Kind) => [new Kind(), new Kind()]
-  const material = new T.MeshPhysicalMaterial({ roughness: 0.88, specularIntensity: 0.5, sheen: 0.6, sheenRoughness: 0.55, side: T.DoubleSide }), u = { uMannequin: { value: false }, uFabricOpacity: { value: new T.Vector2() }, uPrint: { value: pair(T.Vector2) }, uInk: { value: pair(T.Color) }, uDye: { value: pair(T.Color) }, uTrim: { value: pair(T.Color) }, uGlow: { value: pair(T.Color) }, uWeave: { value: pair(T.Vector4) }, uFinish: { value: pair(T.Vector4) }, uTrimFinish: { value: pair(T.Vector3) }, uSet: { value: new T.Vector4() }, uSize: { value: new T.Vector2() }, uPull: { value: new T.Vector2() } }
+  const material = new T.MeshPhysicalMaterial({ roughness: 0.88, specularIntensity: 0.5, sheen: 0.6, sheenRoughness: 0.55, side: T.DoubleSide }), u = { uMannequin: { value: false }, uBands: { value: 0 }, uQuilt: { value: new T.Vector3() }, uFluff: { value: 0 }, uShells: { value: 1 }, uFabricOpacity: { value: new T.Vector2() }, uPrint: { value: pair(T.Vector2) }, uInk: { value: pair(T.Color) }, uDye: { value: pair(T.Color) }, uTrim: { value: pair(T.Color) }, uGlow: { value: pair(T.Color) }, uWeave: { value: pair(T.Vector4) }, uFinish: { value: pair(T.Vector4) }, uTrimFinish: { value: pair(T.Vector3) }, uSet: { value: new T.Vector4() }, uSize: { value: new T.Vector2() }, uPull: { value: new T.Vector2() } }
   material.userData.uniforms = u
   // Along the edges of underwear is a real cord instead, see hems.js.
   const bound = (wide, on) => (on ? -0.01 : wide)
@@ -547,6 +587,8 @@ export function fabric({ over = 0 } = {}) {
     u.uSize.value.set(wear.arm, wear.leg)
     // How strongly straps and band pull the cups into lines, and how thick their lining is, which hides those.
     u.uPull.value.set(max(0, d.tightness) * (1.15 - 0.8 * d.stretch) * (1 - 0.6 * d.lining), d.lining)
+    const { garment } = wear
+    u.uBands.value = garment?.bands ? d[settingsOf(garment)][garment.bands] : 0
     ;(own ? [own, own] : cloths(d)).forEach((c, i) => {
       const [rough, specular, sheenRough, sheen] = finish(c.shine)
       u.uFabricOpacity.value.setComponent(i, max(0, min(1, c.opacity)))
@@ -555,7 +597,7 @@ export function fabric({ over = 0 } = {}) {
       u.uDye.value[i].set(c.colour)
       u.uTrim.value[i].set(c.trim)
       u.uGlow.value[i].set(c.colour).lerp(new T.Color('#d8ddff'), 0.22).multiplyScalar(sheen)
-      u.uWeave.value[i].set(c.texture, c.softness, WEAVES.indexOf(c.weave), bound(trimmed(c, !own && d.underwear), !own && d.underwear))
+      u.uWeave.value[i].set(c.texture, c.softness, WEAVES.indexOf(c.weave), bound(trimmed(c, !own && d.underwear), !own && d.underwear && d.style !== 'bodysuit'))
       u.uFinish.value[i].set(rough, specular, sheenRough, c.shine)
       u.uTrimFinish.value[i].set(...finish(c.trimShine))
       if (!i) Object.assign(material, { roughness: rough, specularIntensity: specular, sheenRoughness: sheenRough })
@@ -578,6 +620,8 @@ varying float vPiece;
 uniform bool uMannequin;
 ${INSERTS}
 uniform vec2 uFabricOpacity, uPrint[2];
+uniform float uBands;
+uniform vec3 uQuilt;
 uniform vec3 uInk[2], uDye[2], uTrim[2], uGlow[2], uTrimFinish[2];
 uniform vec4 uWeave[2], uFinish[2];
 uniform vec4 uSet;
@@ -599,6 +643,8 @@ vec2 weaveLeg(vec3 r) {
 }
 // Where on its pattern a point is, in metres, and in z how far it is all around the cloth there, or 0.
 vec3 placed(vec3 r, float a, float leg) {
+  if (${has('made')}) return vec3(vLimb.xy, 0.0);
+  if (${has('hangs')} && vCut.z < -0.5) return vec3(vCut.xy, 0.0);
   if (${has('hangs')} && vCut.z > 0.0) {
     // A skirt is cut from eight panels, each part of a ring: so a print keeps its size where it gets wider. x is the way around, y how
     // far it is to the middle of the ring, and z how much of a full one all the panels are.
@@ -646,19 +692,29 @@ float pleats(vec3 r) {
 }
 // How wide the ribs of wool are, so that a whole number of them goes around a leg, and how fine the threads are, in metres.
 const float WALE = 0.5655 / 38.0;
-float fine() { return cloth.z > 3.5 ? 0.006 : cloth.z > 2.5 ? 0.0011 : cloth.z > 1.5 ? 0.0015 : cloth.z > 0.5 ? 0.00075 : 0.00045; }
+// Nylon with a thicker thread every few millimetres, both ways, so that a hole cannot run on. The threads between them are too fine to see.
+float ripstop(vec2 w, float px) {
+  vec2 g = abs(fract(w / 0.0045) - 0.5) * 0.0045;
+  float soft = max(0.00028, 0.7 * px);
+  return 5.0 * (0.00028 / soft) * max(1.0 - smoothstep(0.0, 2.0 * soft, g.x), 1.0 - smoothstep(0.0, 2.0 * soft, g.y)) + 0.3 * cos(6.283 * w.x / 0.0006) * cos(6.283 * w.y / 0.0006) * (1.0 - smoothstep(0.2, 0.6, px / 0.0006));
+}
+float fine() { return cloth.z > 4.5 ? 0.0006 : cloth.z > 3.5 ? 0.006 : cloth.z > 2.5 ? 0.0011 : cloth.z > 1.5 ? 0.0015 : cloth.z > 0.5 ? 0.00075 : 0.00045; }
 // Elastic shows on shirts and shorts. The cord along the edges of underwear covers it.
 float elasticAt(vec3 r, float a, float l) { return ${has('elastic')} ? bandOf(vPiece, r, a, l, uSet) : -1.0; }
+// How far inside the edges it is. What has round edges knows that from how it lies on the body, so its trim is as wide all along.
+float within = 0.0;
+float edging(vec3 r, float a, float l) { return ${has('rounded')} ? within : edgeOf(vPiece, r, a, l, uSet); }
 // Its relief in metres. px is how much of the cloth one pixel shows; what is finer than that is left out.
 float relief(vec3 at, vec2 w, float a, float l, float px) {
   vec3 r = vec3(abs(at.x), at.yz);
-  float d = edgeOf(vPiece, r, a, l, uSet), b = elasticAt(r, a, l), e = smoothstep(-0.0004, 0.0004, b), loose = ${much('looseness')};
+  float d = edging(r, a, l), b = elasticAt(r, a, l), e = smoothstep(-0.0004, 0.0004, b), loose = ${much('looseness')};
   float c = fract(w.x / 0.0012) - 0.5, near = 1.0 - smoothstep(0.25, 0.7, px / 0.0012), knit;
   if (${has('corded')}) {
     // The edges are bound with a round cord, see hems.js, and the cloth is gathered where it is sewn to it.
     float flat_ = smoothstep(cloth.w - 0.0008, cloth.w + 0.0006, d);
     float size = fine(), threads = 0.7 * cos(6.283 * (w.x + 0.4 * w.y) / size);
-    if (cloth.z > 2.5 && cloth.z < 3.5) threads = 1.5 * cos(6.283 * (w.x + w.y) / size);
+    if (cloth.z > 4.5) threads = 1.6 * ripstop(w, px);
+    else if (cloth.z > 2.5 && cloth.z < 3.5) threads = 1.5 * cos(6.283 * (w.x + w.y) / size);
     else if (cloth.z > 1.5) threads = -2.2 * hole(w);
     else if (cloth.z > 0.5) threads = 1.4 * cos(6.283 * (w.y / size + abs(fract(w.x / size) - 0.5) * 1.1)) * (0.4 + 0.6 * cos(6.283 * (fract(w.x / size) - 0.5)));
     threads *= size / 0.0012;
@@ -676,21 +732,34 @@ float relief(vec3 at, vec2 w, float a, float l, float px) {
     return flat_ * (0.00006 * cloth.x * near * threads + gather + waves) + (1.0 - flat_) * 0.00005 * cloth.x * near * cos(6.283 * (w.x + w.y) / 0.0015);
   }
   // Rows of small v shapes, or slanting lines for twill. Elastic has upright ribs.
-  if (cloth.z > 3.5) {
+  if (cloth.z > 3.5 && cloth.z < 4.5) {
     // Thick ribs of large stitches, with loose hairs.
     vec2 s = vec2(w.x / WALE, w.y / 0.006);
     float rib = cos(6.283 * s.x), v = abs(fract(s.x * 2.0) - 0.5);
     return cloth.x * (0.0017 * rib + (0.00028 * cos(6.283 * (s.y + v * 0.9)) * (0.6 + 0.4 * rib) + 0.0001 * strand(w * vec2(900.0, 1300.0))) * (1.0 - smoothstep(0.3, 0.8, px / 0.003))) * (1.0 - smoothstep(0.3, 0.9, px / WALE))
       + loose * (0.35 + cloth.y) * strand(vec2(w.y * 26.0, w.x * 9.0)) - 0.0016 * exp(-max(d, 0.0) / 0.0018);
   }
-  if (cloth.z > 2.5) knit = cos(6.283 * (w.x + w.y) / 0.0016);
+  if (cloth.z > 4.5) knit = ripstop(w, px);
+  else if (cloth.z > 2.5) knit = cos(6.283 * (w.x + w.y) / 0.0016);
   else if (cloth.z > 1.5) knit = -2.0 * hole(w);
   else if (cloth.z < 0.5) knit = 0.6 * cos(6.283 * (w.x + w.y) / 0.0012);
   else knit = cos(6.283 * (w.y / 0.0011 + abs(c) * 1.1)) * (0.4 + 0.6 * cos(6.283 * c));
   loose *= 0.35 + cloth.y;
+  float puckers = 0.0;
+  if (uQuilt.x > 0.0) {
+    // Thin cloth puckers along the seams of padding.
+    vec2 c = vec2(w.x / uQuilt.x, -w.y / uQuilt.y);
+    if (uQuilt.z > 1.5) c = vec2(c.x + c.y, c.x - c.y);
+    vec2 to = (0.5 - abs(fract(c) - 0.5)) * uQuilt.xy;
+    float along = uQuilt.z > 1.5 ? c.x * uQuilt.x : w.x, row = floor(c.y + 0.5), seam = to.y;
+    puckers = strand(vec2(along * 150.0 + row * 7.0, seam * 40.0)) * exp(-seam / 0.011) + 0.5 * strand(vec2(along * 330.0 + row * 3.0, seam * 60.0)) * exp(-seam / 0.006);
+    if (uQuilt.z > 0.5) puckers += strand(vec2(w.y * 150.0 + floor(c.x + 0.5) * 7.0, to.x * 40.0)) * exp(-to.x / 0.011);
+    puckers = 0.0024 * puckers - 0.0012 * exp(-min(seam, uQuilt.z > 0.5 ? to.x : 1.0) / 0.0011) + 0.0016 * strand(vec2(w.x * 26.0 + w.y * 14.0, w.y * 34.0));
+  }
   float h = mix(knit * 0.00015 * cloth.x, cos(6.283 * w.x / 0.0017) * 0.00011, e) * near;
   h += mix(0.0, 0.0005 + 0.00016 * cos(6.283 * b / 0.0048), e);
   h += (1.0 - e) * loose * (strand(vec2((w.y + w.x * 0.45) * 26.0, w.x * 9.0)) + 0.4 * strand(vec2((w.y - w.x * 0.8) * 60.0, w.x * 22.0 + 5.0)));
+  h += (1.0 - e) * puckers;
   // The edge is rolled, and a hem is sewn beside it.
   h -= 0.0011 * exp(-max(d, 0.0) / 0.0013) + 0.00035 * (1.0 - e) * exp(-pow((d - cloth.w) / 0.0007, 2.0));
   return h;
@@ -703,16 +772,29 @@ float relief(vec3 at, vec2 w, float a, float l, float px) {
   glow = uGlow[which];
   vec3 r = vec3(abs(vRest.x), vRest.yz), dx = dFdx(vRest), dy = dFdy(vRest);
   vec2 limb = max(vec2(-1.0), vLimb.xy) * uSize, lx = dFdx(vLimb.xy) * uSize, ly = dFdy(vLimb.xy) * uSize;
+  // Where a piece is only a strip, its trims leave room for the cloth between them, unless it is to be edging only.
+  if (${has('whole')}) cloth.w = min(cloth.w, mix(3.0, 0.36, min(1.0, 6.0 * fract(uSet.w))) * max(0.004, legLine(0.0, r.y, r.z, uSet.y, uSet.w, uSet.z)));
+  // A string is edging only, also where two of them meet.
+  if (${has('whole')}) cloth.w = max(cloth.w, 0.0092 * (1.0 - smoothstep(-0.03, 0.0, r.z)) * max(stringy(uSet.z, uSet.w), (1.0 - min(1.0, 6.0 * fract(uSet.w))) * (1.0 - smoothstep(0.008, 0.02, r.x))));
   float px = max(length(dx), length(dy)), leg = ${has('legs')} ? 1.0 - smoothstep(0.79, 0.85, r.y) : 0.0;
   // What has no sleeves has one pattern all over.
   float arm = ${has('sleeveless')} ? -9.0 : limb.x;
   vec2 w = weave(vRest, arm), wx = pace(weave(vRest + dx, arm + lx.x) - w, 0.8796), wy = pace(weave(vRest + dy, arm + ly.x) - w, 0.8796);
+  if (${has('made')}) (w = vLimb.xy), (wx = dFdx(vLimb.xy)), (wy = dFdy(vLimb.xy));
+  if (${has('hangs')} && vCut.z < -0.5) (w = vCut.xy), (wx = dFdx(vCut.xy)), (wy = dFdy(vCut.xy)), (px = max(px, max(length(wx), length(wy))));
   vec2 q = weaveLeg(vRest), qx = pace(weaveLeg(vRest + dx) - q, 0.5655), qy = pace(weaveLeg(vRest + dy) - q, 0.5655);
   float h = 0.0, marled = 0.0;
+  within = vLimb.z;
   slope = vec2(0.0);
   if (leg < 1.0) {
     h = relief(vRest, w, limb.x, limb.y, px);
-    slope += (1.0 - leg) * (vec2(relief(vRest + dx, w + wx, limb.x + lx.x, limb.y + lx.y, px), relief(vRest + dy, w + wy, limb.x + ly.x, limb.y + ly.y, px)) - h);
+    vec2 beside = vec2(0.0);
+    within = vLimb.z + dFdx(vLimb.z);
+    beside.x = relief(vRest + dx, w + wx, limb.x + lx.x, limb.y + lx.y, px);
+    within = vLimb.z + dFdy(vLimb.z);
+    beside.y = relief(vRest + dy, w + wy, limb.x + ly.x, limb.y + ly.y, px);
+    within = vLimb.z;
+    slope += (1.0 - leg) * (beside - h);
     marled += (1.0 - leg) * marls(w, wx, wy);
   }
   if (leg > 0.0) {
@@ -721,19 +803,24 @@ float relief(vec3 at, vec2 w, float a, float l, float px) {
     marled += leg * marls(q, qx, qy);
   }
   if (leg > 0.5) w = q;
-  float d = edgeOf(vPiece, r, limb.x, limb.y, uSet), b = elasticAt(r, limb.x, limb.y);
+  float d = edging(r, limb.x, limb.y), b = elasticAt(r, limb.x, limb.y);
   elastic = smoothstep(-0.0004, 0.0004, b);
   // No cloth shines evenly all over.
   uneven = 0.75 + 0.7 * strand(vec2((w.y - w.x * 0.4) * 55.0, w.x * 21.0)) * (1.0 - smoothstep(0.008, 0.03, px)) + 0.25 * strand(vec2(w.y * 260.0, w.x * 90.0)) * (1.0 - smoothstep(0.002, 0.006, px));
   if (${has('elastic')}) uneven = mix(1.0, uneven, smoothstep(0.1, 0.4, gloss.w));
   float c = fract(w.x / 0.0012) - 0.5, near = 1.0 - smoothstep(0.25, 0.7, px / 0.0012);
   // Along the edges, and on elastic, is the trim.
-  float inner = min(smoothstep(cloth.w - 0.0008, cloth.w + 0.0006, d), 1.0 - elastic), far = 1.0 - smoothstep(0.25, 0.8, px / 0.0018), spun = cloth.z > 0.5 && (cloth.z < 1.5 || cloth.z > 2.5) ? cloth.x : 0.0;
-  bool wool = cloth.z > 3.5;
+  float inner = min(smoothstep(cloth.w - 0.0008, cloth.w + 0.0006, d), 1.0 - elastic), far = 1.0 - smoothstep(0.25, 0.8, px / 0.0018), spun = cloth.z > 0.5 && (cloth.z < 1.5 || cloth.z > 2.5) && cloth.z < 4.5 ? cloth.x : 0.0;
+  bool wool = cloth.z > 3.5 && cloth.z < 4.5;
   vec3 plain = uDye[which];
   if (uPrint[which].x > 0.5) {
     vec3 at = placed(vRest, arm, leg);
     plain = printed(plain, uInk[which], at.xy, at.z, uPrint[which], max(length(dFdx(vViewPosition)), length(dFdy(vViewPosition))));
+  }
+  // Stripes along the upper edge, below its elastic.
+  if (uBands > 0.5 && ${has('bands')}) {
+    float s = (d - 0.036) / 0.026, soft = 0.6 * px / 0.026 + 0.004;
+    plain = mix(plain, uInk[which], step(-0.2, s) * step(s, uBands - 0.3) * smoothstep(-soft, soft, 0.23 - abs(fract(s) - 0.25)));
   }
   diffuseColor.rgb = mix(uTrim[which], plain, inner);
   vec3 own = uTrimFinish[which];
@@ -768,10 +855,29 @@ float relief(vec3 at, vec2 w, float a, float l, float px) {
       // Underwear is never seen from inside, nor are socks, whose folds between the toes lie flat on each other. Where it is gathered a sliver of it may be folded over, which looks like the cloth beside it.
       .replace('#include <normal_fragment_begin>', T.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ?', `gl_FrontFacing || ${has('corded')} || ${has('toes')} ?`))
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + BUMP)
-      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= mix(1.0, vLimb.z, 0.5);\nreflectedLight.indirectSpecular *= vLimb.z;')
+      .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse *= mix(1.0, ${has('rounded')} ? 1.0 : vLimb.z, 0.5);\nreflectedLight.indirectSpecular *= ${has('rounded')} ? 1.0 : vLimb.z;`)
+  }
+  if (fluff) {
+    const before = material.onBeforeCompile
+    material.onBeforeCompile = (s) => {
+      before(s)
+      const change = (k, a, b) => {
+        if (!s[k].includes(a)) throw new Error(`The cloth has no "${a}" any more`)
+        s[k] = s[k].replace(a, b)
+      }
+      change('vertexShader', 'uniform float uAhead;', 'uniform float uAhead;' + FLUFF.vertex)
+      change('vertexShader', '#include <begin_vertex>', '#include <begin_vertex>' + FLUFF.move.replace('BOBBLE', `(${has('made', 'aPiece')} ? aRest.x : 0.0)`))
+      change('fragmentShader', '// Where on the cloth: around the body', FLUFF.fragment + '\n// Where on the cloth: around the body')
+      // Most of it is the gaps between fibres, which are found first: then the rest need not be worked out. Fibres are dark at the root, where
+      // little light gets, and too fine to have ribs.
+      change('fragmentShader', '  float h = 0.0, marled = 0.0;', '  float d0 = edgeOf(vPiece, r, limb.x, limb.y, uSet);\n  if (vLong < 0.0003 || (d0 < 0.002 && vCut.z == 0.0) || fibre(leg > 0.5 ? q : w, px) < 0.5) discard;\n  float h = 0.0, marled = 0.0;')
+      change('fragmentShader', '  if (leg < 1.0) {', '  if (false) {')
+      change('fragmentShader', '  if (leg > 0.0) {', '  if (false) {')
+      change('fragmentShader', '  diffuseColor.a *= mix(1.0, uFabricOpacity[which], inner);', '  diffuseColor.rgb *= mix(0.8, 1.06, vOut);\n  diffuseColor.a *= mix(1.0, uFabricOpacity[which], inner);')
+    }
   }
   // What lies further out is drawn a little nearer, see ahead() in cords.js.
   u.uAhead = { value: 0.0095 + 0.0015 * max(0, over - 1) }
-  material.customProgramCacheKey = () => (over ? 'cloth over' : 'cloth')
+  material.customProgramCacheKey = () => (over ? 'cloth over' : 'cloth') + (fluff ? ' fluff' : '')
   return material
 }

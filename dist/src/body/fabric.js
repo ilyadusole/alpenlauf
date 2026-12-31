@@ -4,7 +4,7 @@ const { min, max } = Math, clamp = (x) => min(1, max(0, x))
 
 /** `weave` is the pattern of the threads: 'satin' is smooth with fine slanting threads, 'knit' has rows of small loops, 'wool' has thick
  * ribs of large ones, 'mesh' has
- * small holes, with a lining behind them, and 'twill' has clear slanting lines. `texture` is how much of that shows, `softness`
+ * small holes, with a lining behind them, 'twill' has clear slanting lines, and 'ripstop' is thin and has a grid of thicker threads. `texture` is how much of that shows, `softness`
  * how closely it follows the body and gathers, `stretch` how far it gives, `shine` from matt to gloss, and `weight` how heavy it is, which
  * shows in cloth that hangs: light cloth floats and heavy cloth falls straight. */
 export const FABRICS = {
@@ -16,8 +16,9 @@ export const FABRICS = {
   twill: ['Twill', { weave: 'twill', texture: 0.55, softness: 0.6, stretch: 0.15, shine: 0.02, weight: 0.65 }],
   wool: ['Wool', { weave: 'wool', texture: 0.8, softness: 0.8, stretch: 0.6, shine: 0, weight: 0.8 }],
   denim: ['Denim', { weave: 'twill', texture: 1, softness: 0.15, stretch: 0.12, shine: 0.04, weight: 0.95 }],
+  ripstop: ['Ripstop nylon', { weave: 'ripstop', texture: 0.6, softness: 0.3, stretch: 0.05, shine: 0.38, weight: 0.2 }],
 }
-export const WEAVES = ['satin', 'knit', 'mesh', 'twill', 'wool']
+export const WEAVES = ['satin', 'knit', 'mesh', 'twill', 'wool', 'ripstop']
 /** Colours to choose from for cloth and trims. Any other one is fine too. */
 export const COLOURS = {
   White: '#f4f5f6', 'Light grey': '#e4e7ea', Grey: '#a9abb0', Charcoal: '#30343d', Black: '#090a0e', Navy: '#1d2433', Brown: '#6b4226',
@@ -101,8 +102,8 @@ vec3 printed(vec3 base, vec3 ink, vec2 at, float round_, vec2 kind, float px) {
   }
   return mix(base, ink, on);
 }`
-/** What each piece of clothing is made of. A trim that is false is like the cloth itself. `print` is one of PRINTS, in the colour `ink`. */
-export const CLOTH = { opacity: 1, print: 'plain', ink: '#f4f5f6', printSize: 0.5, trim: false, trimWidth: 0, trimShine: false }
+/** What each piece of clothing is made of. A trim that is false is like the cloth itself. `print` is one of PRINTS, in the colour `ink`, and `fluff` how fluffy it is if it is wool. */
+export const CLOTH = { opacity: 1, print: 'plain', ink: '#f4f5f6', printSize: 0.5, fluff: 0.45, trim: false, trimWidth: 0, trimShine: false }
 /** Cloth with nothing left open: its trim is like the cloth itself unless it says otherwise. */
 export const whole = (c) => ({ ...CLOTH, ...c, trim: c.trim || c.colour, trimShine: Number.isFinite(c.trimShine) ? c.trimShine : c.shine })
 /** The cloth of the top and of the bottoms that someone wears, with nothing left open. The bottoms of underwear are like the top unless `bottoms` says otherwise. Opacity is each piece's own. */
@@ -113,6 +114,8 @@ export function cloths(d) {
     one[k] ??= d[k]
     other[k] = k === 'opacity' ? d.bottoms.opacity ?? 1 : d.bottoms[k] ?? one[k]
   }
+  // A bodysuit is one piece, and always solid.
+  if (d.style === 'bodysuit') return [whole({ ...one, opacity: 1 }), whole({ ...one, opacity: 1 })]
   return [whole(one), whole(other)]
 }
 /** How cloth takes the light: roughness, specular, roughness of the sheen and how much sheen, from matt by way of satin to gloss. */

@@ -2,8 +2,9 @@
 // from the average body, so it sits in the same place on everyone, and stays sharp however few points the cloth has.
 // The designer and the mountain use the same.
 import * as T from 'three'
-import { CHOICES, reach, sleeve, hemline, sockTop, lens, waistline } from './look.js'
+import { CHOICES, meant, reach, sleeve, hemline, sockTop, lens, waistline } from './look.js'
 import { WEAVE, stuffs } from './fabric.js'
+import { PRINTED, printOf } from './body/fabric.js'
 import { LOOSE, looseUniforms } from './loose.js'
 
 // Which layer is over which. Cloth is not exact to the millimetre, so what is worn under something else is drawn as if it were further away:
@@ -42,17 +43,26 @@ export function receding(material, u, share = 1) {
 }
 
 const which = (k, name) => Math.max(0, Object.keys(CHOICES[k][1]).indexOf(name))
-export const suitUniforms = () => ({ ...looseUniforms(), uUnder: { value: 0.012 }, uDye: { value: Array.from({ length: 11 }, () => new T.Color()) }, uCut: { value: new T.Vector4() }, uEnds: { value: new T.Vector4() }, uSock: { value: new T.Vector2() }, uLens: { value: new T.Vector2(...lens({})) }, uStuff: { value: [0, 1].map(() => new T.Vector4()) }, uTouch: { value: [0, 1].map(() => new T.Vector2()) } })
+export const suitUniforms = () => ({ ...looseUniforms(), uPrint: { value: new T.Vector2() }, uInk: { value: new T.Color() }, uUnder: { value: 0.012 }, uDye: { value: Array.from({ length: 11 }, () => new T.Color()) }, uCut: { value: new T.Vector4() }, uEnds: { value: new T.Vector4() }, uSock: { value: new T.Vector2() }, uLens: { value: new T.Vector2(...lens({})) }, uStuff: { value: [0, 1].map(() => new T.Vector4()) }, uTouch: { value: [0, 1].map(() => new T.Vector2()) } })
 export function dye(u, kit) {
   ;['jacket', 'panel', 'trim', 'trousers', 'stripe', 'glove', 'scarf', 'pack', 'warmers', 'sock', 'hoops'].forEach((k, i) => u.uDye.value[i].set(kit[k]))
   u.uCut.value.set(which('pattern', kit.pattern), which('legs', kit.legs), { puffer: 1, vest: 1, jumper: 2, tee: 3, tank: 5 }[kit.cut] ?? 0, kit.cut === 'none' ? 0 : 1)
   u.uEnds.value.set(hemline(kit), sleeve(kit), reach(kit), waistline(kit))
   u.uUnder.value = kit.fit === 'leggings' ? 0.027 : 0.012 // socks go over leggings
+  u.uPrint.value.set(...printOf({ print: kit.basePrint, printSize: meant(kit, 'basePrintSize') })), u.uInk.value.set(kit.baseInk)
   u.uSock.value.set(which('socks', kit.socks), sockTop(kit))
   u.uLens.value.set(...lens(kit))
   stuffs(kit).forEach((s, i) => (u.uStuff.value[i].set(s.weave, s.size, s.depth, s.crease), u.uTouch.value[i].set(s.shine, s.fuzz)))
 }
 
+// The pattern on the underlayers of a skier on the slope: those have 1 in the last number of `aWear`, and how far down the arm they are in the second (m).
+export const BENEATH = PRINTED + /* glsl */ `
+uniform vec2 uPrint; uniform vec3 uInk;
+vec3 beneath(vec3 c) {
+  vec3 r = vRest; float px = max(length(dFdx(r)), length(dFdy(r)));
+  vec3 at = vWear.y > 0.05 ? vec3(r.z, vWear.y, 0.0) : r.y < 0.8 ? vec3(atan(abs(r.x) - 0.1, r.z) * 0.09, r.y, 0.5655) : vec3(atan(r.x, r.z - 0.02) * 0.14, r.y, 0.8796);
+  return mix(c, printed(c, uInk, at.xy, at.z, uPrint, px), smoothstep(0.4, 0.6, vWear.w));
+}`
 export const SUIT = /* glsl */ `
 uniform vec3 uDye[11]; uniform vec4 uEnds; uniform vec2 uSock; uniform vec4 uCut, uStuff[2]; uniform vec2 uTouch[2];
 varying vec3 vRest; varying vec4 vWear;

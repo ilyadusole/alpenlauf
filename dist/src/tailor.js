@@ -11,7 +11,7 @@ import { sewn } from './net.js'
 import { settle, stuffs } from './fabric.js'
 import { baked } from './hang.js'
 import { beneath } from './body/beneath.js'
-import { reach, sleeve, hemline, bare, COVER, cropped, thermals, sockTop, warmTop, BELT, waistline, tucked } from './look.js'
+import { meant, reach, sleeve, hemline, bare, COVER, cropped, thermals, sockTop, warmTop, BELT, waistline, tucked } from './look.js'
 import { blur, facing, refine, raise, legFolds, topFolds, flutes, down, slouch } from './folds.js'
 import { clamp, smooth, mix, min, max, abs, hypot, sin, cos, atan2, noise } from './math.js'
 
@@ -433,7 +433,7 @@ export function cloth(body, kit, only = () => true, fine = 2) {
   make('socks', kit.socks !== 'none' && bare(kit), sockTop(kit), fit === 'leggings', kit.under, kit.tights, kit.baseLegs)
   make('warmers', warm(kit), warmTop(kit), kit.socks, fit === 'leggings')
   if (warm(kit) && fluff(kit) > 0.001 && list.at(-1)?.wear[0] === KNIT) list.push(fur(list.at(-1), fluff(kit), fine > 1 ? 11 : 4))
-  make('jacket', cut !== 'none', ...coat, kit.under, kit.under !== 'thermals' && [kit.swimTop, kit.swimEdge, kit.swimBack, kit.swimHold])
+  make('jacket', cut !== 'none', ...coat, kit.under, kit.under === 'swim' && [kit.swimTop, kit.swimEdge, kit.swimBack, kit.swimHold], kit.under === 'suit' && [kit.suitNeck, kit.suitBack, kit.suitWide, kit.suitEdge])
   make('hands', hands !== 'none', hands)
   make('neck', neck !== 'none', neck)
   make('straps', back !== 'none', ...coat)
@@ -716,7 +716,7 @@ function gear(body, kit, joint, { up }, only = () => true) {
   if (only('poles')) sided('poles', 'pole')
   const head = [0, eyeY / eyes + up, -middle]
   const hat = only('head') ? kit.head : ''
-  if (hat === 'helmet' || hat === 'visor') move([0, 1.622, 0], head, size), PIECES.helmet(f, kit), hat === 'visor' && PIECES.visor(f, kit)
+  if (hat === 'helmet' || hat === 'visor') move([0, 1.622, 0], head, size), PIECES.helmet(f, { ...kit, fitted: true }), hat === 'visor' && PIECES.visor(f, kit)
   // A band goes over the hair, where there is much of it.
   const { hair } = body.dress, full = (hair.style ?? (body.sort.short ? 'short' : 'long')) !== 'short' && hair.style !== 'none'
   if (hat === 'headband') {
@@ -746,7 +746,7 @@ function gear(body, kit, joint, { up }, only = () => true) {
     if (kit.eyewear !== 'shades') {
       const [w, d] = { helmet: [0.152, 0.174], beanie: [0.139, 0.153], headband: [0.12, 0.134] }[kit.head] || [0.119, 0.13], over = full && (kit.head === 'none' || kit.head === 'headband') ? 0.012 : 0
       move([0, 1.622, 0], head, size)
-      f.on('head', () => f.pane(1.63, w + over, 2.12, 0.015, '#1b2129', { deep: d + over, back: 0.007, turn: Math.PI }))
+      f.on('head', () => f.strap(1.63, w + over, d + over, 0.007, '#1b2129'))
     }
   }
   if (kit.back !== 'none' && only('back')) move([0, 1.24, 0.13], [0, joint.neck[1] - 0.2, spine + ({ puffer: 0.05, vest: 0.05, none: 0.01, tee: 0.017, jumper: 0.024 }[kit.cut] ?? 0.03) + (kit.cut === 'none' ? 0 : 0.04 * max(0, kit.topRoom || 0))]), PIECES[kit.back](f, kit)
@@ -891,7 +891,7 @@ export function skier(body, look) {
     return y > 0.9 ? kit.cut === 'none' || (cropped(kit) && y > waistline(kit) - 0.04 && y < hemline(kit) + 0.04) : kit.fit === 'none' || limb[i * 3 + 1] > end - legs
   }
   const { face } = look, blood = 0.4 * (2 * face.rosy - 1), skin = tint(face.skin).map((v, i) => v * (1 + blood * [0.03, -0.24, -0.29][i])), shirt = tint(kit.base), tights = tint(kit.leggings), white = tint('#e9e6e0'), iris = tint(face.eyes), lips = tint(face.lips || '#b0665a')
-  // A bikini is the piece that was cut for this body, see below. The skin right under it has its colour, in case it shows through.
+  // A bikini or a bodysuit is the piece that was cut for this body, see below. The skin right under it has its colour, in case it shows through.
   const swim = !thermal && !!body.clothes, worn = swim && body.worn, dipped = swim && tint(kit.base), trim = swim && tint(kit.baseTrim)
   const paint = (i) => {
     const [x, y, z] = [R[i * 3], R[i * 3 + 1], R[i * 3 + 2]]
@@ -900,6 +900,7 @@ export function skier(body, look) {
     if (thermal) return arm(i) ? (limb[i * 3] < long ? shirt : skin) : y > 0.96 ? (y < hem ? skin : shirt) : limb[i * 3 + 1] < tight ? tights : skin
     return swim && !arm(i) && [worn.top, worn.bottom].some((piece) => piece && inside(body.kit, worn, piece, i) > 0.006) ? dipped : skin
   }
+  const dressed = (i) => !s.eye[i] && (arm(i) ? limb[i * 3] < long : R[i * 3 + 1] <= 1.4 && (R[i * 3 + 1] > 0.96 ? R[i * 3 + 1] >= hem : limb[i * 3 + 1] < tight))
   const index = s.skin, seen = new Map(), base = start()
   f.parts.push([f.index.length, 1])
   for (let i = 0; i < index.length; i += 3) {
@@ -909,7 +910,9 @@ export function skier(body, look) {
       if (!seen.has(v)) {
         seen.set(v, base + seen.size)
         put(s.P, s.N, v, s.bone, s.hold, v, paint(v))
-        rest.push(0, 0, 0), wear.push(0, 0, R[v * 3 + 1] > 1.4 && !arm(v) ? -1 : arm(v) && limb[v * 3] > 0.93 ? -1 : -3, 0)
+        const under = thermal && dressed(v)
+        under ? rest.push(R[v * 3], R[v * 3 + 1], R[v * 3 + 2]) : rest.push(0, 0, 0)
+        wear.push(0, under && arm(v) ? limb[v * 3] * 0.55 : 0, R[v * 3 + 1] > 1.4 && !arm(v) ? -1 : arm(v) && limb[v * 3] > 0.93 ? -1 : -3, +under)
       }
       f.index.push(seen.get(v))
     }
@@ -921,21 +924,29 @@ export function skier(body, look) {
       for (let j = i * six; j < (i + 1) * six; j++) for (let c = 0; c < 3; c++) (P[i * 3 + c] += s.P[made.from[j] * 3 + c] * made.share[j]), (way[i * 3 + c] += s.N[made.from[j] * 3 + c] * made.share[j])
       for (let c = 0; c < 3; c++) P[i * 3 + c] += way[i * 3 + c] * (made.lift[i] + 0.002)
     }
+    // Cloth only shines if it is made to.
+    const matt = meant(kit, 'baseShine') > 0.45 ? -1 : -2
+    // Of one that is in one piece, what is seen of it ends where the clothes do.
+    const covered = (v) => {
+      if (worn.bottom) return (made.piece.getX(v) > 1 ? kit.fit : kit.cut) !== 'none'
+      const y = made.rest.getY(v), waist = waistline(kit)
+      return y > waist - 0.01 ? kit.cut !== 'none' && (!cropped(kit) || (y > hemline(kit) + 0.04 && !(airy && y > 1.3)) || y < waist - 0.002) : kit.fit !== 'none'
+    }
     f.parts.push([f.index.length, 1])
     for (let i = 0; i < all.length; i += 3) {
-      if ((made.piece.getX(all[i]) > 1 ? kit.fit : kit.cut) !== 'none') continue
+      if ([all[i], all[i + 1], all[i + 2]].every(covered)) continue
       for (const v of [all[i], all[i + 1], all[i + 2]]) {
         if (!map.has(v)) {
           map.set(v, from + map.size)
           put(P, way, v, made.skin.array ?? made.skin, made.weight.array ?? made.weight, v, made.rim[v] ? trim : dipped)
-          rest.push(0, 0, 0), wear.push(0, 0, -1, 0)
+          rest.push(made.rest.getX(v), made.rest.getY(v), made.rest.getZ(v)), wear.push(0, 0, matt, made.rim[v] ? 0 : 1)
         }
         f.index.push(map.get(v))
       }
     }
     // The strings would get lost at that size. They are laid on as bands, a little wider than they are, to be seen from behind the skier.
     const g = body.clothes.geometry, { position: at, normal: up, skinIndex, skinWeight } = g.attributes, mid = [], A = new T.Vector3(), B = new T.Vector3(), side = new T.Vector3()
-    for (const { name, samples } of g.userData.made.strings) {
+    for (const { name, samples } of g.userData.made.strings ?? []) {
       if ((/^(back|front|hip)/.test(name) ? kit.fit : kit.cut) !== 'none') continue
       const pins = samples.map(([pin]) => pin).filter(Boolean), base = start()
       const middle = ({ vertices }, to) => to.copy(vertices.reduce((sum, v) => sum.add(o.fromBufferAttribute(at, v)), new T.Vector3())).divideScalar(vertices.length)

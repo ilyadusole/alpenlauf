@@ -55,16 +55,16 @@ function corners(edge, at, list, way, closed) {
   return found.sort((a, b) => a - b)
 }
 
-/** The plan for a piece as it is cut: { pins, runs: [{ from, count, closed }], who, pin, t, share, edges }. */
-export function hems({ edge, rest, depth, count, rim }) {
-  const at = rest.array ?? rest, runs = [], pins = [], who = [], pin = [], t = [], share = [], place = []
+/** The plan for a piece as it is cut, `rounded` if it has no corners: { pins, runs: [{ from, count, closed }], who, pin, t, share, edges }. */
+export function hems({ edge, rest, depth, count, rim }, rounded) {
+  const at = rest.array ?? rest, runs = [], pins = [], who = [], pin = [], t = [], share = [], place = [], beside = []
   for (const { list, closed } of loops(edge, at)) {
     const way = [0]
     for (let k = 1; k < list.length; k++) way.push(way[k - 1] + hypot(...[0, 1, 2].map((c) => at[edge[list[k] * 5] * 3 + c] - at[edge[list[k - 1] * 5] * 3 + c])))
     const long = way.at(-1)
     if (long < SHORT) continue
     // Each stretch from one corner to the next is a line of its own, so that corners stay sharp.
-    const turns = corners(edge, at, list, way, closed), ends = closed && turns.length ? [...turns, turns[0] + list.length] : [0, ...turns, list.length - 1]
+    const turns = rounded ? [] : corners(edge, at, list, way, closed), ends = closed && turns.length ? [...turns, turns[0] + list.length] : [0, ...turns, list.length - 1]
     const spot = (k) => (k >= list.length ? list[k - list.length] : list[k]), far = (k) => (k >= list.length ? way[k - list.length] + long + STEP / 5 : way[k])
     for (let s = 1; s < ends.length; s++) {
       const [a, b] = [ends[s - 1], ends[s]], span = far(b) - far(a), loop = closed && !turns.length, many = max(4, round(span / STEP)), from = pins.length
@@ -118,6 +118,7 @@ export function hems({ edge, rest, depth, count, rim }) {
       if (d < WIDE * WIDE && !(best.get(p[3])?.[0] <= d)) best.set(p[3], [d, p])
     }
     if (!best.size) continue
+    if (rounded) for (const [, p] of best.values()) beside.push(i, p[0])
     let all = 0
     for (const [d] of best.values()) all += 1 / (d + 1e-8)
     for (const [d, p] of best.values()) {
@@ -125,7 +126,22 @@ export function hems({ edge, rest, depth, count, rim }) {
       if (s > 0.01) who.push(i), pin.push(p[1]), t.push(p[2]), share.push(s)
     }
   }
-  return { pins: Uint32Array.from(pins), runs, who: Uint32Array.from(who), pin: Uint32Array.from(pin), t: Float32Array.from(t), share: Float32Array.from(share), edges }
+  return { ...(rounded && { beside: Uint32Array.from(beside) }), pins: Uint32Array.from(pins), runs, who: Uint32Array.from(who), pin: Uint32Array.from(pin), t: Float32Array.from(t), share: Float32Array.from(share), edges }
+}
+/** How far each point is from the closest edge, along the cloth as it lies on the body: put in the third place of `limb`, and no more than WIDE. */
+export function inward({ beside }, edge, at, limb) {
+  const next = new Map()
+  for (let k = 2; k < limb.length; k += 3) limb[k] = WIDE
+  for (let k = 0; k < edge.length; k += 5) {
+    next.set(edge[k], [edge[edge[k + 3] * 5], edge[edge[k + 4] * 5]])
+    for (let c = 0; c < 3; c++) limb[edge[k + c] * 3 + 2] = 0
+  }
+  for (let k = 0; k < beside.length; k += 2) {
+    const i = beside[k] * 3, o = beside[k + 1] * 3, [p, q] = next.get(beside[k + 1]).map((j) => j * 3)
+    let x = at[q] - at[p], y = at[q + 1] - at[p + 1], z = at[q + 2] - at[p + 2]
+    const l = hypot(x, y, z) || 1, u = at[i] - at[o], v = at[i + 1] - at[o + 1], w = at[i + 2] - at[o + 2], along = (u * x + v * y + w * z) / l
+    limb[i + 2] = min(limb[i + 2], hypot(u - (along * x) / l, v - (along * y) / l, w - (along * z) / l))
+  }
 }
 /** Two plans as one, where the second piece begins at point `from`. */
 export const both = (a, b, from) => {
@@ -202,6 +218,35 @@ export function trim(plan, at, up) {
   pins.forEach((i, k) => { for (let c = 0; c < 3; c++) (line[k * 3 + c] = at[i * 3 + c]), (out[k * 3 + c] = up[i * 3 + c]) })
   for (const run of runs) aim(run, line, out, by)
   pull(plan, by, at)
+  if (plan.edges) between(plan, line.map((v, k) => v + by[k]), at, up)
+}
+// Small dents of the skin between two pins are still there: the edge goes to the curve through the pins, and the cloth beside it along.
+const FINE = 6, DENT = 0.003
+function between({ runs, who, pin, t, share, edges }, line, at, up) {
+  const n = line.length / 3, sum = new Float32Array(n * FINE * 3), many = new Float32Array(n * FINE), before = new Int32Array(n), after = new Int32Array(n)
+  for (const { from, count, closed } of runs) for (let k = 0; k < count; k++) {
+    before[from + k] = from + (k ? k - 1 : closed ? count - 2 : 0)
+    after[from + k] = from + (k < count - 1 ? k + 1 : closed ? 1 : k)
+  }
+  for (let k = 0; k < edges; k++) {
+    const i = who[k] * 3, b = pin[k], c = after[b], a = before[b] * 3, d = after[c] * 3, u = t[k], v = u * u, w = v * u, by = [0, 1, 2].map((e) => {
+      const p = line[a + e], q = line[b * 3 + e], r = line[c * 3 + e], s = line[d + e]
+      return q + 0.5 * ((r - p) * u + (2 * p - 5 * q + 4 * r - s) * v + (3 * q - p - 3 * r + s) * w) - at[i + e]
+    })
+    // Never into the skin.
+    const deep = min(0, by[0] * up[i] + by[1] * up[i + 1] + by[2] * up[i + 2]), j = b * FINE + min(FINE - 1, floor(u * FINE))
+    for (let e = 0; e < 3; e++) sum[j * 3 + e] += by[e] - deep * up[i + e]
+    many[j]++
+  }
+  for (let j = 0; j < many.length; j++) if (many[j]) {
+    const l = many[j] * max(1, hypot(sum[j * 3], sum[j * 3 + 1], sum[j * 3 + 2]) / many[j] / DENT)
+    for (let e = 0; e < 3; e++) sum[j * 3 + e] /= l
+  }
+  for (let k = 0; k < who.length; k++) {
+    const i = who[k] * 3, x = max(0, t[k] * FINE - 0.5), a = min(FINE - 1, floor(x)), b = min(FINE - 1, a + 1), u = min(1, x - a), j = pin[k] * FINE
+    const v = many[j + a] ? (many[j + b] ? 1 - u : 1) : 0, w = many[j + b] ? 1 - v : 0
+    for (let e = 0; e < 3; e++) at[i + e] += (sum[(j + a) * 3 + e] * v + sum[(j + b) * 3 + e] * w) * share[k]
+  }
 }
 
 const a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3(), p = new T.Vector3(), m = new T.Matrix3()

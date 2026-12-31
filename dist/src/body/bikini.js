@@ -96,7 +96,8 @@ export const triangle = {
   cups: true,
   // Narrow both sides of the triangle below midpoint. The band and bridge
   // use the same pattern value, so their ends move with the cup corners.
-  lengths: (d) => { const cup = size(d.topSize); return [cup < 0 ? 1.8 * cup : cup, 0] },
+  // Larger sizes reach further than the pattern alone gives: cups go to 1.25 times larger.
+  lengths: (d) => { const cup = size(d.topSize); return [cup < 0 ? 1.8 * cup : 1.25 * cup, 0] },
   // Where a top is lined: in front, and not on its band or straps.
   lined: ([, y, z]) => ease(0.02, 0.07, z) * ease(UNDERBUST + 0.002, UNDERBUST + 0.02, y) * (1 - ease(1.25, 1.285, y)),
 }
