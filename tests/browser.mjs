@@ -38,9 +38,9 @@ async function visit(name, test, { save, expect, draw, designer, ...options } = 
   page.on('crash', () => wrong.push('the page crashed'))
   page.on('pageerror', (e) => wrong.push(e.message))
   page.on('console', (m) => (m.type() === 'error' || /GL_INVALID/.test(m.text())) && !/favicon/.test(m.location().url) && !expect?.test(m.text()) && wrong.push(m.text()))
-  if (designer) await page.route((u) => u.pathname === '/', async (r) => {
+  if (designer === false) await page.route((u) => u.pathname === '/', async (r) => {
     const got = await r.fetch()
-    await r.fulfill({ response: got, body: (await got.text()).replace('name="designer" content="off"', 'name="designer" content="on"') })
+    await r.fulfill({ response: got, body: (await got.text()).replace('name="designer" content="on"', 'name="designer" content="off"') })
   })
   if (!draw) await page.addInitScript(() => {
     const gl = WebGL2RenderingContext.prototype, real = {}
@@ -1538,7 +1538,7 @@ const tests = [
     await page.reload()
     await page.waitForFunction(() => window.lauftal && document.body.classList.contains('ready'), null, { timeout: 60000 })
     assert.equal((await mine()).points, one.points, 'nothing had to be made again')
-  }, { designer: true, hasTouch: true }),
+  }, { hasTouch: true }),
   () => visit('a finger scrolls the designer without changing anything', async (page) => {
     await page.click('#dressing')
     await page.waitForFunction(() => lauftal.room, null, { timeout: 60000 })
@@ -1566,7 +1566,7 @@ const tests = [
     assert.ok(less < -0.2 && less > -0.8, `sideways: ${less}`)
     const [far, same] = await drag('[data-is=bar] i', 0, 80)
     assert.ok(far > 100 && same === less, `the bar: ${far}, ${same}`)
-  }, { designer: true, hasTouch: true, isMobile: true, viewport: { width: 390, height: 780 } }),
+  }, { hasTouch: true, isMobile: true, viewport: { width: 390, height: 780 } }),
   () => visit('see the skier from behind, close by and through their own eyes', async (page) => {
     const got = await page.evaluate(async () => {
       const { boneIndex } = await import('./src/skeleton.js'), L = lauftal, { eye, skier, stage, world } = L, run = world.runs[1], out = {}
@@ -1614,7 +1614,7 @@ const tests = [
     for (const s of seen) assert.ok(s.label === 'Outfit' && s.look && s.kept && s.says !== 'Change your design', JSON.stringify(seen))
     assert.equal(await page.evaluate(() => document.getElementById('designer').open), false)
     assert.ok(!loaded.some((u) => /body\.bin|designer\.js/.test(u)))
-  }, { save: JSON.stringify({ outfit: 'classic', look: start('retro') }) }),
+  }, { save: JSON.stringify({ outfit: 'classic', look: start('retro') }), designer: false }),
   ...['{"bells":null,"best":null,"score":"abc","outfit":"constructor"}', '{oops'].map((save) => () => visit('damaged save ' + save, async (page) => {
     await page.click('#openmap')
     assert.ok(await page.isVisible('#map'))
