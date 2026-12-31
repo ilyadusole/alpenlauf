@@ -204,7 +204,7 @@ void main() {
   #endif
   gl_Position = projectionMatrix * viewMatrix * p;
   #ifdef SUITED
-    gl_Position = recede(viewMatrix * p, layer(aWear));
+    gl_Position = recede(viewMatrix * p, layer(aWear, aRest.y));
   #endif
 }`
 const FRAGMENT = COMMON + SHADOW + '#ifdef SUITED\n' + SUIT + BENEATH + '\n#endif\n' + /* glsl */ `varying vec3 vPos, vN, vColor, vLocal; varying float vKind;
@@ -217,7 +217,7 @@ void main() {
   vec3 c = vColor;
   #ifdef SUITED
     if (vWear.x > 0.5) { float high; c = suitColour(high); n = suitBump(n, vPos, high); }
-    else if (uPrint.x > 0.5 && vWear.w > 0.01) c = beneath(c);
+    else if (uPrint[2].x > 0.5 && vWear.w > 0.01) c = beneath(c);
   #endif
   float sun = sunlight(vPos, n), dist = distance(cameraPosition, vPos);
   vec3 lamps = lampLight(vPos, n);

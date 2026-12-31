@@ -39,12 +39,14 @@ export const SWATCHES = {
 }
 
 // The clothes and the gear: what there is to choose from, and which colours each part has.
+// What is printed on cloth, as in body/fabric.js.
+const PRINTS = { plain: 'Plain', spots: 'Spots', stripes: 'Stripes', hoops: 'Hoops', pinstripe: 'Pinstripe', gingham: 'Gingham', tartan: 'Tartan', zigzag: 'Zigzag', flowers: 'Flowers' }
 export const CHOICES = {
   cut: ['Top', { shell: 'Jacket', puffer: 'Down jacket', vest: 'Down vest', jumper: 'Jumper', tee: 'T-shirt', tank: 'Tank top', none: 'Nothing' }],
-  cloth: ['Fabric', { shell: 'Hardshell', soft: 'Softshell', satin: 'Satin', wool: 'Wool' }],
+  cloth: ['Fabric', { shell: 'Hardshell', soft: 'Softshell', satin: 'Satin', silk: 'Silk', wool: 'Wool', denim: 'Denim', cord: 'Corduroy', mesh: 'Mesh', ripstop: 'Ripstop nylon' }],
   pattern: ['Pattern', { band: 'Chest band', plain: 'Plain', yoke: 'Shoulders', stripes: 'Stripes', sash: 'Sash', peaks: 'Peaks', halves: 'Halves', check: 'Tartan' }],
   fit: ['Bottoms', { loose: 'Loose', slim: 'Slim', shorts: 'Shorts', skirt: 'Skirt', leggings: 'Leggings', none: 'Nothing' }],
-  weft: ['Fabric', { shell: 'Hardshell', soft: 'Softshell', denim: 'Denim', cord: 'Corduroy' }],
+  weft: ['Fabric', { shell: 'Hardshell', soft: 'Softshell', satin: 'Satin', silk: 'Silk', wool: 'Wool', denim: 'Denim', cord: 'Corduroy', mesh: 'Mesh', ripstop: 'Ripstop nylon' }],
   legs: ['Pattern', { plain: 'Plain', stripe: 'Side stripe', knees: 'Knee panels', check: 'Tartan' }],
   socks: ['Socks', { none: 'None', plain: 'Plain', tops: 'Striped tops', rings: 'Striped' }],
   calves: ['Over them', { none: 'Nothing', warmers: 'Leg warmers' }],
@@ -55,11 +57,13 @@ export const CHOICES = {
   back: ['Back', { pack: 'Day pack', airbag: 'Airbag pack', none: 'Nothing' }],
   planks: ['Skis', { piste: 'Piste', race: 'Race', powder: 'Powder', twin: 'Twin tip' }],
   sheet: ['Top sheet', { tips: 'Colour tips', stripes: 'Stripes', chevrons: 'Chevrons', plain: 'Plain' }],
+  topPrint: ['Print', PRINTS],
+  legPrint: ['Print', PRINTS],
   under: ['Underlayers', { thermals: 'Thermals', suit: 'Bodysuit', swim: 'Bikini' }],
   sleeves: ['Base layer', { long: 'Long sleeves', short: 'Short sleeves', bare: 'Sleeveless' }],
   tights: ['Legs', { long: 'Long tights', knee: 'To the knee', bare: 'Bare legs' }],
   baseCloth: ['Fabric', { knit: 'Cotton', satin: 'Satin', twill: 'Twill', silk: 'Silk', swim: 'Swimwear', mesh: 'Mesh', wool: 'Wool', denim: 'Denim', ripstop: 'Ripstop nylon' }],
-  basePrint: ['Pattern', { plain: 'Plain', spots: 'Spots', stripes: 'Stripes', hoops: 'Hoops', pinstripe: 'Pinstripe', gingham: 'Gingham', tartan: 'Tartan', zigzag: 'Zigzag', flowers: 'Flowers' }],
+  basePrint: ['Pattern', PRINTS],
   swimBack: ['Back', { string: 'String', full: 'Full' }],
   hipTies: ['Ties at the hips', { none: 'None', bow: 'Bows', long: 'Long ties', ring: 'Rings' }],
   backTies: ['Ties at the back', { none: 'None', bow: 'Bows', long: 'Long ties', ring: 'Rings' }],
@@ -91,7 +95,9 @@ export const STUFF = {
   denim: { weave: 'twill', baseSoft: 0.15, baseGive: 0.12, baseShine: 0.04, baseWeave: 1 },
   ripstop: { weave: 'ripstop', baseSoft: 0.3, baseGive: 0.05, baseShine: 0.38, baseWeave: 0.6 },
 }
-export const AMOUNT = [...Object.values(TAILORING).flatMap(([, a, , b]) => [...Object.keys(a), ...Object.keys(b)]), ...Object.values(UNDERLAYER).flatMap((l) => Object.keys(l))]
+/** How large those prints are, each from -1 to 1 just as in `TAILORING`. */
+export const PRINT_SIZE = { topPrint: { topPrintSize: ['Print size', 'small', 'large'] }, legPrint: { legPrintSize: ['Print size', 'small', 'large'] } }
+export const AMOUNT = [...Object.values(PRINT_SIZE).flatMap((l) => Object.keys(l)), ...Object.values(TAILORING).flatMap(([, a, , b]) => [...Object.keys(a), ...Object.keys(b)]), ...Object.values(UNDERLAYER).flatMap((l) => Object.keys(l))]
 /** What such a setting of an underlayer stands for. */
 export function meant(kit, k) {
   const [, least, middle, most] = Object.values(UNDERLAYER).find((l) => k in l)[k], v = kit[k] || 0, usual = STUFF[kit.baseCloth]?.[k] ?? middle
@@ -177,8 +183,8 @@ export function offers(k, kit, n) {
 }
 // The places of the wardrobe: [title, choices, colours, where to look].
 export const PLACES = {
-  jacket: ['Top', ['cut', 'cloth', 'pattern'], { jacket: 'Main', panel: 'Pattern', trim: 'Edges' }, { at: 0.72, zoom: 1.75 }, 'top'],
-  trousers: ['Bottoms', ['fit', 'weft', 'legs'], { trousers: 'Main', stripe: 'Pattern' }, { at: 0.36, zoom: 1.6, yaw: 0.9 }, 'legs'],
+  jacket: ['Top', ['cut', 'cloth', 'pattern', 'topPrint'], { jacket: 'Main', panel: 'Pattern', topInk: 'Print', trim: 'Edges' }, { at: 0.72, zoom: 1.75 }, 'top'],
+  trousers: ['Bottoms', ['fit', 'weft', 'legs', 'legPrint'], { trousers: 'Main', stripe: 'Pattern', legInk: 'Print' }, { at: 0.36, zoom: 1.6, yaw: 0.9 }, 'legs'],
   socks: ['Socks', ['socks', 'calves'], { sock: 'Socks', hoops: 'Stripes', warmers: 'Leg warmers' }, { at: 0.27, zoom: 1.9, yaw: 0.6 }, 'calf'],
   head: ['Head', ['head', 'eyewear', 'neck'], { helmet: 'Headwear', band: 'Band', goggles: 'Lens', scarf: 'Neck' }, { at: 0.9, zoom: 4 }, 'lens'],
   gear: ['Gear', ['hands', 'back'], { glove: 'Hands', boots: 'Boots', buckle: 'Buckles', pack: 'Pack' }, { at: 0.5, zoom: 1.1, yaw: 2.4 }],
@@ -197,7 +203,7 @@ const STYLES = { classic: {}, glacier: { pattern: 'yoke', legs: 'stripe', eyewea
 /** All of the clothes of a ready-made outfit. */
 export function ready(name) {
   const { name: _, skin, ...colours } = OUTFITS[name]
-  return { ...Object.fromEntries(AMOUNT.map((k) => [k, 0])), ...Object.fromEntries(Object.entries(CHOICES).map(([k, [, list]]) => [k, Object.keys(list)[0]])), stripe: colours.panel, warmers: colours.scarf, sock: colours.panel, hoops: colours.jacket, base: '#30343d', leggings: '#20262e', baseTrim: '#30343d', baseInk: '#fffaf2', ...colours, ...STYLES[name] }
+  return { ...Object.fromEntries(AMOUNT.map((k) => [k, 0])), ...Object.fromEntries(Object.entries(CHOICES).map(([k, [, list]]) => [k, Object.keys(list)[0]])), stripe: colours.panel, warmers: colours.scarf, sock: colours.panel, hoops: colours.jacket, base: '#30343d', leggings: '#20262e', baseTrim: '#30343d', baseInk: '#fffaf2', topInk: '#fffaf2', legInk: '#fffaf2', ...colours, ...STYLES[name] }
 }
 const KIT = ready('classic')
 export const FRESH_FACE = { skin: '#d3a087', eyes: '#5b4030', lips: '', brows: 0.5, sheen: 0.6, pores: 0.5, rosy: 0.5, patchy: 0.5, freckles: 0.1, stubble: 0.4, hair: '#2e1f17', style: '' }
@@ -224,6 +230,10 @@ export function surprise(rnd = Math.random) {
   // Bare legs and arms go with shorts and a skirt, now and then.
   const warm = out.fit === 'shorts' || out.fit === 'skirt' || out.cut === 'tee' || out.cut === 'tank'
   Object.assign(out, { tights: warm && rnd() < 0.6 ? 'bare' : 'long', sleeves: out.cut === 'tee' || out.cut === 'tank' ? 'bare' : 'long', topRoom: rnd() - 0.4, legRoom: rnd() - 0.4, sockHigh: rnd() * 2 - 1, warmFluff: rnd(), lensMirror: rnd() * 2 - 1 })
+  // Now and then something is printed, and then there is no other pattern.
+  const print = () => any(Object.keys(PRINTS).slice(1))
+  if (rnd() < 0.25) out.topPrint = print(), out.pattern = 'plain'
+  if (rnd() < 0.2) out.legPrint = print(), out.legs = 'plain'
   if (!offers('legs', out, out.legs)) out.legs = 'plain'
   const [main, second, third] = [any(COLOURS), any(COLOURS), any(COLOURS)]
   return { ...out, jacket: main, panel: second === main ? '#fffaf2' : second, stripe: second, trousers: rnd() < 0.5 ? other.trousers : third, helmet: other.helmet, band: main, skis: second, tips: third, glove: other.glove, scarf: third, warmers: second, sock: rnd() < 0.5 ? '#fffaf2' : third, hoops: main }

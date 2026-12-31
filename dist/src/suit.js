@@ -10,15 +10,16 @@ import { LOOSE, looseUniforms } from './loose.js'
 // Which layer is over which. Cloth is not exact to the millimetre, so what is worn under something else is drawn as if it were further away:
 // so far (m), by what suit.js calls it. Skin and underlayers have -3 in the third number.
 export const LAYERS = /* glsl */ `
-uniform float uUnder;
-float layer(vec4 wear) {
+uniform float uUnder; uniform vec4 uCut, uEnds;
+float layer(vec4 wear, float y) {
   if (wear.x < 0.5) return wear.z < -2.5 ? 0.03 : 0.0;
   if (wear.x < 1.5) return 0.0;
   if (wear.x < 2.5) return uUnder;
   if (wear.x < 3.5) return 0.0;
   if (wear.x < 5.5) return -0.005;
   if (wear.x < 6.5) return 0.005;
-  return wear.x < 7.5 ? 0.018 : 0.024;
+  // A skirt goes deeper under a top that hangs over it, but never as deep as the legs.
+  return wear.x < 7.5 ? 0.018 + 0.011 * step(0.5, uCut.w) * smoothstep(uEnds.x, uEnds.x + 0.025, y) : 0.024;
 }
 vec4 recede(vec4 seen, float far) {
   vec4 p = projectionMatrix * seen, q = projectionMatrix * (seen - vec4(0.0, 0.0, far, 0.0));
@@ -43,27 +44,28 @@ export function receding(material, u, share = 1) {
 }
 
 const which = (k, name) => Math.max(0, Object.keys(CHOICES[k][1]).indexOf(name))
-export const suitUniforms = () => ({ ...looseUniforms(), uPrint: { value: new T.Vector2() }, uInk: { value: new T.Color() }, uUnder: { value: 0.012 }, uDye: { value: Array.from({ length: 11 }, () => new T.Color()) }, uCut: { value: new T.Vector4() }, uEnds: { value: new T.Vector4() }, uSock: { value: new T.Vector2() }, uLens: { value: new T.Vector2(...lens({})) }, uStuff: { value: [0, 1].map(() => new T.Vector4()) }, uTouch: { value: [0, 1].map(() => new T.Vector2()) } })
+export const suitUniforms = () => ({ ...looseUniforms(), uPrint: { value: Array.from({ length: 3 }, () => new T.Vector2()) }, uInk: { value: Array.from({ length: 3 }, () => new T.Color()) }, uUnder: { value: 0.012 }, uDye: { value: Array.from({ length: 11 }, () => new T.Color()) }, uCut: { value: new T.Vector4() }, uEnds: { value: new T.Vector4() }, uSock: { value: new T.Vector2() }, uLens: { value: new T.Vector2(...lens({})) }, uStuff: { value: [0, 1].map(() => new T.Vector4()) }, uTouch: { value: [0, 1].map(() => new T.Vector2()) } })
 export function dye(u, kit) {
   ;['jacket', 'panel', 'trim', 'trousers', 'stripe', 'glove', 'scarf', 'pack', 'warmers', 'sock', 'hoops'].forEach((k, i) => u.uDye.value[i].set(kit[k]))
   u.uCut.value.set(which('pattern', kit.pattern), which('legs', kit.legs), { puffer: 1, vest: 1, jumper: 2, tee: 3, tank: 5 }[kit.cut] ?? 0, kit.cut === 'none' ? 0 : 1)
   u.uEnds.value.set(hemline(kit), sleeve(kit), reach(kit), waistline(kit))
   u.uUnder.value = kit.fit === 'leggings' ? 0.027 : 0.012 // socks go over leggings
-  u.uPrint.value.set(...printOf({ print: kit.basePrint, printSize: meant(kit, 'basePrintSize') })), u.uInk.value.set(kit.baseInk)
+  // What is printed on the top, on the bottoms and on the underlayers.
+  ;[[kit.topPrint, 0.5 + 0.5 * (kit.topPrintSize || 0), kit.topInk], [kit.legPrint, 0.5 + 0.5 * (kit.legPrintSize || 0), kit.legInk], [kit.basePrint, meant(kit, 'basePrintSize'), kit.baseInk]].forEach(([print, printSize, ink], i) => (u.uPrint.value[i].set(...printOf({ print, printSize })), u.uInk.value[i].set(ink)))
   u.uSock.value.set(which('socks', kit.socks), sockTop(kit))
   u.uLens.value.set(...lens(kit))
   stuffs(kit).forEach((s, i) => (u.uStuff.value[i].set(s.weave, s.size, s.depth, s.crease), u.uTouch.value[i].set(s.shine, s.fuzz)))
 }
 
 // The pattern on the underlayers of a skier on the slope: those have 1 in the last number of `aWear`, and how far down the arm they are in the second (m).
-export const BENEATH = PRINTED + /* glsl */ `
-uniform vec2 uPrint; uniform vec3 uInk;
+export const BENEATH = /* glsl */ `
 vec3 beneath(vec3 c) {
-  vec3 r = vRest; float px = max(length(dFdx(r)), length(dFdy(r)));
-  vec3 at = vWear.y > 0.05 ? vec3(r.z, vWear.y, 0.0) : r.y < 0.8 ? vec3(atan(abs(r.x) - 0.1, r.z) * 0.09, r.y, 0.5655) : vec3(atan(r.x, r.z - 0.02) * 0.14, r.y, 0.8796);
-  return mix(c, printed(c, uInk, at.xy, at.z, uPrint, px), smoothstep(0.4, 0.6, vWear.w));
+  vec3 r = vRest;
+  vec3 at = vWear.y > 0.05 ? onArm(r, vWear.y) : r.y < 0.8 ? vec3(atan(abs(r.x) - 0.1, r.z) * 0.09, r.y, 0.5655) : vec3(atan(r.x, r.z - 0.02) * 0.14, r.y, 0.8796);
+  return mix(c, inked(c, 2, at), smoothstep(0.4, 0.6, vWear.w));
 }`
-export const SUIT = /* glsl */ `
+export const SUIT = PRINTED + /* glsl */ `
+uniform vec2 uPrint[3]; uniform vec3 uInk[3];
 uniform vec3 uDye[11]; uniform vec4 uEnds; uniform vec2 uSock; uniform vec4 uCut, uStuff[2]; uniform vec2 uTouch[2];
 varying vec3 vRest; varying vec4 vWear;
 float suitNoise(vec3 p) {
@@ -79,6 +81,19 @@ float suitFolds(vec2 p, float seed) {
   float a = suitNoise(vec3(p * vec2(0.55, 1.5) + bend * 1.7, seed + 3.0)), b = suitNoise(vec3(p.x * 0.9 + p.y * 0.9, p.y * 2.3 - p.x * 1.2, seed + 9.0) + bend.xyx);
   a = 1.0 - abs(2.0 * a - 1.0); b = 1.0 - abs(2.0 * b - 1.0);
   return a * a * 0.62 + b * b * 0.38;
+}
+// Cloth with its print. \`at\`: where on the cloth (m), and in z how far it is all around it there, or 0.
+vec3 inked(vec3 c, int which, vec3 at) {
+  vec2 kind = which == 0 ? uPrint[0] : which == 1 ? uPrint[1] : uPrint[2];
+  if (kind.x < 0.5) return c;
+  return printed(c, which == 0 ? uInk[0] : which == 1 ? uInk[1] : uInk[2], at.xy, at.z, kind, max(length(dFdx(vRest)), length(dFdy(vRest))));
+}
+// Around the arm, of which it is \`down\` metres to the shoulder, and along it.
+vec3 onArm(vec3 r, float down) {
+  bool fore = down > 0.24;
+  vec3 along = fore ? vec3(0.508, -0.525, 0.683) : vec3(0.664, -0.747, 0.0), up = vec3(0.747, 0.664, 0.0); up = normalize(up - along * dot(up, along));
+  vec3 from = vec3(abs(r.x), r.yz) - (fore ? vec3(0.339, 1.14, 0.02) : vec3(0.179, 1.32, 0.02));
+  return vec3(atan(dot(from, cross(along, up)), dot(from, up)) * 0.05 * (r.x < 0.0 ? -1.0 : 1.0), down, 0.3142);
 }
 vec3 tartan(vec3 a, vec3 b, vec2 p) {
   vec2 q = abs(fract(p / 0.095) - 0.5), w = max(fwidth(p) / 0.095, vec2(1e-4)), band = 1.0 - smoothstep(vec2(0.2) - w, vec2(0.2) + w, q), thin = 1.0 - smoothstep(vec2(0.018), vec2(0.018) + w * 1.5, abs(q - 0.36));
@@ -98,7 +113,9 @@ vec3 suitColour(out float high) {
     return c * (0.8 + 0.2 * mix(1.0, rib, 0.35 + 0.5 * top)) * (1.0 - 0.3 * within(0.0205, 0.0225, d));
   }
   if (vWear.x > 6.5) {
-    vec3 c = uDye[3];
+    // The waistband is well under a top that hangs over it, where it could only poke out.
+    if (uCut.w > 0.5 && r.y > uEnds.x + 0.06) discard;
+    vec3 c = inked(uDye[3], 1, vec3(r.xy, 1.0053));
     if (uCut.y > 0.5 && uCut.y < 1.5) c = mix(c, uDye[4], within(-0.021, 0.021, x - 0.251));
     if (uCut.y > 2.5) c = tartan(c, uDye[4], r.xy);
     // It really hangs in folds: see hang.js.
@@ -124,7 +141,7 @@ vec3 suitColour(out float high) {
   if (vWear.x > 2.5) { high = 0.0012 * suitNoise(r * 90.0); return uDye[5]; }
   if (vWear.x > 1.5) {
     float axis = mix(0.1, 0.179, far), depth = 0.004 + 0.033 * smoothstep(0.0, 0.48, far) - 0.016 * smoothstep(0.5, 1.0, far), side = step(axis, x), around = atan(x - axis, r.z - depth) * 0.085;
-    vec3 c = uDye[3];
+    vec3 c = inked(uDye[3], 1, vec3(around, r.y, 0.5341));
     if (uCut.y > 0.5 && uCut.y < 1.5) c = mix(c, uDye[4], within(-0.021, 0.021, r.z - depth) * side * step(r.y, 1.0));
     if (uCut.y > 1.5 && uCut.y < 2.5) c = mix(c, uDye[4], within(0.36, 0.66, far + 0.06 * abs(x - axis) / 0.06) * step(depth, r.z));
     if (uCut.y > 2.5) c = tartan(c, uDye[4], vec2(around, r.y));
@@ -139,7 +156,7 @@ vec3 suitColour(out float high) {
     return c;
   }
   float arm = within(0.0, 9.0, vWear.z), y = r.y, down = far * 0.42;
-  vec3 c = uDye[0], panel = uDye[1], trim = uDye[2]; float p = uCut.x;
+  vec3 c = inked(uDye[0], 0, arm > 0.5 ? onArm(r, down) : vec3(atan(r.x, r.z - 0.02) * 0.14, y, 0.8796)), panel = uDye[1], trim = uDye[2]; float p = uCut.x;
   if (p < 0.5) {
     c = mix(c, trim, mix(within(1.158, 1.262, y), within(0.30, 0.54, far), arm));
     c = mix(c, panel, mix(within(1.168, 1.252, y), within(0.32, 0.52, far), arm));
@@ -227,7 +244,7 @@ function suitMaterial() {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u)
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aRest; attribute vec4 aWear; varying vec3 vRest; varying vec4 vWear;' + LOOSE + LAYERS)
-      .replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position = recede(mvPosition, layer(aWear));')
+      .replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position = recede(mvPosition, layer(aWear, aRest.y));')
       .replace('#include <beginnormal_vertex>', 'vec3 way, turn; loosen(way, turn);\n#include <beginnormal_vertex>\nobjectNormal += turn;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += way; vRest = aRest; vWear = aWear;')
     s.fragmentShader = s.fragmentShader

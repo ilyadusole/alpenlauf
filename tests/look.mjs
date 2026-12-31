@@ -103,6 +103,7 @@ for (const [name, stuff] of Object.entries(FABRICS)) {
   }
   assert.ok(moved > 0.002, `${name} hangs`)
 }
+assert.ok(['cloth', 'weft'].every((k) => Object.keys(CHOICES[k][1]).every((n) => n in FABRICS)) && ['topPrint', 'legPrint'].every((k) => CHOICES[k][1] === CHOICES.basePrint[1]))
 // Underlayers can be made of every fabric and have every pattern of the body designer, as they are there.
 {
   const { FABRICS, PRINTS } = await import('../dist/src/body/fabric.js')
