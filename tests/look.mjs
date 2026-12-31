@@ -41,6 +41,7 @@ for (const fit of Object.keys(CHOICES.fit[1])) if (fit !== 'none') assert.ok(rea
 for (const v of [-1, -0.5, 0, 1]) for (const cover of [undefined, 1.06]) {
   // However short they are, tops and thermals cover the chest.
   for (const cut of Object.keys(CHOICES.cut[1])) assert.ok(hemline({ ...usual, cut, topLong: v, cover }) <= (cover ?? COVER) + 1e-9, cut + ' ends too high')
+  for (const sleeves of ['long', 'short', 'bare']) assert.ok(thermals({ ...usual, sleeves, baseArms: v }).sleeve > -0.11, 'thermals end before the shoulder')
   assert.ok(thermals({ ...usual, baseLong: v, cover }).hem <= (cover ?? COVER) + 1e-9, 'thermals end too high')
 }
 // Layers come off from the outside in, and the underlayer stays on.

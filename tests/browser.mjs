@@ -1537,13 +1537,25 @@ const tests = [
       room.go('outfit', 'sets')
       room.wear()
       // The shortest top and thermals still cover the chest, whatever the body.
-      const { surface, measured } = await import('./src/tailor.js'), { hemline, thermals } = await import('./src/look.js'), { DEFAULTS } = await import('./src/body/body.js'), covers = []
+      const { surface, measured } = await import('./src/tailor.js'), { hemline, thermals } = await import('./src/look.js'), { DEFAULTS } = await import('./src/body/body.js'), { inside } = await import('./src/body/cloth.js'), { under: beneath } = await import('./src/designer.js'), covers = []
       for (const set of [{}, { bust: 2.4, bustGel: -1.2, bustSkin: -1.2, age: 80 }, { fat: 54, age: 80 }]) {
         room.body.set({ ...DEFAULTS, ...set })
         room.body.cutOut = null
         const s = surface(room.body), kit = measured(room.body, { ...room.look.kit, cut: 'tank', topLong: -1, baseLong: -1 }), under = []
         for (const i of new Set(s.index)) if (![1, 3].includes(s.part[i]) && !s.eye[i] && s.rest[i * 3 + 1] > 1.04 && s.rest[i * 3 + 1] < 1.25 && Math.abs(s.P[i * 3]) > 0.04 && Math.abs(s.P[i * 3]) < 0.15 && s.P[i * 3 + 2] > 0.05 && s.N[i * 3 + 1] < -0.4) under.push(s.rest[i * 3 + 1])
         covers.push(Math.max(hemline(kit), thermals(kit).hem) < Math.min(...under))
+        // And no thermals leave any of it bare, however short their sleeves are. Armholes begin above it.
+        const was = { ...room.look.kit }
+        for (const sleeves of ['long', 'short', 'bare']) for (const baseArms of [-1, 0, 1]) {
+          Object.assign(room.look.kit, { under: 'thermals', sleeves, baseArms, baseLong: -1 })
+          room.body.wear(beneath(room.look), { quick: true })
+          const { kit: cut, worn } = room.body
+          let chest = 0, open = 0
+          for (const i of new Set(s.index)) if (![1, 3].includes(s.part[i]) && !s.eye[i] && s.rest[i * 3 + 1] > 1.1 && s.rest[i * 3 + 1] < 1.28 && Math.abs(s.P[i * 3]) < 0.16 && s.P[i * 3 + 2] > 0.03) chest++, (open += inside(cut, worn, worn.top, i) <= 0)
+          covers.push(chest > 100 && open === 0)
+        }
+        room.look.kit = was
+        room.body.wear(beneath(room.look), { quick: true })
       }
       room.body.set({ ...DEFAULTS, ...room.look.body })
       room.body.cutOut = null
@@ -1590,7 +1602,7 @@ const tests = [
     assert.deepEqual(seen.hidden, [false, false, false, false, false, 'worn', true, false, true, true], 'unusual clothes')
     for (const [name, [controls, nameless, triangles]] of Object.entries(seen.by)) assert.ok((controls > 0 || name === 'Outfit Socks') && nameless === 0 && triangles > 5000, `${name}: ${controls}, ${nameless}, ${triangles}`)
     assert.equal(Object.keys(seen.by).length, 24)
-    assert.deepEqual([seen.legs, seen.covers], [true, [true, true, true]], 'socks, leg warmers, and tops that cover')
+    assert.deepEqual([seen.legs, seen.covers], [true, Array(30).fill(true)], 'socks, leg warmers, and tops that cover')
     assert.ok(seen.socks[0] > 500 && seen.socks[1] < seen.socks[0] * 0.01, `${seen.socks[1]} of ${seen.socks[0]} points of the socks are under the skin`)
     assert.deepEqual(seen.skirts, Array(26).fill(true), 'skirts and hems')
     assert.deepEqual(seen.covered, [0, false, false, false], 'a bikini under a T-shirt')

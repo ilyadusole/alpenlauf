@@ -112,10 +112,12 @@ export function meant(kit, k) {
 export const COVER = 1.02
 /** Below a cropped top the waistband usually sits a little lower. */
 export const BELT = 1.01
+// Without sleeves a top ends at the shoulder. Any shorter, and the cut would go through the chest.
+const BARE = -0.1
 /** How far thermals go: `sleeve` and `leg` from 0 to 1 along the limb, and `hem` is how high the top ends on the average body (m). */
 export function thermals(kit) {
   const by = (v, k, low, high) => ((m) => (m < 0.5 ? low + (v - low) * m * 2 : v + (high - v) * (m * 2 - 1)))(meant(kit, k))
-  return { sleeve: by({ long: 1, short: 0.2, bare: -0.2 }[kit.sleeves], 'baseArms', -0.2, 1), leg: by({ long: 1, knee: 0.52, bare: 0.12 }[kit.tights], 'baseLegs', 0.12, 1), hem: by(0.911, 'baseLong', kit.cover ?? COVER, 0.86) }
+  return { sleeve: by({ long: 1, short: 0.2, bare: BARE }[kit.sleeves], 'baseArms', BARE, 1), leg: by({ long: 1, knee: 0.52, bare: 0.12 }[kit.tights], 'baseLegs', 0.12, 1), hem: by(0.911, 'baseLong', kit.cover ?? COVER, 0.86) }
 }
 /** How solid the lens of goggles or glasses is, and how much of a mirror: both from 0 to 1. */
 export const lens = ({ lensSolid: a = 0, lensMirror: b = 0 }) => [a < 0 ? 0.86 + 0.78 * a : 0.86 + 0.14 * a, b < 0 ? 0.6 + 0.57 * b : 0.6 + 0.4 * b]
