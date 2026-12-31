@@ -326,8 +326,8 @@ function between(tie, n, sides) {
   }
 }
 // The net of the first `main` corners of `m`, and in `hung` which three of its points each point of `m` hangs on, and how much on each.
-function knit(m, { free, room, down, same }, main, { give, over = -9, under = 9 }) {
-  const id = new Map(), index = [], net = { position: [], normal: [], bone: [], hold: [], free: [], room: [], down: [], over: [], edge: [], index, give }, N = facing(m.position, m.index)
+function knit(m, { free, room, down, same }, main, { give, swing = 0, over = -9, under = 9 }) {
+  const id = new Map(), index = [], net = { position: [], normal: [], bone: [], hold: [], free: [], room: [], down: [], over: [], edge: [], index, give, swing }, N = facing(m.position, m.index)
   for (let i = 0; i < main; i++) {
     const v = m.index[i], t = i - (i % 3)
     // Where nothing moves there is no need for one.
@@ -525,9 +525,9 @@ function cutters(body, kit, fine) {
   }
   // What is under a top stays close, however wide it is further down.
   const under = (i, off) => (cut === 'none' ? off : mix(off, min(off, light || knit ? 0.007 : 0.017), smooth(hem - 0.045, hem - 0.012, rest[i * 3 + 1])))
-  const usual = slim ? 0.012 : 0.024, loose = vary(kit.legRoom, 0.006, usual, 0.062), close = vary(kit.legRoom, 0.0045, usual / 2, 0.03)
+  const baggy = kit.fit === 'loose', usual = slim ? 0.012 : 0.03, loose = vary(kit.legRoom, 0.006, usual, 0.062), close = vary(kit.legRoom, 0.0045, usual / 2, 0.03)
   // Below the thigh a leg is a straight tube, down to where it is wide enough for a boot.
-  const tube = (i, t = limb[i * 3 + 1]) => (boots ? smooth(0.16, 0.42, t) * (mix(slim ? 0.066 : 0.085, slim ? 0.079 : 0.089, smooth(0.35, 0.8, t)) + 0.02 * (kit.legRoom || 0) - s.core(i)) : 0)
+  const tube = (i, t = limb[i * 3 + 1]) => (boots ? smooth(0.16, 0.42, t) * (mix(slim ? 0.066 : 0.096, slim ? 0.079 : 0.102, smooth(0.35, 0.8, t)) + (baggy && kit.legRoom < 0 ? 0.03 : 0.02) * (kit.legRoom || 0) - s.core(i)) : 0)
   const legs = (i) => {
     const t = limb[i * 3 + 1] / end, inner = max(0, -Math.sign(P[i * 3]) * N[i * 3])
     // Between the legs there is not much room.
@@ -568,10 +568,10 @@ function cutters(body, kit, fine) {
     inside: (i, rest, limb) => (arm(i) ? -1 : min(waist - rest[i * 3 + 1], leg(i, rest, limb))),
     stuff: pants, held: (i) => max(smooth(top - 0.1, top - 0.04, rest[i * 3 + 1]), boots ? smooth(0.74, 0.84, limb[i * 3 + 1]) : 0),
     // It sways about as far as it is wide, but not where it is held: at the waist and on the boots.
-    loose: { give: 1 - pants.stiff, under: 0, skin: (i) => max(boots ? 0.014 : 0.0195, over(i)), much: (i, slack) => (1 - max(smooth(top - 0.13, top - 0.04, rest[i * 3 + 1]), boots ? smooth(0.7, 0.86, limb[i * 3 + 1]) : 0)) * (0.3 + 0.7 * smooth(0, 0.2, limb[i * 3 + 1])) * min(0.08, 0.004 + slack * 1.1 + (boots ? 0 : 0.02 * smooth(end - 0.25, end, limb[i * 3 + 1]))) },
+    loose: { give: 1 - pants.stiff, under: 0, skin: (i) => max(boots ? 0.014 : 0.0195, over(i)), swing: baggy ? 1 : 0, much: (i, slack) => (1 - max(smooth(top - 0.13, top - 0.04, rest[i * 3 + 1]), boots ? (baggy ? 0.65 : 1) * smooth(0.7, 0.86, limb[i * 3 + 1]) : 0)) * (0.3 + 0.7 * smooth(0, 0.2, limb[i * 3 + 1])) * (baggy ? 1 - 0.5 * max(0, -Math.sign(P[i * 3]) * N[i * 3]) : 1) * min(baggy ? 0.14 : 0.08, (baggy ? 0.03 : 0.004) + slack * (baggy ? 2.4 : 1.1) + (boots ? 0 : 0.02 * smooth(end - 0.25, end, limb[i * 3 + 1]))) },
     // Close at the waist, and straight down over the boots.
     off: legs, least: (i) => max(over(i), min(legs(i), max(shirt(i), close, tube(i) - 0.004))), rounds: 8,
-    fine, folds: (r, t) => legFolds(r, t, { end, boots, much: 1.7 * pants.crease, room: kit.legRoom }),
+    fine, folds: (r, t) => legFolds(r, t, { end, boots, much: 1.7 * pants.crease, room: kit.legRoom, baggy }),
   }), fine > 1 && !boots, 1.5e-4),
   socks: () => clear(body, 0.0022, garment(s, SOCKS, {
     inside: (i, rest, limb) => (arm(i) ? -1 : min(limb[i * 3 + 1] - sockTop(kit), 0.97 - limb[i * 3 + 1]) * LEG),

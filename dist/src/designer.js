@@ -542,7 +542,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     camera.lookAt(X, y, Z)
     camera.updateProjectionMatrix()
     stance.update(still.matches ? 0 : dt, up)
-    hang?.follow(still.matches ? 0 : dt)
+    hang?.follow(still.matches ? 0 : dt, stance.air)
     if (cloth.visible) loose?.follow(still.matches ? 0 : dt, stance.air)
     renderer.render(scene, camera)
   }

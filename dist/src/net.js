@@ -6,17 +6,18 @@ import { min, max, abs, hypot, sqrt, sin, ceil, exp, clamp, smooth } from './mat
 /**
  * Puts pieces of cloth into one net: [{ position, normal, bone, hold, index, free, room, down, give }], with `bones` bones to a point. `free` is
  * how far a point may leave its place (m), `room` how far of that it may go towards the skin, `down` which way it hung when it was cut, and
- * `give` how soft it is, from 0 to 1. `thighs`: [bone, [x, y, z] of the hip, the same of the knee] for each.
+ * `give` how soft it is, from 0 to 1. With `swing`, up to 1, it hangs by itself rather than keeping its shape, and the wind gets into it. `thighs`: [bone, [x, y, z] of the hip, the same of the knee] for each.
  * `skirt`: how thick the thighs are with a skirt on, at the upper end and at the knee. It isn't in here, but a top has to lie over it.
  */
 export function sewn(pieces, bones = 4, thighs = [], skirt = null) {
-  const out = { position: [], normal: [], bone: [], hold: [], free: [], room: [], down: [], over: [], edge: [], give: [], index: [] }
+  const out = { position: [], normal: [], bone: [], hold: [], free: [], room: [], down: [], over: [], edge: [], give: [], swing: [], index: [] }
   for (const g of pieces) {
     const base = out.free.length, more = (a, b) => { for (const v of b) a.push(v) }
     for (const v of g.index) out.index.push(base + v)
     for (const k of ['position', 'normal', 'bone', 'hold', 'free', 'room', 'down', 'over']) more(out[k], g[k])
     more(out.edge, g.edge || g.free.map(() => 0))
     more(out.give, g.free.map(() => g.give))
+    more(out.swing, g.free.map(() => g.swing || 0))
   }
   const { index, position: P } = out, n = out.free.length, long = (a, b) => hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2]), sides = new Map(), threads = [], bends = [], once = new Map()
   for (let i = 0; i < index.length; i += 3) for (let e = 0; e < 3; e++) {
@@ -49,13 +50,23 @@ export function sewn(pieces, bones = 4, thighs = [], skirt = null) {
   // Threads that can't move, as both of their ends are sewn tight, need no work.
   const loose = ([a, b]) => out.free[a] > 0.0005 || out.free[b] > 0.0005, list = (all) => all.filter(loose), T = list(threads), B = list(bends)
   return {
-    n, rods, hems: Uint16Array.from(hems.flat()), above: Uint16Array.from(above), below: Uint16Array.from(below), beside: Uint16Array.from(beside.flat()), off: Float32Array.from(above, (i) => out.over[i]), sides: Uint8Array.from(beside, (l) => l.length), on: new Uint16Array(above.length), even: new Float32Array(above.length * 3), position: Float32Array.from(P), normal: Float32Array.from(out.normal), bone: Uint8Array.from(out.bone), hold: Float32Array.from(out.hold, (v) => v / 255), bones, down: Float32Array.from(out.down), free: Float32Array.from(out.free), room: Float32Array.from(out.room), give: Float32Array.from(out.give),
+    n, rods, hems: Uint16Array.from(hems.flat()), above: Uint16Array.from(above), below: Uint16Array.from(below), beside: Uint16Array.from(beside.flat()), off: Float32Array.from(above, (i) => out.over[i]), sides: Uint8Array.from(beside, (l) => l.length), on: new Uint16Array(above.length), even: new Float32Array(above.length * 3), position: Float32Array.from(P), normal: Float32Array.from(out.normal), bone: Uint8Array.from(out.bone), hold: Float32Array.from(out.hold, (v) => v / 255), bones, down: Float32Array.from(out.down), free: Float32Array.from(out.free), room: Float32Array.from(out.room), give: Float32Array.from(out.give), swing: Float32Array.from(out.swing),
     index: Uint16Array.from(index), threads: Uint16Array.from(T.flat()), long: Float32Array.from(T, ([a, b]) => long(a, b)), bends: Uint16Array.from(B.flat()), wide: Float32Array.from(B, ([a, b]) => long(a, b)),
   }
 }
 
 const DEEP = [0.55, 0.95] // how far from the middle of a thigh, next to how thick it is, cloth is held, and where it is free
 const BENT = 0.6 // and how much further that goes with a bent hip
+// ---- The wind ----
+const HARD = 60, DRAG = 0.5 // how hard fast air presses on cloth (m/s²), and how much of that takes it along
+/** How hard air at `speed` (m/s) presses. Real air would press thin cloth ten times as hard, which looks the same as cloth can't go further. */
+export const gale = (speed) => HARD * min(1, speed / 22) ** 1.2
+/** How that is spread around a leg or a body, by which way the cloth faces: `c` is -1 for right into the wind and 1 for away from it. It is pressed on in front,
+ * and air that rushes past the sides sucks it outwards, and a little behind. */
+export const pressure = (c) => (c < 0 ? 0.25 - 1.25 * c * c : 0.25 + 0.2 * c)
+/** And how restless the air is there: calm in front, and full of whirls from the sides on. */
+export const ruffle = (c) => smooth(-0.55, 0.15, c)
+const SLACK = 0.03 // how much longer than its threads cloth is that swings: it takes that to billow and to ripple
 const STEP = 1 / 55, ROUNDS = 3, G = 9.8 // the longest step (s), how often the threads are gone through in one, and how heavy cloth is (m/s²)
 export class Net {
   constructor(net) {
@@ -91,9 +102,13 @@ export class Net {
       turn[t] = a, turn[t + 1] = b, turn[t + 2] = c, turn[t + 3] = d, turn[t + 4] = e, turn[t + 5] = f, turn[t + 6] = g, turn[t + 7] = h, turn[t + 8] = k
     }
   }
-  /** Moves on by `dt`. `below` is which way is down, `pull` what else pulls at all of it (m/s²), and `blow` how hard the air flutters it. */
-  step(dt, bones, below, push = [0, 0, 0], blow = 0) {
+  /** Moves on by `dt`. `below` is which way is down, `pull` what else pulls at all of it (m/s²), `blow` how hard the air flutters it, and `air` how that comes at the body: [x, y, z] in m/s. */
+  step(dt, bones, below, push = [0, 0, 0], blow = 0, air = null) {
+    this.down_ = below
     const pull = below.map((v, c) => v * G + push[c])
+    const fast = air ? hypot(...air) : 0
+    this.hard = gale(fast)
+    this.wind = fast ? air.map((v) => v / fast) : [0, 0, 0]
     this.#place(bones)
     const { n, at, before, goal, last } = this
     let far = 0
@@ -108,9 +123,21 @@ export class Net {
     if (dt) this.#calm(), this.#calm()
     this.#told()
   }
+  /** Several movements added up can go too far. This keeps each point of `way`, as #told() makes it, out of the body and no further off than it may be. */
+  within(way) {
+    const { n, free, room, normal: N } = this
+    for (let i = 0, o = 0, k = 0; i < n; i++, o += 3, k += 6) {
+      let x = way[k], y = way[k + 1], z = way[k + 2]
+      const inside = -room[i] - (x * N[o] + y * N[o + 1] + z * N[o + 2])
+      if (inside > 0) x += N[o] * inside, y += N[o + 1] * inside, z += N[o + 2] * inside
+      const l = hypot(x, y, z), s = l > free[i] ? free[i] / l : 1
+      way[k] = x * s, way[k + 1] = y * s, way[k + 2] = z * s
+    }
+    return way
+  }
   // Where a knee or a hip squashes the cloth, single points of it end up on the wrong side of those around them. This evens out how far they went.
   #calm() {
-    const { at, goal, threads, n, flat, free, many, up, room } = this
+    const { at, goal, threads, n, flat, free, many, up, room, swing } = this
     flat.fill(0)
     many.fill(0)
     for (let j = 0; j < threads.length; j += 2) {
@@ -122,32 +149,43 @@ export class Net {
     for (let i = 0; i < n; i++) {
       if (!many[i] || free[i] < 0.0005) continue
       const o = i * 3
-      for (let k = o; k < o + 3; k++) at[k] += (goal[k] + flat[k] / many[i] - at[k]) * 0.75
+      for (let k = o; k < o + 3; k++) at[k] += (goal[k] + flat[k] / many[i] - at[k]) * (0.75 - 0.4 * swing[i])
       const inside = -room[i] - ((at[o] - goal[o]) * up[o] + (at[o + 1] - goal[o + 1]) * up[o + 1] + (at[o + 2] - goal[o + 2]) * up[o + 2])
       if (inside > 0) at[o] += up[o] * inside, at[o + 1] += up[o + 1] * inside, at[o + 2] += up[o + 2] * inside
     }
   }
   #move(h, share, part, bones, pull, blow) {
-    const { n, at, before, goal, last, up, fall, free, room, give, held, threads, long, bends, wide } = this, [px, py, pz] = pull, t = (this.time += h), hh = h * h
+    const { n, at, before, goal, last, up, fall, free, room, give, held, swing, threads, long, bends, wide, hard, down_: below, wind: [wx, wy, wz] } = this, [px, py, pz] = pull, t = (this.time += h), hh = h * h
+    // In the wind a hem would ride up without some more weight.
+    const heavy = min(1, hard / 20) * G * 0.45
     // Gusts throw soft cloth from side to side.
     const gust = this.gusts ? min(5, blow) * (1.5 * sin(t * 2.6) + 0.8 * sin(t * 6.1 + 1)) : 0
     for (let i = 0; i < n; i++) {
       if (free[i] < 0.0005) continue
-      const o = i * 3, soft = give[i], slow = exp(-(9 - 5 * soft) * h), back = 1 - exp(-(9 - 7 * soft) * h), flap = blow * soft * soft * 1.6 * sin(t * 9 + goal[o + 1] * 24 + goal[o] * 19 - goal[o + 2] * 15) + blow * (0.4 + soft) * sin(t * 31 + goal[o + 1] * 38 + goal[o] * 21) * sin(t * 19 + goal[o + 2] * 27 - goal[o + 1] * 16)
+      const o = i * 3, soft = give[i], slow = exp(-(9 - 5 * soft) * h), airy = swing[i], back = (1 - exp(-(9 - 7 * soft) * h)) * (1 - 0.85 * airy), flap = blow * soft * soft * 1.6 * sin(t * 9 + goal[o + 1] * 24 + goal[o] * 19 - goal[o + 2] * 15) + blow * (0.4 + soft) * sin(t * 31 + goal[o + 1] * 38 + goal[o] * 21) * sin(t * 19 + goal[o + 2] * 27 - goal[o + 1] * 16)
+      // How the air pushes at it.
+      let ax = 0, ay = 0, az = 0
+      if (hard) {
+        const x = up[o], y = up[o + 1], z = up[o + 2], c = x * wx + y * wy + z * wz, much = hard * max(airy, 0.22 * soft)
+        const wave = sin(t * 15 + goal[o + 1] * 25 + x * 2.2) + 0.6 * sin(t * 23.5 + goal[o + 1] * 38 - x * 3 + 1.3)
+        const out = much * (pressure(c) + airy * ruffle(c) * (0.35 + 0.35 * soft) * wave), along = much * DRAG * (0.6 + 0.4 * c)
+        ax = wx * along + x * out, ay = wy * along + y * out, az = wz * along + z * out
+      }
       for (let c = 0; c < 3; c++) {
         const k = o + c, way = (goal[k] - last[k]) * part, here = last[k] + (goal[k] - last[k]) * share, v = at[k] - before[k]
         before[k] = at[k]
         // It is slowed down to how fast the body moves, and drawn to its shape.
-        const next = at[k] + way + (v - way) * slow + ((c ? (c > 1 ? pz : py) : px + gust * soft * soft) + fall[k] + up[k] * flap) * (0.6 + 0.6 * soft) * hh
+        const next = at[k] + way + (v - way) * slow + ((c ? (c > 1 ? pz : py) : px + gust * soft * soft) + fall[k] + up[k] * flap + (c ? (c > 1 ? az : ay) : ax) + below[c] * heavy * airy) * (0.6 + 0.6 * soft) * hh
         at[k] = next + (here - next) * back * 0.35
       }
     }
     if (this.above.length) this.#lift(bones), this.#lie()
     for (let round = 0; round < ROUNDS; round++) {
       for (let k = 0, j = 0; k < long.length; k++, j += 2) {
-        const a = threads[j] * 3, b = threads[j + 1] * 3, x = at[b] - at[a], y = at[b + 1] - at[a + 1], z = at[b + 2] - at[a + 2], l = sqrt(x * x + y * y + z * z) || 1e-6, u = free[threads[j]], v = free[threads[j + 1]]
+        const a = threads[j] * 3, b = threads[j + 1] * 3, x = at[b] - at[a], y = at[b + 1] - at[a + 1], z = at[b + 2] - at[a + 2], l = sqrt(x * x + y * y + z * z) || 1e-6, u = free[threads[j]], v = free[threads[j + 1]], airy = swing[threads[j]], most = long[k] * (1 + SLACK * airy)
         // Cloth hardly stretches, and rather creases than gets shorter.
-        const much = ((l - long[k]) / l) * (l > long[k] ? 0.95 : 0.6) / (u + v), s = much * u, r = much * v
+        if (airy && l > long[k] && l < most) continue
+        const much = ((l - (l > most ? most : long[k])) / l) * (l > most ? 0.95 : 0.6 - 0.45 * airy) / (u + v), s = much * u, r = much * v
         at[a] += x * s, at[a + 1] += y * s, at[a + 2] += z * s, at[b] -= x * r, at[b + 1] -= y * r, at[b + 2] -= z * r
       }
       for (let k = 0, j = 0; k < wide.length; k++, j += 2) {

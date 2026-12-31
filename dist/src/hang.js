@@ -8,6 +8,7 @@ import { Legs } from './body/legs.js'
 import { Skeleton, boneIndex } from './skeleton.js'
 import { glide } from './stance.js'
 import { Felt, Mix, record } from './loose.js'
+import { gale, pressure, ruffle } from './net.js'
 import { reach, hemline, cropped, shorts } from './look.js'
 import { clamp, mix, smooth, min, max, sin, cos, PI } from './math.js'
 
@@ -44,9 +45,15 @@ export class Hang {
     for (const k of ['aLimb', 'aCut', 'aPiece']) geometry.deleteAttribute(k)
   }
   get geometry() { return this.drape.geometry }
-  /** Moves on by `dt` with the body. */
-  follow(dt) {
+  /** Moves on by `dt` with the body, against air that comes from the front at `speed`. */
+  follow(dt, { speed = 0 } = {}) {
     this.body.updateMatrixWorld(true)
+    if (dt > 0 && speed > 0.5) {
+      this.air ??= new Float32Array(this.plan.knots.flatMap(({ row, turn }) => [max(0, row) / this.drape.rows, turn]))
+      this.time = (this.time || 0) + min(dt, 0.05)
+      this.drape.blown = true
+      blowOn(this.drape, this.air, 0, 0, -speed, this.time, min(dt, 0.05))
+    } else this.drape.blown = false
     this.drape.follow(this.body.mesh, dt, false)
   }
   dispose() {
@@ -54,6 +61,16 @@ export class Hang {
   }
 }
 
+// The wind on cloth that hangs, for `dt` seconds: see net.js. The air comes along [x, y, z] (m/s), and `air` has how far down each point is and how far around.
+function blowOn(drape, air, x, y, z, time, dt) {
+  const { speed: S } = drape, fast = Math.hypot(x, y, z), hard = gale(fast) * (drape.split ? 0.12 : 0.24) * dt
+  if (fast < 0.5) return
+  for (let i = drape.net.pinned, n = air.length / 2; i < n; i++) {
+    const low = air[i * 2], turn = air[i * 2 + 1], u = -sin(turn), w = -cos(turn), c = (u * x + w * z) / fast
+    const out = hard * low * (pressure(c) + 0.8 * ruffle(c) * (sin(time * 14 - low * 6 + turn * 3) + 0.6 * sin(time * 22 - low * 9 - turn * 5 + 1))), along = (hard * low * 0.3) / fast
+    S[i * 3] += u * out + x * along, S[i * 3 + 1] += y * along, S[i * 3 + 2] += w * out + z * along
+  }
+}
 const flip = (p) => p.set(-p.x, p.y, -p.z) // cloth and body face the other way
 const HIPS = boneIndex.hips, LEFT = boneIndex.thighL, RIGHT = boneIndex.thighR
 // Each point of the skirt goes with the hips, with `thigh` its share for both thighs and `right` that of the right one.
@@ -288,6 +305,7 @@ export class Swaying {
         S[i * 3] += (force.x * low - sin(turn) * wave) * dt, S[i * 3 + 1] += force.y * low * dt, S[i * 3 + 2] += (force.z * low - cos(turn) * wave) * dt
       }
     }
+    if (dt > 0) flip(to.fromArray(felt.air)), blowOn(drape, air, to.x, to.y, to.z, this.time, dt)
     drape.follow(this.mesh, dt, false)
     if (!Number.isFinite(drape.at[this.n * 3 - 1])) this.#rest(), drape.sew()
   }

@@ -58,7 +58,7 @@ export class Worn {
     skeleton.update()
     // As if there were wind from the front, as fast as they ski.
     const { speed = 0, edge = 0 } = air, gust = min(1, speed / 24)
-    this.net.step(dt, skeleton.boneMatrices, [0, -1, 0], [-edge * SWING * 0.6, 0, -min(PUSH, speed * 0.25)], 11 * gust)
+    this.net.step(dt, skeleton.boneMatrices, [0, -1, 0], [-edge * SWING * 0.6, 0, -min(PUSH, speed * 0.25)], 11 * gust, [0, 0, -speed])
     this.picture.show(this.net.way)
   }
   dispose() {
@@ -67,10 +67,10 @@ export class Worn {
 }
 
 const PUSH = 2.6, SWING = 5 // the most that the air and that a turn may do to cloth (m/s²)
-/** What the skier's clothes feel on the mountain, seen from the skier: how the bones stand, which way is down, and what pulls. */
+/** What the skier's clothes feel on the mountain, seen from the skier: how the bones stand, which way is down, what pulls, and in `air` how the air comes at them (m/s). */
 export class Felt {
   constructor(skeleton) {
-    Object.assign(this, { skeleton, bones: skeleton.uniform.value.map(() => new T.Matrix4()), list: new Float32Array(skeleton.uniform.value.length * 16), back: new T.Matrix4(), turned: new T.Matrix3(), below: new T.Vector3(0, -1, 0), force: new T.Vector3(), v: new T.Vector3(), a: new T.Vector3(), was: null, gust: 0 })
+    Object.assign(this, { skeleton, bones: skeleton.uniform.value.map(() => new T.Matrix4()), list: new Float32Array(skeleton.uniform.value.length * 16), back: new T.Matrix4(), turned: new T.Matrix3(), below: new T.Vector3(0, -1, 0), force: new T.Vector3(), air: [0, 0, 0], v: new T.Vector3(), a: new T.Vector3(), was: null, gust: 0 })
   }
   /** `speed` and `wind` are [x, y, z] of the skier and the air (m/s). */
   follow(dt, speed, wind) {
@@ -80,7 +80,8 @@ export class Felt {
     if (!dt) return
     turned.setFromMatrix4(back)
     // The air blows it back, though no more than looks good. In a turn it swings outwards.
-    force.fromArray(wind).sub(v.fromArray(speed)).multiplyScalar(0.25).clampLength(0, PUSH)
+    force.fromArray(wind).sub(v.fromArray(speed)).applyMatrix3(turned).toArray(this.air)
+    force.fromArray(wind).sub(v).multiplyScalar(0.25).clampLength(0, PUSH)
     if (this.was) force.add(a.copy(this.was).sub(v).divideScalar(dt).multiplyScalar(0.5).clampLength(0, SWING))
     this.was = (this.was || new T.Vector3()).copy(v)
     this.gust = min(1, v.length() / 24)
@@ -96,7 +97,7 @@ export class Moving {
     this.picture = new Picture(net.n, uniforms)
   }
   follow(dt, felt) {
-    this.net.step(min(dt, 0.05), felt.list, felt.below.toArray(), felt.force.toArray(), 11 * felt.gust)
+    this.net.step(min(dt, 0.05), felt.list, felt.below.toArray(), felt.force.toArray(), 11 * felt.gust, felt.air)
     this.picture.show(this.net.way)
   }
   dispose() {
@@ -171,17 +172,17 @@ export class Mix {
 /** Clothes as a blend of what is recorded here, on `joints` like those of the skier. */
 export class Replayed {
   constructor(net, uniforms, joints) {
-    const skeleton = new Skeleton(), cloth = new Net(net)
+    const skeleton = new Skeleton(), cloth = (this.cloth = new Net(net))
     cloth.gusts = false // `Mix` has them
     skeleton.fit(joints)
     const felt = new Felt(skeleton)
-    this.shapes = record(skeleton, (dt, ...air) => (felt.follow(dt, ...air), cloth.step(dt, felt.list, felt.below.toArray(), felt.force.toArray(), 11 * felt.gust)), () => cloth.way.slice())
+    this.shapes = record(skeleton, (dt, ...air) => (felt.follow(dt, ...air), cloth.step(dt, felt.list, felt.below.toArray(), felt.force.toArray(), 11 * felt.gust, felt.air)), () => cloth.way.slice())
     this.mix = new Mix(this.shapes)
     this.now = new Float32Array(net.n * 6)
     this.picture = new Picture(net.n, uniforms)
   }
   follow(dt, felt, vy, p, speed) {
-    this.picture.show(this.mix.blend(this.shapes.base, this.now, dt, vy, p, speed))
+    this.picture.show(this.cloth.within(this.mix.blend(this.shapes.base, this.now, dt, vy, p, speed)))
   }
   dispose() {
     this.picture.dispose()

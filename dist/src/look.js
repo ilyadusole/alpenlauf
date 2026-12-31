@@ -140,7 +140,7 @@ export function reach(kit) {
     return to > KNEE ? (0.5 * (HIP - to)) / (HIP - KNEE) : 0.5 + (0.5 * (KNEE - to)) / (KNEE - FOOT)
   }
   const by = (short, usual, long) => (legLong < 0 ? usual + (usual - short) * legLong : usual + (long - usual) * legLong)
-  return fit === 'none' ? 0 : fit === 'skirt' ? by(0.13, 0.34, 0.7) : fit === 'leggings' ? by(0.15, 0.93, 0.95) : intoBoots(kit) ? by(0.4, 0.93, 0.95) : by(0.4, 0.865, 0.9)
+  return fit === 'none' ? 0 : fit === 'skirt' ? by(0.13, 0.34, 0.7) : fit === 'leggings' ? by(0.15, 0.93, 0.95) : intoBoots(kit) ? by(0.4, 0.93, 0.95) : fit === 'loose' ? by(0.4, 0.885, 0.925) : by(0.4, 0.865, 0.9)
 }
 /** Where socks and leg warmers begin, just as `reach`. Usually socks go up to the knee. */
 const from = (by, low, usual, high) => (by < 0 ? usual + (usual - low) * by : usual + (high - usual) * by)
