@@ -1,6 +1,6 @@
 // The design of a skier: only what is safe gets through, everything on offer exists, and cloth stays on the body.
 import assert from 'node:assert/strict'
-import { tidy, start, ready, surprise, range, offers, meant, reach, AMOUNT, UNDERLAYER, SLIDERS, CHOICES, PLACES, OUTFITS } from '../dist/src/look.js'
+import { tidy, start, ready, surprise, range, offers, meant, reach, hemline, thermals, sockTop, warmTop, lens, COVER, AMOUNT, UNDERLAYER, SLIDERS, CHOICES, PLACES, OUTFITS } from '../dist/src/look.js'
 import { settle, stuffs, FABRICS } from '../dist/src/fabric.js'
 import { sketch, outfit } from '../dist/src/sketch.js'
 
@@ -38,6 +38,15 @@ for (const list of Object.values(UNDERLAYER)) for (const [k, [, least, middle, m
   assert.deepEqual([-1, 0, 1].map((v) => +meant({ [k]: v }, k).toFixed(6)), [least, middle, most], k)
 }
 for (const fit of Object.keys(CHOICES.fit[1])) if (fit !== 'none') assert.ok(reach({ ...usual, fit, legLong: 1 }) > reach({ ...usual, fit, legLong: -1 }), fit)
+for (const v of [-1, -0.5, 0, 1]) for (const cover of [undefined, 1.06]) {
+  // However short they are, tops and thermals cover the chest.
+  for (const cut of Object.keys(CHOICES.cut[1])) assert.ok(hemline({ ...usual, cut, topLong: v, cover }) <= (cover ?? COVER) + 1e-9, cut + ' ends too high')
+  assert.ok(thermals({ ...usual, baseLong: v, cover }).hem <= (cover ?? COVER) + 1e-9, 'thermals end too high')
+}
+assert.ok(sockTop({ sockHigh: 1 }) < 0.15 && sockTop({ sockHigh: -1 }) > 0.7 && sockTop({}) > 0.5, 'socks go from the ankle to the thigh')
+assert.ok(warmTop({ ...usual, fit: 'shorts', warmHigh: 1 }) < warmTop({ ...usual, fit: 'shorts', warmHigh: -1 }), 'leg warmers have a height')
+assert.ok(warmTop({ ...usual, fit: 'shorts', legLong: 1, warmHigh: 1 }) > reach({ fit: 'shorts', legLong: 1 }), 'leg warmers begin below the shorts')
+assert.ok(lens({ lensSolid: -1 })[0] < 0.1 && lens({ lensSolid: 1 })[0] === 1 && lens({ lensMirror: 1 })[1] === 1, 'lenses can be clear, solid and mirrors')
 assert.ok(!offers('calves', usual) && offers('calves', { ...usual, fit: 'shorts' }), 'leg warmers are for bare calves')
 let seed = 7
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647

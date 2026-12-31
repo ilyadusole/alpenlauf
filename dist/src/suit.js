@@ -2,21 +2,23 @@
 // from the average body, so it sits in the same place on everyone, and stays sharp however few points the cloth has.
 // The designer and the mountain use the same.
 import * as T from 'three'
-import { CHOICES, reach, sleeve, hemline } from './look.js'
+import { CHOICES, reach, sleeve, hemline, sockTop, lens } from './look.js'
 import { WEAVE, stuffs } from './fabric.js'
 
 const which = (k, name) => Math.max(0, Object.keys(CHOICES[k][1]).indexOf(name))
-export const suitUniforms = () => ({ uDye: { value: Array.from({ length: 9 }, () => new T.Color()) }, uCut: { value: new T.Vector4() }, uEnds: { value: new T.Vector3() }, uStuff: { value: [0, 1].map(() => new T.Vector4()) }, uTouch: { value: [0, 1].map(() => new T.Vector2()) } })
+export const suitUniforms = () => ({ uDye: { value: Array.from({ length: 11 }, () => new T.Color()) }, uCut: { value: new T.Vector4() }, uEnds: { value: new T.Vector3() }, uSock: { value: new T.Vector2() }, uLens: { value: new T.Vector2(...lens({})) }, uStuff: { value: [0, 1].map(() => new T.Vector4()) }, uTouch: { value: [0, 1].map(() => new T.Vector2()) } })
 export function dye(u, kit) {
-  ;['jacket', 'panel', 'trim', 'trousers', 'stripe', 'glove', 'scarf', 'pack', 'warmers'].forEach((k, i) => u.uDye.value[i].set(kit[k]))
-  u.uCut.value.set(which('pattern', kit.pattern), which('legs', kit.legs), { puffer: 1, vest: 1, jumper: 2, tee: 3 }[kit.cut] ?? 0, kit.cut === 'none' ? 0 : 1)
+  ;['jacket', 'panel', 'trim', 'trousers', 'stripe', 'glove', 'scarf', 'pack', 'warmers', 'sock', 'hoops'].forEach((k, i) => u.uDye.value[i].set(kit[k]))
+  u.uCut.value.set(which('pattern', kit.pattern), which('legs', kit.legs), { puffer: 1, vest: 1, jumper: 2, tee: 3, tank: 5 }[kit.cut] ?? 0, kit.cut === 'none' ? 0 : 1)
   u.uEnds.value.set(hemline(kit), sleeve(kit), reach(kit))
+  u.uSock.value.set(which('socks', kit.socks), sockTop(kit))
+  u.uLens.value.set(...lens(kit))
   stuffs(kit).forEach((s, i) => (u.uStuff.value[i].set(s.weave, s.size, s.depth, s.crease), u.uTouch.value[i].set(s.shine, s.fuzz)))
 }
 
 export const SUIT = /* glsl */ `
-uniform vec3 uDye[9], uEnds; uniform vec4 uCut, uStuff[2]; uniform vec2 uTouch[2];
-varying vec3 vRest; varying vec2 vWear;
+uniform vec3 uDye[11], uEnds; uniform vec2 uSock; uniform vec4 uCut, uStuff[2]; uniform vec2 uTouch[2];
+varying vec3 vRest; varying vec4 vWear;
 float suitNoise(vec3 p) {
   vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   vec4 h = fract(sin(vec4(0.0, 57.0, 113.0, 170.0) + dot(i, vec3(1.0, 57.0, 113.0))) * 43758.5453), k = fract(sin(vec4(1.0, 58.0, 114.0, 171.0) + dot(i, vec3(1.0, 57.0, 113.0))) * 43758.5453);
@@ -39,6 +41,15 @@ vec3 tartan(vec3 a, vec3 b, vec2 p) {
 // The colour at this place, and in \`high\` how far the cloth bulges out there (m).
 vec3 suitColour(out float high) {
   vec3 r = vRest; float far = vWear.y, x = abs(r.x), end = uEnds.z; high = 0.0;
+  if (vWear.x > 7.5) {
+    // Socks: two broad stripes with a thin one below the elastic, or hoops all the way down.
+    float d = (far - uSock.y) * 0.8; vec3 c = uDye[9];
+    if (uSock.x > 1.5 && uSock.x < 2.5) c = mix(c, uDye[10], within(0.026, 0.044, d) + within(0.054, 0.072, d) + within(0.082, 0.086, d));
+    if (uSock.x > 2.5) { float w = fwidth(d) / 0.044, t = abs(fract(d / 0.044 - 0.25) - 0.5); c = mix(c, uDye[10], smoothstep(0.25 + w, 0.25 - w, t)); }
+    float rib = 0.5 + 0.5 * cos(atan(r.z - 0.01, x - mix(0.1, 0.179, far)) * 64.0), top = 1.0 - smoothstep(0.018, 0.022, d);
+    high = 0.0006 * rib * (0.35 + 0.65 * top);
+    return c * (0.8 + 0.2 * mix(1.0, rib, 0.35 + 0.5 * top)) * (1.0 - 0.3 * within(0.0205, 0.0225, d));
+  }
   if (vWear.x > 6.5) {
     vec3 c = uDye[3];
     if (uCut.y > 0.5 && uCut.y < 1.5) c = mix(c, uDye[4], within(-0.021, 0.021, x - 0.251));
@@ -49,12 +60,19 @@ vec3 suitColour(out float high) {
     return c * mix(1.0, 0.72 + 0.4 * f, 0.6 * smoothstep(0.1, 0.8, far)) * (1.0 - 0.35 * within(0.075, 0.09, far) - 0.25 * within(0.955, 0.965, far));
   }
   if (vWear.x > 5.5) {
-    float rib = abs(sin(atan(r.z - 0.02, x - 0.13) * 19.0)), slouch = 0.5 + 0.5 * sin(far * 150.0 + r.x * 22.0);
-    high = 0.0022 * rib + 0.004 * slouch;
-    return uDye[8] * (0.6 + 0.4 * rib) * (0.75 + 0.3 * slouch);
+    float turn = atan(r.z - 0.01, x - mix(0.1, 0.179, far)), rib = abs(sin(turn * 17.0));
+    if (vWear.z > 0.01) {
+      // Fibres: thin at the tip, darker at the root, and bent every which way.
+      vec2 p = vec2(turn * 0.075, far * 0.8) / 0.0021; p += vWear.z * 1.6 * (vec2(suitNoise(vec3(p * 0.21, 1.0)), suitNoise(vec3(p * 0.21, 7.0))) - 0.5) * 2.0;
+      vec2 cell = floor(p), q = fract(p) - 0.5; float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453), k = fract(h * 57.3);
+      if (vWear.z > 0.35 + 0.65 * h || length(q + (k - 0.5) * 0.4) > 0.62 * (1.0 - vWear.z * 0.72)) discard;
+      return uDye[8] * mix(0.62, 1.18, vWear.z) * (0.88 + 0.24 * k) * (0.8 + 0.2 * rib);
+    }
+    high = 0.002 * rib;
+    return uDye[8] * (0.5 + 0.4 * rib);
   }
-  if (vWear.x > 4.5) return uDye[7];
-  if (vWear.x > 3.5) { float f = suitFolds(vec2(r.x * 9.0 + r.z * 9.0, r.y * 48.0), 2.0); high = 0.0015 * abs(sin(r.y * 210.0)) + 0.006 * f; return uDye[6] * (0.72 + 0.36 * f); }
+  if (vWear.x > 4.5) return uDye[7] * (1.0 - 0.35 * within(0.68, 0.76, x));
+  if (vWear.x > 3.5) { float rib = abs(sin((r.y + 0.3 * r.x) * 420.0)); high = 0.0009 * rib; return uDye[6] * (0.82 + 0.2 * rib); }
   if (vWear.x > 2.5) { high = 0.0012 * suitNoise(r * 90.0); return uDye[5]; }
   if (vWear.x > 1.5) {
     float axis = mix(0.1, 0.179, far), depth = 0.004 + 0.033 * smoothstep(0.0, 0.48, far) - 0.016 * smoothstep(0.5, 1.0, far), side = step(axis, x), around = atan(x - axis, r.z - depth) * 0.085;
@@ -65,15 +83,14 @@ vec3 suitColour(out float high) {
     c = mix(c, c * 0.62, within(0.0, 0.008, far - end + 0.055));
     c = mix(c, c * 0.55, within(-0.0016, 0.0016, r.z - depth - 0.03) * side * step(r.y, 1.0) * 0.6);
     c = mix(c, uDye[3] * 0.5, step(1.008, r.y));
-    // It creases behind and over the knee, at the top of the thigh, and where it lies on the boot.
-    float knee = exp(-pow((far - 0.5) / 0.12, 2.0)), boot = smoothstep(0.62, 0.84, far), lap = exp(-pow((far - 0.04) / 0.09, 2.0)), much = clamp(0.3 + 0.75 * knee + 0.9 * boot + 0.6 * lap, 0.0, 1.25);
-    float f = suitFolds(vec2(around * 24.0, r.y * 13.0 + around * 9.0 * sign(far - 0.5)), 1.0 + sign(r.x)), fine = suitFolds(vec2(around * 60.0, r.y * 42.0), 6.0);
-    high = uStuff[1].w * (0.0105 * f * much + 0.0014 * fine);
+    // The folds are in the shape: see folds.js. Here are only the finest creases.
+    float fine = suitFolds(vec2(around * 60.0, r.y * 42.0), 6.0);
+    high = uStuff[1].w * 0.0009 * fine;
     // Less light gets under the edge of a top, and in between the legs.
     c *= (1.0 - 0.5 * smoothstep(uEnds.x - 0.075, uEnds.x - 0.005, r.y) * step(0.5, uCut.w)) * (1.0 - 0.42 * exp(-pow((x - 0.02) / 0.045, 2.0)) * smoothstep(0.6, 0.85, r.y));
-    return c * mix(1.0, 0.66 + 0.52 * f, min(1.0, uStuff[1].w) * min(1.0, much) * 0.72);
+    return c;
   }
-  float arm = step(0.95, r.y) * step(0.0, far) * step(0.13, x), y = r.y, down = far * 0.42;
+  float arm = within(0.0, 9.0, vWear.z), y = r.y, down = far * 0.42;
   vec3 c = uDye[0], panel = uDye[1], trim = uDye[2]; float p = uCut.x;
   if (p < 0.5) {
     c = mix(c, trim, mix(within(1.158, 1.262, y), within(0.30, 0.54, far), arm));
@@ -94,7 +111,7 @@ vec3 suitColour(out float high) {
   } else if (p < 6.5) c = mix(c, panel, mix(step(r.x, 0.0), step(0.0, r.x), arm));
   else c = tartan(c, panel, mix(vec2(r.x + step(r.z, 0.0) * 0.03, y), vec2(r.z, down), arm));
   float front = step(0.02, r.z) * (1.0 - arm);
-  c = mix(c, trim, max(max(1.0 - step(uEnds.x + 0.014, y), step(uCut.z > 2.5 ? 1.409 - max(0.0, r.z) * 0.24 : 1.424, y) * (1.0 - arm)), step(uEnds.y - 0.04, far) * arm));
+  c = mix(c, trim, max(max(1.0 - step(uEnds.x + 0.014, y), step(uCut.z > 4.5 ? 9.0 : uCut.z > 2.5 ? 1.409 - max(0.0, r.z) * 0.24 : 1.424, y) * (1.0 - arm)), step(uEnds.y - 0.04, far) * arm));
   // Zips are for jackets.
   if (uCut.z < 1.5) {
     c = mix(c, trim * 0.75, within(-0.0065, 0.0065, r.x) * front);
@@ -104,17 +121,13 @@ vec3 suitColour(out float high) {
   float baffle = mix(y, down, arm) / 0.062;
   if (uCut.z > 0.5 && uCut.z < 1.5) {
     float s = abs(sin(baffle * 3.14159)), open = step(0.86, y);
-    high = (0.014 * sqrt(s) + 0.003 * suitNoise(r * 42.0)) * open;
-    c *= mix(1.0, 0.55 + 0.5 * smoothstep(0.0, 0.55, s), open);
+    c *= mix(1.0, 0.62 + 0.4 * smoothstep(0.0, 0.4, s), open);
   } else {
-    float elbow = exp(-pow((far - 0.52) / 0.15, 2.0)) * arm, waist = (1.0 - smoothstep(uEnds.x + 0.02, uEnds.x + 0.2, y)) * (1.0 - arm), pit = exp(-pow((y - 1.27) / 0.09, 2.0)) * smoothstep(0.08, 0.16, x), much = clamp(0.3 + elbow + 0.7 * waist + 0.7 * pit, 0.0, 1.2);
-    // Around the arm, or slanting from the shoulder down to the waist.
-    float f = suitFolds(mix(vec2(r.x * 15.0, y * 12.0 + x * 10.0), vec2(atan(r.z + 0.02, y - 1.33) * 2.2, down * 17.0), arm), 3.0 + arm + step(0.0, r.z)), fine = suitFolds(mix(r.xy * vec2(44.0, 38.0), vec2(r.z * 44.0, down * 44.0), arm), 8.0);
-    high = uStuff[0].w * (0.0105 * f * much + 0.0014 * fine);
-    c *= mix(1.0, 0.66 + 0.52 * f, min(1.0, uStuff[0].w) * min(1.0, much) * 0.72);
+    high = uStuff[0].w * 0.0009 * suitFolds(mix(r.xy * vec2(44.0, 38.0), vec2(r.z * 44.0, down * 44.0), arm), 8.0);
     // A knitted hem and cuffs, in ribs.
-    if (uCut.z > 1.5 && uCut.z < 2.5) { float rib = max(1.0 - step(uEnds.x + 0.055, y), step(uEnds.y - 0.11, far) * arm), wave = abs(sin(mix(r.x + r.z, r.z + r.y, arm) * 420.0)); high += 0.0016 * rib * wave; c *= 1.0 - 0.3 * rib * (1.0 - wave); }
+    if (uCut.z > 1.5 && uCut.z < 2.5) { float rib = max(1.0 - step(uEnds.x + 0.055, y), step(uEnds.y - 0.11, far) * arm), u = mix(atan(r.x, r.z + 0.015) * 0.155, atan(r.z + 0.012, x - 0.36 + y - 1.05) * 0.045, arm) / 0.0072, wave = mix(0.6, abs(sin(u * 3.14159)), smoothstep(0.9, 0.35, fwidth(u))); high += 0.0009 * rib * wave; c *= 1.0 - 0.3 * rib * (1.0 - wave); }
   }
+  high *= smoothstep(0.0, 0.3, abs(vWear.z));
   // Under the arms, and under the chin.
   c *= 1.0 - 0.34 * smoothstep(0.1, 0.17, x) * smoothstep(1.31, 1.2, y) * smoothstep(0.86, 1.05, y) * (1.0 - arm) - 0.35 * smoothstep(1.4, 1.45, y) * (1.0 - arm);
   return c;
@@ -128,22 +141,45 @@ vec3 suitBump(vec3 n, vec3 p, float high) {
 }`
 
 // For the designer, under ordinary lamps and close enough to see the threads.
-export function suitMaterial() {
+// A coloured lens. However clear it is, what it reflects stays as bright.
+function lensMaterial(u) {
+  const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.05, transparent: true, depthWrite: false, envMapIntensity: 1 })
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uLens = u.uLens
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec2 uLens;')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = 0.0;')
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+        // A mirror takes on some of the colour of the lens, and more light at the edges.
+        material.specularColor = mix(vec3(0.05), mix(vec3(0.8), diffuseColor.rgb * 1.15 + 0.05, 0.8), uLens.y);`)
+      .replace('#include <opaque_fragment>', `vec3 mirrored = reflectedLight.directSpecular + reflectedLight.indirectSpecular * 2.6; float thick = uLens.x * mix(1.0, 0.9, uLens.y);
+        float cover = thick + (1.0 - thick) * min(1.0, max(mirrored.r, max(mirrored.g, mirrored.b)));
+        gl_FragColor = vec4(((reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) * thick * mix(1.0, 0.6, uLens.y) + mirrored) / max(cover, 0.001), cover);`)
+  }
+  return m
+}
+/** For `sew` in tailor.js: clothes and gear, and lenses. */
+export function suitMaterials() {
+  const m = suitMaterial()
+  return [m, lensMaterial(m.userData.uniforms)]
+}
+function suitMaterial() {
   const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, side: T.DoubleSide }), u = suitUniforms()
   m.userData.dye = (kit) => dye(u, kit)
+  m.userData.uniforms = u
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u)
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aRest; attribute vec2 aWear; varying vec3 vRest; varying vec2 vWear;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = aRest; vWear = aWear;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aRest; attribute vec4 aWear; varying vec3 vRest; varying vec4 vWear;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = aRest; vWear = aWear;')
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\n' + SUIT + WEAVE)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float high = 0.0, near = 0.0, threads = 0.5; bool worn = vWear.x > 0.5; vec2 touch = vec2(0.0), at = vec2(0.0); vec4 stuff = vec4(3.0, 0.004, 1.0, 0.0);
         if (worn) {
-          diffuseColor.rgb = suitColour(high);
-          if (vWear.x < 1.5) stuff = uStuff[0], touch = uTouch[0]; else if (vWear.x < 2.5 || vWear.x > 6.5) stuff = uStuff[1], touch = uTouch[1]; else if (vWear.x < 3.5) stuff = vec4(1.0, 0.0022, 0.6, 0.0);
-          else touch = vec2(0.0, 0.8);
+          float shade = diffuseColor.r; diffuseColor.rgb = suitColour(high) * shade;
+          if (vWear.x < 1.5) stuff = uStuff[0], touch = uTouch[0]; else if (vWear.x < 2.5 || (vWear.x > 6.5 && vWear.x < 7.5)) stuff = uStuff[1], touch = uTouch[1]; else if (vWear.x < 3.5) stuff = vec4(1.0, 0.0022, 0.6, 0.0);
+          else touch = vec2(0.0, 0.8), stuff.z = 0.5;
           // Along the body and around it, or along the sleeve.
-          bool sleeve = vWear.x < 1.5 && vWear.y > 0.0 && abs(vRest.x) > 0.17; vec3 side = abs(cross(dFdx(vRest), dFdy(vRest)));
+          bool sleeve = vWear.x < 1.5 && vWear.z > 0.0; vec3 side = abs(cross(dFdx(vRest), dFdy(vRest)));
           at = vec2(side.x > side.z ? vRest.z : vRest.x, sleeve ? vWear.y * 0.42 : vRest.y) / stuff.y;
           near = 1.0 - smoothstep(0.12, 0.36, max(length(dFdx(at)), length(dFdy(at))));
           threads = weave(at, stuff.x);

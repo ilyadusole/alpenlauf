@@ -2,7 +2,7 @@
 import * as T from 'three'
 import { Solids, solidMaterial, depthMaterial } from './solids.js'
 import { Skeleton, boneIndex } from './skeleton.js'
-import { dress } from './wardrobe.js'
+import { dress, LENS } from './wardrobe.js'
 import { rebuild } from './tailor.js'
 import { suitUniforms, dye } from './suit.js'
 import { clamp, mix, ease, sin, cos, abs, min, max, PI, TAU, atan2, turnTo, hypot, random } from './math.js'
@@ -22,30 +22,45 @@ export class Skier {
     this.mesh = new T.Mesh(new T.BufferGeometry(), solidMaterial({ shine: 0.22, cap: 0, bones: this.seen, suit: this.suit }))
     this.mesh.frustumCulled = false
     this.mesh.matrixAutoUpdate = false
+    // Goggles and glasses, which one can see through.
+    this.lens = new T.Mesh(new T.BufferGeometry(), solidMaterial({ cap: 0, bones: this.seen, suit: this.suit, lens: true }))
+    this.lens.frustumCulled = false
+    this.lens.matrixAutoUpdate = false
+    this.lens.renderOrder = 6
     this.outfit = outfit
     this.dress(outfit)
-    stage.scene.add(this.mesh)
+    stage.scene.add(this.mesh, this.lens)
     stage.cast(this.mesh, depthMaterial(this.skeleton.uniform), null)
     this.scarfPoints = Array.from({ length: 7 }, () => new T.Vector3())
     this.#scarf()
   }
   dress(o) {
     this.outfit = o
-    this.mesh.geometry.dispose()
-    this.mesh.geometry = dress(o)
+    this.#wear(dress(o))
     this.skeleton.fit()
     this.scarfless = false
     if (this.scarf) this.scarf.material.uniforms.uColour.value.set(o.scarf)
   }
   // Someone from the designer: `made` is what tailor.js made of them, and `kit` their clothes.
   become(made, kit) {
-    this.mesh.geometry.dispose()
-    this.mesh.geometry = rebuild(made)
+    this.#wear(rebuild(made))
     this.skeleton.fit(made.joints)
-    dye(this.suit, kit)
+    dye(this.suit, { ...kit, cover: made.cover })
     this.scarfless = kit.neck !== 'scarf'
     this.scarf.material.uniforms.uColour.value.set(kit.scarf)
     this.show(this.mesh.visible)
+  }
+  #wear(g) {
+    const paint = g.attributes.aPaint.array, all = g.index.array, plain = [], lenses = []
+    for (let i = 0; i < all.length; i += 3) (paint[all[i] * 4 + 3] === LENS * 85 ? lenses : plain).push(all[i], all[i + 1], all[i + 2])
+    const pane = new T.BufferGeometry()
+    for (const [name, a] of Object.entries(g.attributes)) pane.setAttribute(name, a)
+    pane.setIndex(lenses)
+    g.setIndex(plain)
+    this.mesh.geometry.dispose()
+    this.lens.geometry.dispose()
+    this.mesh.geometry = g
+    this.lens.geometry = pane
   }
   reset() {
     this.skeleton.reset()
@@ -103,6 +118,7 @@ export class Skier {
     this.skeleton.own = own
     for (const name of ['neck', 'head']) this.seen.value[boneIndex[name]] = own ? this.gone : this.skeleton.uniform.value[boneIndex[name]]
     this.mesh.visible = on
+    this.lens.visible = on && !own
     this.scarf.visible = on && !own && !this.scarfless
   }
 }

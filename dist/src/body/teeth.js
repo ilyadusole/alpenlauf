@@ -143,12 +143,20 @@ export function row(lower) {
   g.computeVertexNormals()
   return g
 }
-/** Its `lips` say where the lips are, in the metres of the row itself: the middle of the upper and of the lower one, and the height and place of a corner. */
+// What hides behind the lower lip, from HIDDEN down to BOTTOM, gets flatter over a small chin. Over the smallest of all it begins further up, but not above MOST.
+const BOTTOM = 1.474, HIDDEN = 1.4795, MOST = 1.4865
+/** From which height down the lower row is flattened, and how much of its own height that part keeps, so that nothing of it is under `floor`. */
+export function flatten(to, floor) {
+  const from = clamp(floor + 0.0015, HIDDEN, MOST)
+  return to.set(from, clamp((from - floor) / (from - BOTTOM), 0.05, 1))
+}
+/** Its `flat` is what flatten() gives. Its `lips` say where the lips are, in the metres of the row itself: the middle of the upper and of the lower one, and the height and place of a corner. */
 export function enamel() {
-  const material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, side: T.DoubleSide }), lips = (material.userData.lips = { value: new T.Vector4(1.49, 1.488, 1.488, 0.026) })
+  const material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, side: T.DoubleSide }), lips = (material.userData.lips = { value: new T.Vector4(1.49, 1.488, 1.488, 0.026) }), flat = (material.userData.flat = { value: new T.Vector2(HIDDEN, 1) })
   material.onBeforeCompile = (s) => {
     s.uniforms.uLips = lips
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRow = position;')
+    s.uniforms.uFlat = flat
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRow;\nuniform vec2 uFlat;').replace('#include <begin_vertex>', `#include <begin_vertex>\nvRow = position;\nif (position.y < uFlat.x) transformed.y = uFlat.x + (position.y - uFlat.x) * uFlat.y;`)
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform vec4 uLips;\nvarying vec3 vRow;')
       // The lips keep light off what is close behind them, the upper one most.

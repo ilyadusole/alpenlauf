@@ -3,8 +3,11 @@
 import * as T from 'three'
 import { scalp, COMB, combing, STRANDS, DIRECT, LID, LID_DOWN } from './hair.js'
 import { NIPPLE_X, NIPPLE_Y, nippleProfile } from './tailor.js'
-import { outfit, inside, waistband, panelEnd, glsl, trimmed, EDGES, BUMP } from './cloth.js'
-import { cloths, FABRICS, CLOTH, INSERTS } from './fabric.js'
+import { outfit, outer, inside, trimmed, BUMP } from './cloth.js'
+import { OUTER, slots, has, EDGES } from './pieces.js'
+import { waistband, panelEnd } from './bikini.js'
+import { glsl } from './pattern.js'
+import { cloths, FABRICS, CLOTH, tone as seen, INSERTS } from './fabric.js'
 import { MUSCLES } from './flex.js'
 
 /** Colours are anything three.js reads. Lengths go from 0 to 1. */
@@ -20,7 +23,9 @@ export const DRESS = {
   lips: null, // lipstick of this colour; null is bare lips, which have their colour from the skin
   brows: 0.5, // from thin to thick
   hair: { colour: '#2e1f17', style: null, volume: 0.35 }, // one of STYLES in hair.js; null is long on a feminine frame, short on a masculine one
-  underwear: '#090a0e', // a triangle top and a G-string: their colour, or false to wear the top and bottom below
+  underwear: '#090a0e', // a triangle top and a G-string: their colour. false is without them, in T-shirt and shorts
+  over: [], // what goes over the underwear, any of OUTER in pieces.js: 'socks', 'leggings', 'shorts', 'tank', 'longsleeve', 'shirt', 'skirt', 'dress', 'loose' and 'warmers'.
+  // The settings of each are under its name, but for the shirt, which has `top`, and the shorts, which have `bottom`.
   front: null, // of the bikini bottoms: 'flat' or 'pouch'; null is what goes with the frame
   back: 0, // of the bikini bottoms: 0 is a string, 1 covers the seat
   halter: false, // true wears the bikini top on a flat masculine chest too; everyone else always does
@@ -30,21 +35,24 @@ export const DRESS = {
   backTies: 'none', // of the top, behind the back and the neck: the same kinds
   bow: 0.5, // how large those are
   // The fabric of underwear, see fabric.js, which has ready-made ones and colours. A T-shirt and shorts have the same settings.
-  weave: 'satin', // 'satin', 'knit', 'mesh' or 'twill'
+  weave: 'satin', // 'satin', 'knit', 'mesh', 'twill' or 'wool'
   fabricMannequin: false, // grey fitting model with garments on
-  opacity: 1, // fabric opacity, excluding trim and cords
+  opacity: 1, // how opaque the top fabric is, excluding trim and cords; the bottoms have their own
   texture: 0.2, // how much of the weave shows
   softness: 0.5, // 0 stands off the body in smooth lines, 1 follows it and gathers
   stretch: 0.3, // how far it gives: one that hardly does holds the bust more firmly
+  weight: 0.45, // how heavy it is, which shows where it hangs
+  print: 'plain', ink: '#f4f5f6', printSize: 0.5, // a pattern, one of PRINTS in fabric.js, its colour and how large it is
   tightness: 0.5, // of straps and band: tight ones lift the bust and press into the skin
   shine: 0.5, // 0 is matt, 0.5 satin, 1 like wet vinyl
   trim: false, // the colour of edges, strings and ties; false is that of the cloth
   trimWidth: 0, // 0 is a cord, 1 a wide binding
   trimShine: false, // false is that of the cloth
-  // What is different about the bottoms. null is as on the top.
-  bottoms: { colour: null, weave: null, opacity: null, texture: null, softness: null, stretch: null, shine: null, trim: null, trimWidth: null, trimShine: null },
+  // What is different about the bottoms. null is as on the top, except opacity, which each piece has of its own.
+  bottoms: { colour: null, weave: null, opacity: 1, texture: null, softness: null, stretch: null, weight: null, print: null, ink: null, printSize: null, shine: null, trim: null, trimWidth: null, trimShine: null },
   top: { colour: '#e4e7ea', ...FABRICS.cotton[1], ...CLOTH, sleeve: 0.06, hem: 0.75 }, // sleeve: 0 is cut at the shoulder, 1 goes to the wrist. hem: 0 under the bust, 1 on the hips
   bottom: { colour: '#1d2433', ...FABRICS.twill[1], ...CLOTH, leg: 0.22 }, // leg: 0 briefs, 1 to the ankle
+  ...Object.fromEntries(OUTER.filter((g) => g.usual).map((g) => [g.name, g.usual])),
 }
 const { abs, min, max, pow, sin, cos, exp } = Math, mix = (a, b, t) => a + (b - a) * t, smooth = (a, b, x) => ((x = min(1, max(0, (x - a) / (b - a)))), x * x * (3 - 2 * x)), ease = smooth
 
@@ -54,7 +62,8 @@ const shapes = (kit) => {
 }
 export function cover(d, kit, sort, laid) {
   const R = kit.rest.array, thick = new Float32Array(kit.count), ends = new Float32Array(kit.half), cloth = [], wear = outfit(d, kit, sort, laid)
-  const pressure = [], belt = [], join = panelEnd(wear.set[1]) - 0.003
+  const over = outer(d, kit, sort), upper = (i) => over.reduce((m, o) => max(m, inside(kit, o, o.top, i)), inside(kit, wear, wear.top, i)), lower = (i) => over.reduce((m, o) => max(m, inside(kit, o, o.bottom, i)), inside(kit, wear, wear.bottom, i))
+  const pressure = [], belt = [], join = panelEnd(wear.set[3]) - 0.003
   for (let i = 0; i < kit.count; i++) {
     if (kit.eye[i]) continue
     const x = Math.abs(R[i * 3]), y = R[i * 3 + 1], z = R[i * 3 + 2]
@@ -71,15 +80,15 @@ export function cover(d, kit, sort, laid) {
       if (depth) pressure.push(i * 3, depth)
     }
     // Cloth spans hollows, less so near its edges.
-    if (i < kit.half && (ends[i] = smooth(0, 0.05, max(inside(kit, wear, wear.top, i), inside(kit, wear, wear.bottom, i)))) > 0) cloth.push(i)
+    if (i < kit.half && (ends[i] = smooth(0, 0.05, max(upper(i), lower(i)))) > 0) cloth.push(i)
   }
   // Muscles show less through cloth, as in the shader. Next to an edge the cloth follows them.
   const bare = new Float32Array(kit.total)
-  for (let i = 0; i < kit.total; i++) bare[i] = 1 - max(0.78 * smooth(0, 0.03, inside(kit, wear, wear.top, i)), 0.45 * smooth(0, 0.03, inside(kit, wear, wear.bottom, i)))
+  for (let i = 0; i < kit.total; i++) bare[i] = 1 - max(0.78 * smooth(0, 0.03, upper(i)), 0.45 * smooth(0, 0.03, lower(i)))
   return { thick, ends, bare, pressure, belt, cloth: Uint16Array.from(cloth) }
 }
 export function paint(dress, kit) {
-  const m = shapes(kit), u = { uFabricOpacity: { value: new T.Vector2() }, uProfile: { value: new T.Vector2() }, uChestSize: { value: new T.Vector2() }, uFur: { value: 0 }, uPanel: { value: 0 }, uSkin: { value: new T.Color() }, uIris: { value: new T.Color() }, uLips: { value: new T.Vector4() }, uMirth: { value: new T.Vector2() }, uBrows: { value: 1 }, uHair: { value: new T.Color() }, uTop: { value: new T.Color() }, uBottom: { value: new T.Color() }, uTopTrim: { value: new T.Color() }, uBottomTrim: { value: new T.Color() }, uTrims: { value: new T.Vector2() }, uEdge: { value: new T.Vector4() }, uLong: { value: 0 }, uMale: { value: 0 }, uPlain: { value: 0 }, uTone: { value: new Float32Array(MUSCLES.length) }, uFat: { value: 0 }, uLid: { value: 0 }, uBend: { value: new T.Vector2() }, uWear: { value: new T.Vector2() }, uWorn: { value: 0 }, uFine: { value: 1 }, uSheen: { value: 0 }, uComb: { value: new T.Vector4() }, uFreckles: { value: 0 }, uComplexion: { value: new T.Vector3(1, 1, 1) }, uStubble: { value: 0 }, uTape: { value: new T.Vector4() }, uTapeOn: { value: 0 }, uTapeColour: { value: new T.Color() } }
+  const m = shapes(kit), u = { uFabricOpacity: { value: new T.Vector2() }, uProfile: { value: new T.Vector2() }, uChestSize: { value: new T.Vector2() }, uFur: { value: 0 }, uPanel: { value: 0 }, uSkin: { value: new T.Color() }, uIris: { value: new T.Color() }, uLips: { value: new T.Vector4() }, uMirth: { value: new T.Vector2() }, uBrow: { value: new T.Vector3() }, uGaze: { value: new T.Vector3(0, 0, 1) }, uBrows: { value: 1 }, uHair: { value: new T.Color() }, uTop: { value: new T.Color() }, uBottom: { value: new T.Color() }, uTopTrim: { value: new T.Color() }, uBottomTrim: { value: new T.Color() }, uTrims: { value: new T.Vector2() }, uOver: { value: OUTER.map(() => new T.Vector4()) }, uOverDye: { value: OUTER.map(() => new T.Color()) }, uOverTrim: { value: OUTER.map(() => new T.Color()) }, uOverCut: { value: OUTER.map(() => -9) }, uOverOpacity: { value: OUTER.map(() => 1) }, uEdge: { value: new T.Vector4() }, uLong: { value: 0 }, uMale: { value: 0 }, uPlain: { value: 0 }, uTone: { value: new Float32Array(MUSCLES.length) }, uFat: { value: 0 }, uLid: { value: 0 }, uBend: { value: new T.Vector2() }, uWear: { value: new T.Vector2() }, uWorn: { value: 0 }, uFine: { value: 1 }, uSheen: { value: 0 }, uComb: { value: new T.Vector4() }, uFreckles: { value: 0 }, uComplexion: { value: new T.Vector3(1, 1, 1) }, uStubble: { value: 0 }, uTape: { value: new T.Vector4() }, uTapeOn: { value: 0 }, uTapeColour: { value: new T.Color() } }
   const material = new T.MeshStandardMaterial({ roughness: 0.56 }), f = (x) => x.toFixed(5)
   material.userData.uniforms = u
   material.userData.dress = (d, sort) => {
@@ -98,19 +107,30 @@ export function paint(dress, kit) {
     u.uChestSize.value.set(d.nippleSize, d.areolaSize).clampScalar(0, 1)
     u.uHair.value.set(d.hair.colour)
     const [upper, lower] = cloths(d)
-    u.uTop.value.set(upper.colour)
-    u.uBottom.value.set(lower.colour)
+    u.uTop.value.set(seen(upper))
+    u.uBottom.value.set(seen(lower))
     u.uFabricOpacity.value.set(upper.opacity, lower.opacity).clampScalar(0, 1)
     u.uTopTrim.value.set(upper.trim)
     u.uBottomTrim.value.set(lower.trim)
     u.uTrims.value.set(...[upper, lower].map((c) => trimmed(c, d.underwear)))
     const wear = outfit(d, kit, sort)
     u.uWear.value.set(wear.top, wear.bottom)
-    u.uPanel.value = panelEnd(wear.set[1])
+    u.uPanel.value = panelEnd(wear.set[3])
     const way = combing(d.hair.style ?? (sort?.short ? 'short' : 'long'))
     u.uComb.value.set(...COMB[way], +(way === 'parted'))
     u.uLong.value = d.hair.style === 'none' ? 0 : 1
     u.uEdge.value.set(...wear.set)
+    const over = outer(d, kit, sort)
+    u.uOver.value.forEach((to, i) => {
+      if (!over[i]) return to.set(0, 0, 0, 0)
+      const { piece, garment, set, cloth } = over[i]
+      to.set(piece, ...slots(piece).map((k) => set[k]), trimmed(cloth, false))
+      // The cloth of a skirt is painted on the hips, where it folds, and only from far away on the legs.
+      u.uOverCut.value[i] = garment.skirt ? 0.77 : -9
+      u.uOverOpacity.value[i] = max(0, min(1, cloth.opacity))
+      u.uOverDye.value[i].set(seen(cloth))
+      u.uOverTrim.value[i].set(cloth.trim)
+    })
   }
   material.userData.dress(dress)
   material.onBeforeCompile = (s) => {
@@ -133,9 +153,12 @@ uniform vec4 uLips;
 uniform vec3 uSkin, uComplexion, uIris, uHair, uTop, uBottom, uTopTrim, uBottomTrim, uTapeColour;
 uniform vec2 uTrims, uFabricOpacity;
 ${INSERTS}
-uniform vec4 uEdge, uTape;
+uniform vec4 uEdge, uTape, uOver[${OUTER.length}]; // what goes over the underwear: the piece, its two lengths, and how wide its trim is
+uniform vec3 uOverDye[${OUTER.length}], uOverTrim[${OUTER.length}];
+uniform float uOverCut[${OUTER.length}], uOverOpacity[${OUTER.length}];
 uniform float uBrows, uFur, uPanel, uLong, uTapeOn, uMale, uLid, uWorn, uFine, uFreckles, uStubble, uSheen, uFat, uPlain;
 uniform vec2 uBend, uMirth;
+uniform vec3 uBrow, uGaze;
 uniform float uTone[${MUSCLES.length}];
 uniform vec4 uComb;
 uniform vec2 uWear, uChestSize, uProfile;
@@ -157,11 +180,11 @@ vec3 dRx = dFdx(vRest) * vec3(vRest.x < 0.0 ? -1.0 : 1.0, 1.0, 1.0), dRy = dFdy(
 float dArmX = dFdx(arm), dArmY = dFdy(arm), dLegX = dFdx(leg), dLegY = dFdy(leg);
 diffuseColor.rgb = uSkin;
 if (vLimb.z < 1.5) {
-  float top = edgeOf(uWear.x, uWear.x < 1.5 ? vec3(abs(vHer.x), vHer.yz) : r, arm, leg, uEdge), bottom = edgeOf(uWear.y, r, arm, leg, uEdge);
+  float top = edgeOf(uWear.x, ${has('cups', 'uWear.x')} ? vec3(abs(vHer.x), vHer.yz) : r, arm, leg, uEdge), bottom = edgeOf(uWear.y, r, arm, leg, uEdge);
   if (uFine > 0.5) {
     // Strings run their own way over each body, see strings.js, so nothing is drawn where the pattern has them.
-    if (uWear.x < 1.5) top = min(top, 1.287 - vHer.y);
-    if (uWear.y < 3.5) bottom = min(bottom, (r.z > 0.0 ? uPanel : 0.004) - r.x);
+    if (${has('cups', 'uWear.x')}) top = min(top, 1.287 - vHer.y);
+    if (${has('corded', 'uWear.y')}) bottom = min(bottom, (r.z > 0.0 ? uPanel : 0.004) - r.x);
   }
   if (uFine > 0.5) diffuseColor.rgb = complexion(r, arm, leg, uSkin);
   float maw = r.y > 1.4 && r.z > 0.03 && vLimb.z < 0.4 ? 1.0 - smoothstep(0.12, 0.38, vLimb.z) : 0.0;
@@ -239,6 +262,16 @@ if (vLimb.z < 1.5) {
   t *= uWorn > 0.5 ? 1.0 - step(uFabricOpacity.x, 0.9999) : uFabricOpacity.x;
   diffuseColor.rgb = mix(diffuseColor.rgb, mix(uBottomTrim, uBottom, smoothstep(uTrims.y - 0.0008, uTrims.y + 0.0006, bottom)) * (1.0 - 0.5 * uWorn), b);
   diffuseColor.rgb = mix(diffuseColor.rgb, mix(uTopTrim, uTop, smoothstep(uTrims.x - 0.0008, uTrims.x + 0.0006, top)) * (1.0 - 0.5 * uWorn), t);
+  // And those over the underwear.
+  for (int i = 0; i < ${OUTER.length}; i++) {
+    vec4 o = uOver[i];
+    if (o.x < 0.5) break;
+    float q = uWorn > 0.5 ? max(o.z, uOverCut[i]) : o.z, d = edgeOf(o.x, r, arm, leg, vec4(o.y, q, o.y, q)), on = inside(d - under) * (uWorn > 0.5 ? 1.0 - step(uOverOpacity[i], 0.9999) : uOverOpacity[i]);
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(uOverTrim[i], uOverDye[i], smoothstep(o.w - 0.0008, o.w + 0.0006, d)) * (1.0 - 0.5 * uWorn), on);
+    if (${has('lower', 'o.x')}) b = max(b, on);
+    else t = max(t, on);
+    beside = max(beside, d);
+  }
   // Next to an edge the skin is a little in its shadow, and pressed in.
   float press = uWorn * exp(-max(0.0, -beside) / 0.0032);
   diffuseColor.rgb *= 1.0 - 0.3 * press * (1.0 - max(b, t));
@@ -293,7 +326,7 @@ if (vLimb.z < 1.5) {
     flesh = thin = shine = relief = 0.0;
   }
   // Skin folds where a smile gathers it: from the nose past the mouth, under the eyes, and beside them.
-  if (r.y > 1.47 && r.z > 0.08 && uPlain < 0.5 && uMirth.x + uMirth.y > 0.01) {
+  if (r.y > 1.47 && r.z > 0.08 && uPlain < 0.5 && uMirth.x + uMirth.y + uBrow.x + uBrow.y + uBrow.z > 0.01) {
     float g0 = GATHERS(r);
     slope += vec2(GATHERS(r + dRx) - g0, GATHERS(r + dRy) - g0);
     diffuseColor.rgb *= mix(vec3(1.0), vec3(0.6, 0.47, 0.43), clamp(-g0 * 950.0, 0.0, 0.42));
@@ -316,17 +349,17 @@ if (vLimb.z < 1.5) {
     diffuseColor.rgb = mix(diffuseColor.rgb, uTapeColour, inside(0.006 - abs(dot(vShape, uTape.xyz) - uTape.w)));
 } else EYE`.replace('FACE', '').replace('EYE', `{
   // The iris lies under the clear cornea, so it is seen shifted when looked at from the side.
-  vec2 c = vec2(0.0296, 1.5526), look = vLook.xy * vec2(vRest.x < 0.0 ? -1.0 : 1.0, 1.0) / max(vLook.z, 0.35);
+  vec2 c = vec2(0.0296 + (vRest.x < 0.0 ? -uGaze.x : uGaze.x), 1.5539 + uGaze.y), look = vLook.xy * vec2(vRest.x < 0.0 ? -1.0 : 1.0, 1.0) / max(vLook.z, 0.35);
   float over = length(r.xy - c);
   vec2 p = r.xy - c - look * 0.0016 * (1.0 - smoothstep(0.003, 0.0065, over));
-  float i = length(p), turn = atan(p.y, p.x), rays = strand(vec2(turn * 14.0, i * 500.0)) * 0.6 + strand(vec2(turn * 34.0 + 9.0, i * 900.0)) * 0.4, ring = smoothstep(0.0021, 0.0033, i + 0.0007 * rays);
+  float i = length(p), turn = atan(p.y, p.x), rays = strand(vec2(turn * 14.0, i * 500.0)) * 0.6 + strand(vec2(turn * 34.0 + 9.0, i * 900.0)) * 0.4, ring = smoothstep(0.0021, 0.0033, i / uGaze.z + 0.0007 * rays);
   // Lighter around the pupil and where light that came in from above falls, dark at the rim.
   vec3 iris = uIris * mix(2.1, 1.35, ring) * (0.5 + 0.95 * rays) * (1.0 - 0.75 * smoothstep(0.0043, 0.0059, i)) * (1.15 - 90.0 * p.y);
   vec2 corner = r.xy - vec2(0.0182, 1.5506);
   float inner = exp(-dot(corner, corner) / 0.0000085), side = abs(r.x - 0.0296) / 0.013, veins = smoothstep(0.62, 0.8, strand(vec2(r.y * 1500.0 + 2.0 * sin(r.x * 900.0), r.x * 260.0))) * smoothstep(0.55, 1.0, side);
   vec3 white = mix(vec3(0.6, 0.56, 0.53), vec3(0.55, 0.33, 0.28), clamp(0.3 * side * side + 0.25 * veins, 0.0, 1.0)) * (1.0 - 0.3 * side * side);
   white = mix(white, vec3(0.5, 0.2, 0.17), inner);
-  diffuseColor.rgb = mix(vec3(0.004), mix(iris, white, smoothstep(0.0054, 0.0063, i)), smoothstep(0.0019, 0.0024, i));
+  diffuseColor.rgb = mix(vec3(0.004), mix(iris, white, smoothstep(0.0054, 0.0063, i)), smoothstep(0.0019, 0.0024, i / uGaze.z));
   // The cornea stands out a little, and catches the light.
   #define DOME(d) (0.0012 * (1.0 - smoothstep(0.0, 0.0068, length(d - c))))
   slope = vec2(DOME(r.xy + dRx.xy), DOME(r.xy + dRy.xy)) - DOME(r.xy);
@@ -644,6 +677,16 @@ float GATHERS(vec3 r) {
   vec2 e = q - vec2(0.0465, 1.5525);
   float far = length(e), turn = atan(e.y, e.x);
   if (e.x > 0.0) h -= uMirth.y * span(0.0055, 0.0135, 0.0025, far) * 0.00013 * (dip(turn - 0.34, 0.09) + dip(turn + 0.08, 0.09) + dip(turn + 0.5, 0.09));
+  // Raised brows fold the forehead from side to side, or only its middle, and lowered ones upright between them.
+  if (q.y > 1.553) {
+    float x = vRest.x, wave = 0.0012 * strand(vec2(x * 42.0, 3.0)) + 1.6 * x * x;
+    for (int k = 0; k < 3; k++) {
+      float n = float(k), y = q.y - 1.5895 - 0.0072 * n + wave - 0.0016 * uBrow.y * exp(-x * x / 0.00004) - 0.0006 * sin(x * 95.0 + n * 2.1);
+      h -= 0.0002 * dip(y, 0.00125) * (uBrow.x * (1.0 - smoothstep(0.026, 0.044 - 0.004 * n, q.x)) + 0.85 * uBrow.y * (1.0 - smoothstep(0.008, 0.02, q.x)));
+    }
+    float up = q.y - 1.5665, at = 0.0052 + 0.12 * up + (x < 0.0 ? 0.0006 : 0.0);
+    h -= 0.0003 * uBrow.z * dip(q.x - at, 0.0013) * span(-0.0065, 0.0095, 0.005, up);
+  }
   return h;
 }
 // How far a point is inside the edge of the lips, on the average face: the upper one with its bow, and a lower one that ends before the corners.

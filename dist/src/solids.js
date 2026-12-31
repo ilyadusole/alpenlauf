@@ -171,7 +171,7 @@ uniform mat4 uBones[BONES]; attribute vec2 aBones; attribute float aWeight;
 #endif
 varying vec3 vPos, vN, vColor, vLocal; varying float vKind;
 #ifdef SUITED
-attribute vec3 aRest; attribute vec2 aWear; varying vec3 vRest; varying vec2 vWear;
+attribute vec3 aRest; attribute vec4 aWear; varying vec3 vRest; varying vec4 vWear;
 #endif
 void main() {
   vec4 p = vec4(position, 1.0); vec3 n = normal;
@@ -196,6 +196,9 @@ void main() {
 }`
 const FRAGMENT = COMMON + SHADOW + '#ifdef SUITED\n' + SUIT + '\n#endif\n' + /* glsl */ `varying vec3 vPos, vN, vColor, vLocal; varying float vKind;
 uniform float uCap, uShine, uOpacity;
+#ifdef LENS
+uniform vec2 uLens;
+#endif
 void main() {
   vec3 view = normalize(cameraPosition - vPos), n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0);
   vec3 c = vColor;
@@ -209,6 +212,14 @@ void main() {
   vec3 r = reflect(-view, n);
   float fres = pow(1.0 - sat(dot(n, view)), 5.0), glass = step(0.5, vKind) * step(vKind, 1.5), metal = step(1.5, vKind) * step(vKind, 2.5);
   float shine = max(uShine, max(glass, metal * 0.5));
+  #ifdef LENS
+    // It shows the sky and the snow around, and what is behind it.
+    float ridge = 0.1 + 0.07 * sin(atan(r.x, r.z) * 5.0) + 0.05 * sin(atan(r.x, r.z) * 13.0);
+    vec3 seen = mix(skyColor(normalize(vec3(r.x, abs(r.y), r.z))), (uSunColor * 0.28 + uSkyTop * 0.6) * 0.8, smoothstep(ridge + 0.02, ridge - 0.02, r.y));
+    seen = seen * mix(vec3(0.05), mix(vec3(0.85), c * 1.2 + 0.05, 0.75), uLens.y) + seen * fres * 0.6 + uSunColor * pow(sat(dot(r, uSunDir)), 400.0) * 6.0 * sun;
+    float thick = uLens.x * mix(1.0, 0.9, uLens.y), cover = thick + (1.0 - thick) * min(1.0, max(seen.r, max(seen.g, seen.b)));
+    gl_FragColor = vec4(haze((col * thick * mix(1.0, 0.6, uLens.y) + seen) / max(cover, 0.001), vPos), cover); return;
+  #endif
   #ifdef SUITED
     if (vWear.x > 0.5) shine = 0.015 + (vWear.x < 1.5 ? 0.11 * uTouch[0].x : vWear.x < 2.5 || vWear.x > 6.5 ? 0.11 * uTouch[1].x : 0.0);
   #endif
@@ -223,11 +234,11 @@ void main() {
   col = mix(col, snowLight(vec3(0.9, 0.925, 0.95), n, view, sun, 1.0, 0.6, 0.0) + 0.9 * lamps, cap);
   gl_FragColor = vec4(haze(col, vPos), uOpacity < 1.0 ? uOpacity : AWAY(vPos));
 }`
-export function solidMaterial({ cap = 1, shine = 0.12, opacity = 1, tinted = false, double = false, bones, suit } = {}) {
+export function solidMaterial({ cap = 1, shine = 0.12, opacity = 1, tinted = false, double = false, bones, suit, lens } = {}) {
   return new T.ShaderMaterial({
     uniforms: { ...U, uCap: { value: cap }, uShine: { value: shine }, uOpacity: { value: opacity }, ...(bones && { uBones: bones }), ...suit },
-    vertexShader: VERTEX, fragmentShader: FRAGMENT, defines: { ...(tinted && { TINTED: 1 }), ...(bones && { BONES: bones.value.length }), ...(suit && { SUITED: 1 }) },
-    side: double ? T.DoubleSide : T.FrontSide, transparent: opacity < 1, depthWrite: opacity >= 1,
+    vertexShader: VERTEX, fragmentShader: FRAGMENT, defines: { ...(tinted && { TINTED: 1 }), ...(bones && { BONES: bones.value.length }), ...(suit && { SUITED: 1 }), ...(lens && { LENS: 1 }) },
+    side: double ? T.DoubleSide : T.FrontSide, transparent: opacity < 1 || !!lens, depthWrite: opacity >= 1 && !lens,
   })
 }
 export const depthMaterial = (bones) => new T.ShaderMaterial({

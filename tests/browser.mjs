@@ -1410,7 +1410,7 @@ const tests = [
     }
     const closed = () => page.waitForFunction(() => !document.getElementById('designer').open && !lauftal.room, null, { timeout: 60000 })
     await open('#dressing')
-    const seen = await page.evaluate(() => {
+    const seen = await page.evaluate(async () => {
       const room = lauftal.room, by = {}, q = (s) => [...document.querySelectorAll('#designer ' + s)], tap = (s, text) => q(s).find((b) => b.textContent.trim() === text).click()
       // Every page has something to change, with a name, and all of it can be drawn.
       for (const first of ['Outfit', 'Body', 'Face']) {
@@ -1439,6 +1439,23 @@ const tests = [
         for (let i = 0; i < at.count; i++) if (Math.round(aWear.getX(i)) === 1 && Math.abs(at.getX(i)) < 0.1 && at.getZ(i) > 0.05) (sum += at.getZ(i)), n++
         return sum / n
       }
+      // Socks and leg warmers show below them, and lenses are drawn after everything else.
+      const kinds = () => new Set(Array.from({ length: room.sewn.geometry.attributes.aWear.count }, (_, i) => Math.round(room.sewn.geometry.attributes.aWear.getX(i))))
+      room.go('outfit', 'socks')
+      tap('.things button', 'Striped tops')
+      tap('.things button', 'Leg warmers')
+      const legs = [8, 6].every((k) => kinds().has(k)) && room.sewn.geometry.groups.length === 2
+      // The shortest top and thermals still cover the chest, whatever the body.
+      const { surface, measured } = await import('./src/tailor.js'), { hemline, thermals } = await import('./src/look.js'), { DEFAULTS } = await import('./src/body/body.js'), covers = []
+      for (const set of [{}, { bust: 2.4, bustGel: -1.2, bustSkin: -1.2, age: 80 }, { fat: 54, age: 80 }]) {
+        room.body.set({ ...DEFAULTS, ...set })
+        room.body.cutOut = null
+        const s = surface(room.body), kit = measured(room.body, { ...room.look.kit, cut: 'tank', topLong: -1, baseLong: -1 }), under = []
+        for (const i of new Set(s.index)) if (![1, 3].includes(s.part[i]) && !s.eye[i] && s.rest[i * 3 + 1] > 1.04 && s.rest[i * 3 + 1] < 1.25 && Math.abs(s.P[i * 3]) > 0.04 && Math.abs(s.P[i * 3]) < 0.15 && s.P[i * 3 + 2] > 0.05 && s.N[i * 3 + 1] < -0.4) under.push(s.rest[i * 3 + 1])
+        covers.push(Math.max(hemline(kit), thermals(kit).hem) < Math.min(...under))
+      }
+      room.body.set({ ...DEFAULTS, ...room.look.body })
+      room.body.cutOut = null
       room.go('outfit', 'jacket')
       const usual = shape(), fit = q('.cuts input')[0]
       fit.value = fit.max
@@ -1454,7 +1471,7 @@ const tests = [
         poses[b] = [room.stance.much, ...room.stance.body.bone.Hips.position.toArray(), ...room.stance.body.bone.LeftLeg.quaternion.toArray()].every(Number.isFinite)
       }
       tap('[data-is=poses] button', 'Stand')
-      return { by, retro, back, plain, usual, baggy, poses, under: room.look.kit.under, gl: room.renderer.getContext().getError() }
+      return { by, retro, back, plain, usual, baggy, poses, legs, covers, under: room.look.kit.under, gl: room.renderer.getContext().getError() }
     })
     // Held for five seconds, the button of the underlayers shows the rest of them; a short press does not.
     const under = page.locator('#designer [data-is=places] button', { hasText: 'Underlayers' }), offered = () => page.evaluate(() => [...document.querySelectorAll('#designer .things button')].some((b) => b.textContent.trim() === 'Bikini'))
@@ -1474,7 +1491,8 @@ const tests = [
       await under.scrollIntoViewIfNeeded()
     }
     for (const [name, [controls, nameless, triangles]] of Object.entries(seen.by)) assert.ok(controls > 0 && nameless === 0 && triangles > 5000, `${name}: ${controls}, ${nameless}, ${triangles}`)
-    assert.equal(Object.keys(seen.by).length, 23)
+    assert.equal(Object.keys(seen.by).length, 24)
+    assert.deepEqual([seen.legs, seen.covers], [true, [true, true, true]], 'socks, leg warmers, and tops that cover')
     assert.ok(seen.retro !== seen.back)
     assert.ok(seen.plain.includes('Sleeveless') && !seen.plain.includes('Bikini'))
     assert.deepEqual([seen.under, seen.gl], ['thermals', 0])
@@ -1515,7 +1533,7 @@ const tests = [
       room.wear()
       return out
     })
-    for (const [changed, whole, triangles] of worn) assert.ok(changed > 300 && whole && triangles < 32000, JSON.stringify(worn))
+    for (const [changed, whole, triangles] of worn) assert.ok(changed > 300 && whole && triangles < 46000, JSON.stringify(worn))
     // The keys of the game do nothing in here.
     await page.keyboard.press('m')
     assert.equal(await page.evaluate(() => document.getElementById('map').open), false)

@@ -3,10 +3,10 @@
 // skin is drawn, and only while something changes: a face that rests costs nothing. Inside the mouth are teeth and a tongue.
 import * as T from 'three'
 import { UNITS } from './face.js'
-import { row, enamel } from './teeth.js'
+import { row, enamel, flatten } from './teeth.js'
 
 const { abs, min, max, sqrt, hypot } = Math
-const back = new T.Matrix4()
+const back = new T.Matrix4(), tri = [0, 1, 2].map(() => new T.Vector3())
 const clamp = (x, a, b) => min(b, max(a, x))
 
 // ---- What all faces share ----
@@ -17,7 +17,7 @@ function parts(kit) {
   // Each movement for both sides, by the number of a point among those that move.
   const at = new Map(), points = [], place = (i) => (at.has(i) || (at.set(i, points.length), points.push(i)), at.get(i))
   const units = UNITS.map((name) => {
-    const { index, move } = kit.shapes['mood ' + name], on = [], by = []
+    const { index, move } = kit.shapes['mood ' + name] ?? { index: [] }, on = [], by = []
     index.forEach((i, k) => {
       if (i >= half) return
       const [x, y, z] = move.subarray(k * 3, k * 3 + 3)
@@ -33,7 +33,10 @@ function parts(kit) {
   const changes = new Set([...points, ...lit]), curves = []
   for (const { from, ends } of rounds) for (let k = 0; k < ends.length; k += 2) if (changes.has(ends[k]) || changes.has(ends[k + 1])) curves.push(from + k / 2, ends[k], ends[k + 1]), changes.add(from + k / 2)
   for (const i of changes) all.push(i)
-  const made = { units, points: Uint16Array.from(points), at, lit: Uint16Array.from(lit), faces: Uint16Array.from(faces), curves: Uint16Array.from(curves), all: Uint16Array.from(all), mouth: mouth(kit) }
+  // The skin of the upper lids, down to its edge.
+  const R = kit.rest.array, hood = [], over = (i) => !kit.eye[i] && abs(abs(R[i * 3]) - 0.0296) < 0.0165 && R[i * 3 + 1] > 1.5528 && R[i * 3 + 1] < 1.5615 && R[i * 3 + 2] > 0.1262
+  for (let i = 0; i < t.length; i += 3) if (over(t[i]) && over(t[i + 1]) && over(t[i + 2])) hood.push(t[i], t[i + 1], t[i + 2])
+  const made = { units, hood, points: Uint16Array.from(points), at, lit: Uint16Array.from(lit), faces: Uint16Array.from(faces), curves: Uint16Array.from(curves), all: Uint16Array.from(all), mouth: mouth(kit) }
   shared.set(kit, made)
   return made
 }
@@ -52,6 +55,18 @@ export function hollow(kit) {
   return [...seen]
 }
 
+// How far down the skin over an eye comes at `x`, and how far out it is there. With `mood`, where it was without the expression.
+function edge(S, hood, x, mood) {
+  let low = 9, front = 0
+  for (let i = 0; i < hood.length; i += 3) for (let n = 0; n < 3; n++) {
+    const a = hood[i + n], b = hood[i + ((n + 1) % 3)], ax = S[a * 3], bx = S[b * 3]
+    if (ax > x === bx > x) continue
+    const t = (x - ax) / (bx - ax), y = (1 - t) * (S[a * 3 + 1] - (mood ? mood.shift(a) : 0)) + t * (S[b * 3 + 1] - (mood ? mood.shift(b) : 0))
+    if (y < low) (low = y), (front = (1 - t) * S[a * 3 + 2] + t * S[b * 3 + 2])
+  }
+  return low < 9 ? [low, front] : [9, 0]
+}
+
 // ---- Teeth ----
 // They stand where the inside of the lips is on this head.
 const HINGE = [1.535, 0.062]
@@ -60,6 +75,7 @@ export const drop = (open, { y: oy, z: oz }) => {
   const y = HINGE[0] + oy, z = HINGE[1] + oz
   return new T.Matrix4().makeTranslation(0, y, z).multiply(new T.Matrix4().makeRotationX(0.31 * open)).multiply(new T.Matrix4().makeTranslation(0, -y, -z))
 }
+const SPOT = 0.002, spot = (x, z) => x * 1000 + z
 function mouth(kit) {
   // The inside of either lip says where they stand.
   const R = kit.rest.array, by = (from, to) => kit.maw.filter((i) => abs(R[i * 3]) < 0.028 && R[i * 3 + 2] > 0.115 && R[i * 3 + 2] < 0.147 && R[i * 3 + 1] > from && R[i * 3 + 1] < to)
@@ -91,7 +107,34 @@ function mouth(kit) {
   let corner = to
   for (let i = to; i !== undefined; i = prior.get(i)) if (R[i * 3] > R[corner * 3]) corner = i
   const lips = [from, to, corner]
-  return Object.assign([{ geometry: row(false), by: by(1.4925, 1.512) }, { geometry: row(true), by: by(1.468, 1.487) }], { lips, chin: Array.from({ length: kit.half }, (_, i) => i).filter((i) => !kit.maw.includes(i) && R[i * 3] < 0.02 && R[i * 3 + 1] > 1.455 && R[i * 3 + 1] < 1.476 && R[i * 3 + 2] > 0.12) })
+  // How low the lower row reaches in each spot of 2 mm, and the skin that may be under it.
+  const under = row(true), low = new Map(), Q = under.attributes.position
+  for (let i = 0; i < Q.count; i++) {
+    const k = spot(Math.floor(abs(Q.getX(i)) / SPOT), Math.floor(Q.getZ(i) / SPOT))
+    low.set(k, min(low.get(k) ?? 9, Q.getY(i)))
+  }
+  const inner = new Set(kit.maw), below = []
+  for (let i = 0; i < t.length; i += 3) if ([0, 1, 2].every((n) => t[i + n] < kit.half && !inner.has(t[i + n]) && R[t[i + n] * 3] < 0.036 && R[t[i + n] * 3 + 1] > 1.41 && R[t[i + n] * 3 + 1] < 1.482 && R[t[i + n] * 3 + 2] > 0.055)) below.push(t[i], t[i + 1], t[i + 2])
+  // The lining behind the lower lip, and the skin before it.
+  const tuck = kit.maw.filter((i) => R[i * 3 + 1] < 1.4865 && R[i * 3 + 2] > 0.12), before = []
+  for (let i = 0; i < t.length; i += 3) if ([0, 1, 2].every((n) => !inner.has(t[i + n]) && abs(R[t[i + n] * 3]) < 0.036 && R[t[i + n] * 3 + 1] > 1.41 && R[t[i + n] * 3 + 1] < 1.487 && R[t[i + n] * 3 + 2] > 0.09)) before.push(t[i], t[i + 1], t[i + 2])
+  return Object.assign([{ geometry: row(false), by: by(1.4925, 1.512) }, { geometry: under, by: by(1.468, 1.487) }], { lips, low, below, tuck, before, chin: Array.from({ length: kit.half }, (_, i) => i).filter((i) => !kit.maw.includes(i) && R[i * 3] < 0.02 && R[i * 3 + 1] > 1.455 && R[i * 3 + 1] < 1.476 && R[i * 3 + 2] > 0.12) })
+}
+
+// ---- The eyes ----
+/**
+ * What the eyes of a body do at this moment, after `dt` seconds: how far they are turned, in metres on the average eye, to the left of the
+ * person and up, and how wide the pupils are. They never quite rest: they jump a little every second or so, and look away now and then.
+ */
+export function gaze(body, dt) {
+  const e = (body.eyes ??= { x: 0, y: 0, toX: 0, toY: 0, wait: 1 }), of = (k) => body.mood?.of(k) ?? 0
+  if ((e.wait -= dt) < 0) {
+    const away = Math.random() < 0.15, far = away ? 0.0021 : 0.0005, turn = Math.random() * 2 * Math.PI
+    ;(e.toX = far * Math.cos(turn)), (e.toY = 0.5 * far * Math.sin(turn)), (e.wait = away ? 0.4 + 0.5 * Math.random() : 0.5 + 1.8 * Math.random())
+  }
+  const t = 1 - Math.exp(-dt / 0.018)
+  ;(e.x += (e.toX - e.x) * t), (e.y += (e.toY - e.y) * t)
+  return { x: e.x, y: e.y - 0.0026 * of('lookDown'), pupil: 1 + 0.22 * of('eyesWide') - 0.1 * of('browsDown') }
 }
 
 // ---- The face of one body ----
@@ -146,6 +189,7 @@ export class Mood {
       for (let c = 0; c < 3; c++) (this.plain.p[k * 3 + c] = p[i * 3 + c]), (this.plain.n[k * 3 + c] = n[i * 3 + c])
     })
     this.at = null
+    this.sunk = []
     this.shown = false
     if (this.now.some(Boolean)) this.show()
   }
@@ -179,8 +223,9 @@ export class Mood {
   // Puts the expression of this moment on the skin, the lashes and the teeth.
   show() {
     // How much the skin folds around the mouth and the eyes, for paint.js.
-    const { uMirth } = this.body.mesh.material.userData.uniforms ?? {}, of = (k) => this.of(k)
+    const { uMirth, uBrow } = this.body.mesh.material.userData.uniforms ?? {}, of = (k) => this.of(k)
     uMirth?.value.set(min(1.1, 0.6 * of('smile') + of('grin')), min(1.2, of('cheeks') + 0.5 * of('eyesNarrow')))
+    uBrow?.value.set(of('browsUp'), of('browsInner'), of('browsDown'))
     const { body, parts: { units, points, all }, base, light, plain, moved, now } = this, { position, normal } = body.mesh.geometry.attributes, { p, n } = this.work
     const some = now.some((v) => v > 1e-4)
     if (!some && !this.shown) return this.#teeth()
@@ -203,19 +248,41 @@ export class Mood {
         ;(N[i] *= l), (N[i + 1] *= l), (N[i + 2] *= l)
       } else for (let c = 0; c < 3; c++) (P[i + c] = base[j + c]), (N[i + c] = light[j + c])
     }
+    if (some) this.#tuck(P)
     position.needsUpdate = normal.needsUpdate = true
     this.shown = some
     this.lashes()
     this.#teeth()
   }
+  // A small chin that recedes has little room behind it. The lining of the mouth stays inside.
+  #tuck(P) {
+    const { tuck, before } = this.parts.mouth
+    for (const i of tuck) {
+      const x = P[i * 3], y = P[i * 3 + 1]
+      let front = -9
+      for (let k = 0; k < before.length; k += 3) {
+        const a = before[k] * 3, b = before[k + 1] * 3, c = before[k + 2] * 3, X = x - P[c], Y = y - P[c + 1]
+        const bx = P[b] - P[c], by = P[b + 1] - P[c + 1], ax = P[a] - P[c], ay = P[a + 1] - P[c + 1], d = by * ax - bx * ay, u = (by * X - bx * Y) / d, v = (ax * Y - ay * X) / d
+        if (u >= 0 && v >= 0 && u + v <= 1) front = max(front, u * P[a + 2] + v * P[b + 2] + (1 - u - v) * P[c + 2])
+      }
+      if (front > 0) P[i * 3 + 2] = min(P[i * 3 + 2], front - 0.0025)
+    }
+  }
   /** Lashes go along with the lids. Called when there are new ones as well. */
   lashes() {
     const g = this.body.locks?.geometry, list = g?.userData.lashes
     if (!list) return
-    const P = g.attributes.position
+    const P = g.attributes.position, S = this.body.mesh.geometry.attributes.position.array, { hood } = this.parts
     list.still ??= list.map(({ first }) => P.array.slice(first * 3, first * 3 + 24))
     list.forEach(({ first, on }, k) => {
       let x = 0, y = 0, z = 0
+      // Those in the middle have their roots on the eye. Where the skin of the upper lid comes further down than that, they go with it, and
+      // do not stay behind.
+      if (this.shown && this.body.kit.eye[on[0][0] / 3]) {
+        const X = on.reduce((s, [i, w]) => s + S[i] * w, 0), Y = on.reduce((s, [i, w]) => s + S[i + 1] * w, 0), Z = on.reduce((s, [i, w]) => s + S[i + 2] * w, 0)
+        const [low, front] = edge(S, hood, X), sunk = min(0, low - Y) - (this.sunk[k] ??= min(0, edge(S, hood, X, this)[0] - on.reduce((s, [i, w]) => s + (S[i + 1] - this.shift(i / 3)) * w, 0)))
+        if (sunk < 0) (y = sunk), (z = max(0, front - Z) * min(1, -sunk / 0.0008))
+      }
       for (const [i, w] of on) {
         const o = this.parts.at.get(i / 3) * 3
         if (o >= 0) (x += this.moved[o] * w), (y += this.moved[o + 1] * w), (z += this.moved[o + 2] * w)
@@ -226,6 +293,11 @@ export class Mood {
       }
     })
     P.needsUpdate = true
+  }
+  // How much higher the expression has put a point.
+  shift(i) {
+    const k = this.parts.at.get(i)
+    return k === undefined ? 0 : this.moved[k * 3 + 1]
   }
   // They are only there while the mouth may be open.
   #teeth() {
@@ -257,10 +329,29 @@ export class Mood {
       if (lower && open) mesh.matrix.premultiply(drop(open, { y: oy, z: oz })).premultiply(new T.Matrix4().makeTranslation(0, -0.0025 * min(1, open * 3), 0)) // behind the lip
       // The lips, as the row sees them.
       const P = body.mesh.geometry.attributes.position, [top, low, side] = mouth.lips.map((i) => new T.Vector3().fromBufferAttribute(P, i).applyMatrix4(back.copy(mesh.matrix).invert()))
+      if (lower) flatten(mesh.material.userData.flat.value, this.#under(back.copy(mesh.matrix).invert()) + 0.0015)
       mesh.material.userData.lips.value.set(top.y, low.y, side.y, max(0.01, side.x))
       mesh.matrix.premultiply(new T.Matrix4().makeTranslation(-head.x, -head.y, -head.z))
       mesh.matrixWorldNeedsUpdate = true
     })
+  }
+  // How high the skin of the chin comes, seen by the lower row through `to`, where that would come out of it.
+  #under(to) {
+    const { low, below } = this.parts.mouth, P = this.body.mesh.geometry.attributes.position
+    let high = 0
+    for (let i = 0; i < below.length; i += 3) {
+      const [a, b, c] = tri.map((v, n) => v.fromBufferAttribute(P, below[i + n]).applyMatrix4(to)), d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z)
+      if (max(a.y, b.y, c.y) < 1.468 || !d) continue
+      const on = (f, k) => Math.floor(f(a[k], b[k], c[k]) / SPOT)
+      for (let m = max(0, on(min, 'x')); m <= on(max, 'x'); m++) for (let n = on(min, 'z'); n <= on(max, 'z'); n++) {
+        const foot = low.get(spot(m, n)), x = (m + 0.5) * SPOT - c.x, z = (n + 0.5) * SPOT - c.z
+        const u = ((b.z - c.z) * x + (c.x - b.x) * z) / d, v = ((c.z - a.z) * x + (a.x - c.x) * z) / d
+        if (foot === undefined || min(u, v, 1 - u - v) < -0.02) continue
+        const y = u * a.y + v * b.y + (1 - u - v) * c.y
+        if (y > foot - 0.0015) high = max(high, y)
+      }
+    }
+    return high
   }
   dispose() {
     this.teeth?.forEach((m) => (m.material.dispose(), m.removeFromParent()))

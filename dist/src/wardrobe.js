@@ -6,6 +6,7 @@ import { Solids } from './solids.js'
 import { BONES, boneIndex } from './skeleton.js'
 import { smooth, clamp, mix, sin, cos, abs, min, max, TAU } from './math.js'
 
+export const LENS = 2 // the kind of what one can see through, see solids.js
 export const EVERYTHING = ['body', 'trousers', 'jacket', 'gloves', 'boots', 'helmet', 'goggles', 'pack', 'skis', 'poles']
 
 // Draws on the resting figure and keeps track of the bones.
@@ -64,6 +65,17 @@ export class Fitting extends Solids {
       }),
       colour: () => colour,
     })), { closed: false, cap: false })
+  }
+  // The frame of a pane: a ring around it, `wide` of its size, which stands out by `thick`.
+  frame(y, r, reach, high, colour, { deep = r, back = 0, nose = 0, wide = 0.17, thick = 0.007 } = {}) {
+    const n = 24, edge = [...Array.from({ length: n }, (_, j) => [-1 + (2 * j) / n, 1]), ...Array.from({ length: n }, (_, j) => [1 - (2 * j) / n, -1])], ring = (size, out) => ({
+      points: edge.map(([a, v]) => {
+        const round = (1 - abs(a) ** 5) ** 0.5, bridge = v < 0 ? 1 - nose * Math.exp(-((a / 0.16) ** 2)) : 1, turn = a * reach * (1 - (1 - size) * 0.55), bulge = 1 - 0.09 * (size * round) ** 2
+        return [sin(turn) * (r * bulge + out), y + v * high * round * bridge * size, back - cos(turn) * (deep * bulge + out)]
+      }),
+      colour: () => colour,
+    })
+    return this.skin([ring(1, -0.012), ring(1.02, thick * 0.4), ring(1 - wide * 0.3, thick), ring(1 - wide * 0.8, thick), ring(1 - wide, thick * 0.3), ring(1 - wide, -0.004)], { cap: false })
   }
   // The shell of a helmet around [0, y, z], open over the face: `brow` and `nape` are how low it comes at the front and at the back.
   dome(y, z, [w, h, d], brow, nape, colour, rows = 11, sides = 32) {
@@ -161,9 +173,10 @@ export const PIECES = {
   },
   helmet(f, o) {
     f.on('head', () => {
-      f.dome(1.662, 0.006, [0.146, 0.145, 0.167], 1.678, 1.572, o.helmet).dome(1.662, 0.006, [0.137, 0.136, 0.157], 1.674, 1.568, '#20262e', 6)
+      f.dome(1.662, 0.006, [0.146, 0.145, 0.167], 1.678, 1.572, o.helmet).dome(1.662, 0.006, [0.137, 0.136, 0.157], 1.684, 1.579, '#20262e', 11)
       // A band around it, room to breathe, a peak, and soft pads over the ears.
-      f.pane(1.702, 0.1445, Math.PI, 0.008, o.band, { deep: 0.166, back: 0.006 })
+      f.pane(1.702, 0.1475, Math.PI, 0.008, o.band, { deep: 0.169, back: 0.006 })
+      if (o.eyewear === 'goggles' || o.eyewear === 'wide') f.pane(1.638, 0.149, 2.05, 0.015, '#1b2129', { deep: 0.17, back: 0.006, turn: Math.PI })
       for (const x of [-0.052, 0, 0.052]) for (const z of [-0.075, 0.04]) f.ball(x, 1.662 + 0.145 * Math.sqrt(1 - (x / 0.146) ** 2 - ((z - 0.006) / 0.167) ** 2) - 0.002, z, 1, '#141a22', [0.009, 0.007, 0.03], 8)
       f.pane(1.682, 0.146, 1.0, 0.007, o.helmet, { deep: 0.178, back: 0.008 })
       both((k, s) => f.ball(s * 0.112, 1.592, 0.012, 1, '#20262e', [0.027, 0.066, 0.056], 14).ball(s * 0.133, 1.588, 0.014, 1, o.band, [0.008, 0.019, 0.019], 10))
@@ -172,8 +185,8 @@ export const PIECES = {
   },
   goggles(f, o) {
     f.on('head', () => {
-      f.pane(1.622, 0.119, 1.02, 0.053, '#1b2129', { deep: 0.128, back: -0.004, nose: 0.34 })
-      f.as = 2
+      f.frame(1.622, 0.119, 1.02, 0.053, '#1b2129', { deep: 0.131, back: -0.004, nose: 0.34 })
+      f.as = LENS
       f.pane(1.623, 0.1195, 0.93, 0.043, o.goggles, { deep: 0.135, back: -0.004, nose: 0.3 })
       f.as = 0
     })
@@ -181,15 +194,15 @@ export const PIECES = {
   // One curved lens over most of the face.
   wide(f, o) {
     f.on('head', () => {
-      f.pane(1.624, 0.121, 1.16, 0.064, '#f4f7f8', { deep: 0.131, back: -0.004, nose: 0.3 })
-      f.as = 2
+      f.frame(1.624, 0.121, 1.16, 0.064, '#f4f7f8', { deep: 0.135, back: -0.004, nose: 0.3, wide: 0.1, thick: 0.005 })
+      f.as = LENS
       f.pane(1.625, 0.1215, 1.1, 0.057, o.goggles, { deep: 0.139, back: -0.004, nose: 0.27 })
       f.as = 0
     })
   },
   shades(f, o) {
     f.on('head', () => {
-      f.as = 2
+      f.as = LENS
       both((k, s) => f.ball(s * 0.034, 1.618, -0.128, 1, o.goggles, [0.0325, 0.024, 0.011], 12))
       f.as = 0
       f.bar([-0.012, 1.622, -0.138], [0.012, 1.622, -0.138], 0.0035, '#1b2129')
@@ -199,7 +212,7 @@ export const PIECES = {
   // A visor that belongs to the helmet.
   visor(f, o) {
     f.on('head', () => {
-      f.as = 2
+      f.as = LENS
       f.pane(1.612, 0.148, 1.3, 0.072, o.goggles, { deep: 0.176, back: 0.0, nose: 0.16, slant: 0.004 })
       f.as = 0
       both((k, s) => f.ball(s * 0.148, 1.648, -0.03, 1, o.band, [0.012, 0.024, 0.024], 10))

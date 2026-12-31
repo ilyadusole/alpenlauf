@@ -5,11 +5,11 @@ import { readBodies, DEFAULTS } from './body/body.js'
 import { FIGURES } from './body/figures.js'
 import { FACES } from './body/face.js'
 import { bustOf } from './body/bust.js'
-import { sew, skier, standing, frame, sticks, tuck } from './tailor.js'
+import { sew, skier, standing, frame, sticks, tuck, measured } from './tailor.js'
 import { scrollBar } from './scroll-bar.js'
 import { Stance, POSES } from './stance.js'
-import { suitMaterial } from './suit.js'
-import { AREAS, FEATURES, ENDS, range, HAIR, AMOUNTS, COMPLEXION, FIGURE, SWATCHES, CHOICES, PLACES, COLOURS, OUTFITS, TAILORING, UNDERLAYER, meant, offers, ready, start, surprise, tidy } from './look.js'
+import { suitMaterials } from './suit.js'
+import { AREAS, FEATURES, ENDS, range, HAIR, AMOUNTS, COMPLEXION, FIGURE, SWATCHES, CHOICES, PLACES, COLOURS, OUTFITS, TAILORING, UNDERLAYER, meant, thermals, offers, ready, start, surprise, tidy } from './look.js'
 import { sketch, outfit } from './sketch.js'
 import { clamp } from './math.js'
 
@@ -26,14 +26,13 @@ const ROOMS = {
   face: ['Face', { faces: ['Type', { at: 0.93, zoom: 5.4, yaw: 0.35 }], looks: ['Hair and colours', { at: 0.9, zoom: 4.4, yaw: 0.5 }], ...Object.fromEntries(Object.keys(FEATURES).map((k) => [k, [k, { at: 0.93, zoom: k === 'Shape' ? 5.4 : 6.4, yaw: k === 'Ears' ? 1.2 : 0.3 }]])) }],
 }
 
-const LONG = { long: 1, short: 0.2, bare: 0 }, TIGHT = { long: 1, knee: 0.52, bare: 0.12 } // see `sleeves` and `tights` in look.js
 /** How the body in the changing room is dressed underneath. */
 export const under = ({ face, kit }) => {
   const skin = { skin: face.skin, eyes: face.eyes, lips: face.lips || null, brows: face.brows, stubble: face.stubble, ...Object.fromEntries(Object.keys(COMPLEXION).map((k) => [k, face[k]])), hair: { colour: face.hair, style: face.style || null } }
-  const is = (k) => meant(kit, k), stuff = { weave: kit.baseCloth, texture: is('baseWeave'), softness: is('baseSoft'), stretch: is('baseGive'), shine: is('baseShine') }
+  const is = (k) => meant(kit, k), stuff = { weave: kit.baseCloth, texture: is('baseWeave'), softness: is('baseSoft'), stretch: is('baseGive'), shine: is('baseShine') }, base = thermals(kit)
   return kit.under === 'swim'
     ? { ...skin, ...stuff, underwear: kit.base, back: kit.swimBack === 'full' ? 1 : 0, trim: kit.baseTrim, trimWidth: is('swimEdge'), topSize: is('swimTop'), bottomSize: is('swimLow'), lining: is('swimLining'), tightness: is('swimHold'), ties: kit.hipTies, backTies: kit.backTies, bow: is('swimBow'), nippleProjection: 0 }
-    : { ...skin, underwear: false, nippleProjection: 0, top: { ...stuff, colour: kit.base, sleeve: LONG[kit.sleeves], hem: 1 }, bottom: { ...stuff, colour: kit.leggings, leg: TIGHT[kit.tights] } }
+    : { ...skin, underwear: false, nippleProjection: 0, top: { ...stuff, colour: kit.base, sleeve: base.sleeve, hem: (0.5 - (base.hem - 0.875) / 0.445) / 0.42 }, bottom: { ...stuff, colour: kit.leggings, leg: base.leg } }
 }
 const person = (kit, look) => kit.create({ ...DEFAULTS, ...look.body, clothes: under(look) })
 
@@ -100,6 +99,14 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     lamp([0.2, 5, 2], [-6, 2, -2], l.side)
     lamp([5, 0.2, 4], [0, 6, -1], l.top)
     lamp([20, 0.2, 20], [0, -3, 0], l.snow)
+    // Mountains all around, which show in lenses.
+    for (let i = 0; i < 40; i++) {
+      const a = (i / 40) * 2 * PI, high = 1.4 + 1.1 * Math.sin(i * 2.3) + 0.8 * Math.sin(i * 5.1 + 1), white = 0.75 + 0.25 * Math.sin(i * 3.7)
+      lamp([1.5, 1.5, 0.1], [Math.sin(a) * 9, high - 1.6, Math.cos(a) * 9], l.snow.map((v, c) => v * white * 0.7 + l.sky[c] * 0.3))
+      const m = sky.children.at(-1)
+      m.rotation.set(0, a, PI / 4, 'YXZ')
+      m.scale.set(2.6, 2.6, 0.1)
+    }
     scene.environment?.dispose()
     scene.environment = maker.fromScene(sky, 0.02).texture
     scene.environmentIntensity = l.around
@@ -116,7 +123,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   const floor = new T.Mesh(new T.CircleGeometry(4, 48).rotateX(-PI / 2), new T.ShadowMaterial({ color: '#1d4f86', opacity: 0.34 }))
   floor.receiveShadow = true
   scene.add(sun, sun.target, rim, glow, floor, body)
-  const cloth = new T.SkinnedMesh(new T.BufferGeometry(), suitMaterial())
+  const cloth = new T.SkinnedMesh(new T.BufferGeometry(), suitMaterials()), dye = cloth.material[0].userData.dye
   cloth.frustumCulled = false
   cloth.castShadow = cloth.receiveShadow = true
   cloth.bind(body.skeleton, new T.Matrix4())
@@ -126,6 +133,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
 
   // ---- Dressing ----
   const shown = () => (part === 'body' || place === 'under' ? null : part === 'face' ? { ...look.kit, ...BARE } : look.kit)
+  const beneath = () => under({ ...look, kit: measured(body, look.kit) })
   let worn = ''
   light('day')
   const metal = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.2 }), stance = new Stance(body, frame)
@@ -133,7 +141,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   let up = 0
   const plank = () => place === 'skis' || stance.skiing
   function dress() {
-    const k = shown(), skis = plank(), now = JSON.stringify([k, skis, stance.skiing])
+    const k = measured(body, shown()), skis = plank(), now = JSON.stringify([k, skis, stance.skiing])
     if (now === worn) return
     worn = now
     cloth.geometry.dispose()
@@ -141,7 +149,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     if (k) {
       // While skiing the poles are held in another way: see stance.js.
       cloth.geometry = sew(body, k, (name) => (name === 'skis' ? skis : name === 'poles' ? skis && !stance.skiing : true))
-      cloth.material.userData.dye(k)
+      dye(k)
       if (stance.skiing) stance.hold(sticks(body, k), metal)
     }
     tuck(body, k)
@@ -159,11 +167,13 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     body.set({ ...DEFAULTS, ...look.body })
     stance.fit()
     changed()
+    // How short thermals can be depends on the body.
+    if (look.kit.baseLong < 0) body.wear(beneath(), { quick: true })
     dress()
     show()
   }
   const undress = () => {
-    body.wear(under(look))
+    body.wear(beneath())
     worn = ''
     dress()
   }
@@ -178,7 +188,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   }
   const all = (next) => {
     look = next
-    body.wear(under(look), { quick: true })
+    body.wear(beneath(), { quick: true })
     settle()
   }
   const undo = () => {
@@ -196,8 +206,8 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   }
   let fields = []
   // A colour shows up only on something that is worn.
-  const WORN = { jacket: 'cut', panel: 'cut', trim: 'cut', trousers: 'fit', stripe: 'fit', warmers: 'calves', helmet: 'head', band: 'head', goggles: 'eyewear', scarf: 'neck', glove: 'hands', pack: 'back' }
-  const dyed = (n) => look.kit[WORN[n]] !== 'none' && !(n === 'panel' && look.kit.pattern === 'plain') && !(n === 'stripe' && look.kit.legs === 'plain') && !(n === 'warmers' && !offers('calves', look.kit))
+  const WORN = { jacket: 'cut', panel: 'cut', trim: 'cut', trousers: 'fit', stripe: 'fit', warmers: 'calves', sock: 'socks', hoops: 'socks', helmet: 'head', band: 'head', goggles: 'eyewear', scarf: 'neck', glove: 'hands', pack: 'back' }
+  const dyed = (n) => look.kit[WORN[n]] !== 'none' && !(n === 'panel' && look.kit.pattern === 'plain') && !(n === 'stripe' && look.kit.legs === 'plain') && !(n === 'hoops' && look.kit.socks === 'plain') && !(/^(warmers|sock|hoops)$/.test(n) && !offers('socks', look.kit))
   const title = (text, ...more) => el('h3', {}, text, ...more)
   const BASE = ['under', 'sleeves', 'tights', 'baseCloth', 'swimBack', 'hipTies', 'backTies'] // choices that the body wears itself
   const choose = (k) => {
@@ -293,7 +303,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   }, ENDS[k], (v) => says(k, v)))
   const figure = (frame, set) => ({ frame, ...Object.fromEntries(Object.entries(look.body).filter(([k]) => k === 'age' || k === 'height' || FACE_SETTINGS.includes(k))), ...set })
   const same = (a, b) => Object.keys({ ...a, ...b }).every((k) => Math.abs((a[k] ?? DEFAULTS[k] ?? 0) - (b[k] ?? DEFAULTS[k] ?? 0)) < 0.011)
-  // How a piece is cut, and what its cloth is like. Sheen and creases are only painted on; for the rest it is sewn again.
+  // How a piece is cut, and what its cloth is like. Sheen and lenses are only painted; for the rest it is sewn again.
   let needle = 0
   const amounts = (list) => Object.entries(list).filter(([k]) => offers(k, look.kit)).map(([k, l]) => {
     const base = l.length > 3, [low, high] = l.slice(-2)
@@ -301,8 +311,8 @@ export async function design(room, { look: from, outfit: name = 'classic', click
       look.kit[k] = v
       show()
       clearTimeout(needle)
-      if (/(Shine|Folds)$/.test(k) && !base && !needle) {
-        cloth.material.userData.dye(look.kit)
+      if (/^lens|Shine$/.test(k) && !base && !needle) {
+        dye(measured(body, look.kit))
         worn = JSON.stringify([shown(), plank(), stance.skiing])
       } else needle = setTimeout(stitch, base ? 60 : 130, base)
     }, [low, high], (v) => (v ? `${v > 0 ? '+' : ''}${Math.round(v * 100)}` : 'Usual'))
@@ -319,7 +329,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   }
   const words = (list) => el('div', { className: 'words', role: 'group' }, ...list)
   // Colours and amounts of the skin and the face.
-  const paint = (k) => (c) => ((look.face[k] = c), body.wear(under(look)), tuck(body, shown()))
+  const paint = (k) => (c) => ((look.face[k] = c), body.wear(beneath()), tuck(body, measured(body, shown())))
   const shades = (k) => [title(SWATCHES[k][0]), swatches(SWATCHES[k][0], SWATCHES[k][1], look.face[k], paint(k))]
   const shares = (list) => Object.entries(list).map(([k, label]) => slider(label, [0, 1, 0.05], () => look.face[k], (v) => ((look.face[k] = v), body.wear({ [k]: v }, { quick: true }), show()), null, (v) => `${Math.round(v * 100)} %`))
   const pages = {
@@ -337,7 +347,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
       const swim = look.kit.under === 'swim', all = secret || swim
       return [
         ...(all ? choose('under') : []),
-        ...(swim ? [title('Cut'), ...cuts(UNDERLAYER.swim), ...choose('swimBack'), ...choose('hipTies'), ...choose('backTies')] : [...choose('sleeves'), ...choose('tights')]),
+        ...(swim ? [title('Cut'), ...cuts(UNDERLAYER.swim), ...choose('swimBack'), ...choose('hipTies'), ...choose('backTies')] : [...choose('sleeves'), ...choose('tights'), ...cuts(UNDERLAYER.thermals)]),
         ...(all ? [...choose('baseCloth'), ...cuts(UNDERLAYER.cloth)] : []),
         ...dyes('under', swim ? { base: 'Bikini', baseTrim: 'Trim' } : { base: 'Top', leggings: 'Leggings' }),
         el('p', { className: 'fine', textContent: 'What you wear below everything else. It shows wherever the clothes end.' }),
@@ -362,7 +372,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   }
   for (const [k, [, choices, colours, , cut]] of Object.entries(PLACES)) pages[k] = () => {
     const [, shape, , stuff] = TAILORING[cut] || []
-    return [...choices.flatMap((c, i) => [...(offers(c, look.kit) ? choose(c) : []), ...(!cut ? [] : c === choices[0] ? cuts(shape) : c === 'cloth' || c === 'weft' ? cuts(stuff) : [])]), ...dyes(k, colours)]
+    return [...choices.flatMap((c, i) => [...(offers(c, look.kit) ? choose(c) : []), ...(!cut ? [] : c === choices[0] ? cuts(shape) : c === 'cloth' || c === 'weft' || c === 'calves' || c === 'eyewear' ? cuts(stuff) : [])]), ...dyes(k, colours), ...(k === 'socks' && !offers(k, look.kit) ? [el('p', { className: 'fine', textContent: 'Your trousers cover socks and leg warmers.' }), el('div', { className: 'row' }, ...['shorts', 'skirt', 'leggings'].map((fit) => press(`Wear ${fit === 'skirt' ? 'a skirt' : fit}`, false, () => (remember(), (look.kit.fit = fit), dress(), build()), { className: 'plain' })))] : [])]
   }
   for (const [k, [, list]] of Object.entries(AREAS)) pages[k] = () => sliders(list)
   for (const [k, list] of Object.entries(FEATURES)) pages[k] = () => sliders(list)
@@ -527,7 +537,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     for (const m of stance.poles.children) m.geometry.dispose()
     metal.dispose()
     cloth.geometry.dispose()
-    cloth.material.dispose()
+    cloth.material.forEach((m) => m.dispose())
     body.dispose()
     scene.environment.dispose()
     maker.dispose()

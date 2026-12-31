@@ -19,7 +19,12 @@ import { tighten, routes } from './strings.js'
 import { join } from './hems.js'
 import { cords, chains, string } from './cords.js'
 import { support, cloths, finish } from './fabric.js'
-import { braFold, braInner, braOuter, braRound, BRA, POUCH, outfit, cut, sew, fabric, ride } from './cloth.js'
+import { outfit, outer, inside, cut, sew, fabric, ride } from './cloth.js'
+import { beneath, level } from './beneath.js'
+import { PIECES, OUTER, settingsOf, slots } from './pieces.js'
+import { Skirt } from './skirt.js'
+import { Drape } from './drape.js'
+import { braFold, braInner, braOuter, braRound } from './bikini.js'
 import { PARTS, shoulders, softParts, strongest, Springs } from './soft.js'
 import { tie, hang, ground } from './ties.js'
 import { nestle, settled } from './reach.js'
@@ -36,7 +41,7 @@ import { Fatness, fatness, usual, load, layer, volume, weigh, manly, leanest, fa
 import { lard } from './lard.js'
 import { Skin, FATS, OVER } from './skin.js'
 import { FEATURES, MIDDLE, skull, MOODS, UNITS } from './face.js'
-import { Mood, hollow, drop } from './mood.js'
+import { Mood, hollow, drop, gaze } from './mood.js'
 import { Garment } from './garment.js'
 import { form } from './form.js'
 import { ease, FOLDS, fold, folds, filled, creased, tucked, hold, letGo } from './fold.js'
@@ -429,8 +434,10 @@ const lean = (s) => ({ ...DEFAULTS, frame: s.frame, age: s.age, ...Object.fromEn
 // And with all muscle but as little fat as can be. Of thicker limbs a part is muscle, and most of a bust is fat.
 // Everything about clothes and hair that says where they are, and not what they look like.
 // `loosely` leaves out how firmly it holds.
-const shaping = ({ underwear, front, back, halter, topSize, bottomSize, lining, nippleSize, nippleProjection, fabricMannequin, ties, backTies, bow, weave, softness, stretch, tightness, top, bottom, hair }, loosely) =>
-  JSON.stringify([!!underwear, front, back, halter, topSize, bottomSize, lining, nippleSize, nippleProjection, fabricMannequin, ties, backTies, bow, weave, !loosely && [softness, stretch, tightness], top.sleeve, top.hem, bottom.leg, hair.style, hair.volume])
+const shaping = (all, loosely) => {
+  const { underwear, over, front, back, halter, topSize, bottomSize, lining, nippleSize, nippleProjection, fabricMannequin, ties, backTies, bow, weave, softness, stretch, tightness, hair } = all
+  return JSON.stringify([!!underwear, over, front, back, halter, topSize, bottomSize, lining, nippleSize, nippleProjection, fabricMannequin, ties, backTies, bow, weave, !loosely && [softness, stretch, tightness], OUTER.map((g) => Object.keys(g.sliders).map((k) => all[settingsOf(g)][k])), hair.style, hair.volume])
+}
 const firm = (s) => ({ ...s, fat: leanest(s.frame), fatAt: null, belly: min(0, s.belly), waist: min(0, s.waist), hips: s.hips * 0.4, seatWide: s.seatWide * 0.4, seatGel: 0, seatSkin: 0, bust: min(-1, bustOf(s)), bustWide: 0, bustGel: 0, bustSkin: 0, bustSet: 0, ...Object.fromEntries(['upperArm', 'foreArm', 'thigh', 'calf'].map((k) => [k, s[k] * 0.6])), ...Object.fromEntries(FATS.map((k) => [k, 0])) })
 
 /** One person. It is a Group, so place and turn it like any other object. */
@@ -456,6 +463,7 @@ export class Body extends T.Group {
     g.setAttribute('aTaut', new T.BufferAttribute(new Float32Array(kit.total * 2), 2))
     g.setIndex(kit.lods[0])
     this.dress = structuredClone(DRESS)
+    this.overs = {} // the clothes over the underwear that were ever on, by name
     this.mesh = new T.SkinnedMesh(g, paint(this.dress, kit))
     this.bent = { value: new T.Vector4(), raise: { value: new T.Vector3() } } // how far the skin of the left and the right hip is filled in, and evened out, and that of the shoulders
     folds(this.mesh, this.bent)
@@ -604,7 +612,7 @@ export class Body extends T.Group {
   // Bones are only made, and only follow the sliders, while they can be seen.
   #fade() {
     const much = this.through.value, gone = much >= 1
-    if (this.ties || this.cords) this.#hung()
+    if (this.ties || this.cords || this.skirt) this.#hung()
     for (const m of this.worns) m.userData.fade(much)
     if ((!much && !this.bones) || !this.locks) return
     if (much && !this.boned) this.#bones()
@@ -614,15 +622,16 @@ export class Body extends T.Group {
     if (much && this.fatty) this.#lard()
     this.lard?.children.forEach((m) => (m.visible = much > 0 && this.fatty))
     if (this.muscles) (this.muscles.visible = much > 0 && this.meaty), (this.muscles.castShadow = gone)
-    for (const [k, mesh] of Object.entries({ mesh: this.mesh, clothes: this.clothes })) {
+    for (const [k, mesh] of Object.entries({ mesh: this.mesh, clothes: this.clothes, ...this.overs })) {
       if (!mesh) continue
       if (much) fading(mesh.material, this.through)
       if (mesh.material.userData.fades) solid(mesh.material, !much)
       const v = (this.veils[k] ??= this.add(veil(mesh, this.bent, this.pulls)).children.at(-1))
       v.geometry = mesh.geometry
       if (!v.skeleton) v.bind(mesh.skeleton, mesh.bindMatrix)
-      mesh.renderOrder = much ? 2 : 0
-      mesh.visible = !gone && (k !== 'clothes' || (!this.plain && this.mesh.geometry.index !== this.kit.lods[2]))
+      const place = OUTER.findIndex((g) => g.name === k) + 1
+      mesh.renderOrder = (much ? 2 : 0) + place / 10
+      mesh.visible = !gone && (!place || this.outer.some((o) => o.garment.name === k)) && (k === 'mesh' || (!this.plain && this.mesh.geometry.index !== this.kit.lods[2]))
       v.visible = mesh.visible && much > 0
     }
     if (much) thinning(this.locks.material, this.through)
@@ -812,6 +821,7 @@ export class Body extends T.Group {
     const { made, fitted, runs } = g.userData, P = attributes.position.array, N = attributes.normal.array, by = (base.by ??= new Float32Array(P.length)), turn = (base.turn ??= new Float32Array(N.length))
     for (let i = 0; i < P.length; i++) (by[i] = P[i] - base.P[i]), (turn[i] = N[i] - base.N[i])
     ride(made, base, by, turn, fitted, g.attributes)
+    for (const [name, { visible, geometry }] of Object.entries(this.overs)) if (visible) ride(geometry.userData.made, base.overs[name], by, turn, geometry.userData.fitted, geometry.attributes)
     for (const name in runs) runs[name].forEach((p, j) => {
       p.copy(base.runs[name][j])
       for (const [i, w] of this.ways.found[name].by[j]) p.x += by[i * 3] * w, (p.y += by[i * 3 + 1] * w), (p.z += by[i * 3 + 2] * w)
@@ -822,20 +832,14 @@ export class Body extends T.Group {
     const { index, attributes } = this.mesh.geometry, worn = index !== this.kit.lods[2], u = this.mesh.material.userData.uniforms, wear = this.worn
     if (u) u.uWorn.value = +worn
     if (this.clothes) this.clothes.visible = worn && !this.plain
+    if (!worn || this.plain) for (const mesh of [...Object.values(this.overs), this.skirt?.mesh]) if (mesh) mesh.visible = false
     if (!worn || this.plain) return
     // At another level of detail the strings have other points.
     const made = cut(this.kit, index.array, wear)
     if (this.ways && this.ways.made !== made) this.ways = this.#routes(made, this.shapeAt, attributes.normal.array)
     const g = sew(made, attributes.position.array, attributes.normal.array, this.clothes?.geometry, +(this.dress.front ? this.dress.front === 'pouch' : this.sort.pouch), attributes, this.ways && { kit: this.kit, routes: this.ways.found }, this.dress.underwear ? this.dress : {})
     if (!this.clothes) {
-      this.clothes = new T.SkinnedMesh(g, fabric())
-      folds(this.clothes, this.bent)
-      flexes(this.clothes, this.pulls)
-      this.clothes.name = 'Clothes'
-      this.clothes.castShadow = this.clothes.receiveShadow = true
-      this.clothes.boundingSphere = this.mesh.boundingSphere
-      this.clothes.bind(this.skeleton, new T.Matrix4())
-      this.add(this.clothes)
+      this.clothes = this.#cloth(g, fabric(), 'Clothes')
     }
     this.clothes.geometry = g
     this.clothes.material.userData.dress?.(this.dress, wear)
@@ -846,6 +850,55 @@ export class Body extends T.Group {
     const { fitted, runs = {} } = g.userData, keep = this.sewn?.at.length === fitted.length ? this.sewn : { at: new Float32Array(fitted.length), up: new Float32Array(fitted.length), P: new Float32Array(attributes.position.array.length), N: new Float32Array(attributes.normal.array.length) }
     keep.at.set(fitted), keep.up.set(g.attributes.normal.array), keep.P.set(attributes.position.array), keep.N.set(attributes.normal.array)
     this.sewn = Object.assign(keep, { g, index, runs: Object.fromEntries(Object.entries(runs).map(([name, line]) => [name, line.map((p) => p.clone())])) })
+    this.#over()
+  }
+  #cloth(g, material, name) {
+    const mesh = Object.assign(new T.SkinnedMesh(g, material), { name, castShadow: true, receiveShadow: true })
+    folds(mesh, this.bent)
+    flexes(mesh, this.pulls)
+    mesh.boundingSphere = this.mesh.boundingSphere
+    mesh.bind(this.skeleton, new T.Matrix4())
+    this.add(mesh)
+    return mesh
+  }
+  // What goes over the underwear, one garment after the other, each as high as those under it stand there.
+  #over() {
+    const { index, attributes } = this.mesh.geometry, P = attributes.position.array, N = attributes.normal.array, worn = this.outer
+    for (const name in this.overs) this.overs[name].visible = worn.some((o) => o.garment.name === name)
+    if (this.skirt) this.skirt.mesh.visible = worn.some((o) => o.garment.skirt)
+    if (!worn.length) return
+    const pouch = +(this.dress.front ? this.dress.front === 'pouch' : this.sort.pouch), raise = beneath(this.kit, this.clothes.geometry, this.ways, P, N)
+    this.sewn.overs = {}
+    for (const wear of worn) {
+      const { garment, piece, cloth } = wear, { name } = garment, under = garment.skirt && raise.slice()
+      const g = sew(cut(this.kit, index.array, wear), P, N, this.overs[name]?.geometry, garment.room ? pouch : 0, attributes, null, { raise })
+      const mesh = (this.overs[name] ??= this.#cloth(g, fabric({ over: OUTER.indexOf(garment) + 1 }), garment.label))
+      mesh.geometry = g
+      mesh.visible = true
+      mesh.material.userData.dress?.(this.dress, wear, cloth)
+      mesh.castShadow = cloth.opacity > 0.6
+      this.sewn.overs[name] = { at: g.userData.fitted.slice(), up: g.attributes.normal.array.slice() }
+      level(this.kit, raise)
+      if (garment.skirt) this.#skirt(wear, under)
+    }
+  }
+  #skirt({ garment, piece, set, seam, cloth, ...wear }, raise) {
+    const end = set[slots(piece)[1]], to = garment.name + seam.toFixed(4) + end.toFixed(4), was = this.skirt, all = this.dress[settingsOf(garment)]
+    if (was?.to !== to) {
+      was?.rings.dispose()
+      const rings = new (garment.hangs ? Drape : Skirt)(this.kit, seam, end, garment.waistband && set[slots(piece)[0]]).of(piece), mesh = was?.mesh ?? Object.assign(new T.Mesh(rings.geometry, fabric({ over: OUTER.indexOf(garment) + 1 })), { name: 'Skirt', castShadow: true, receiveShadow: true, frustumCulled: false })
+      if (!was) this.add(mesh)
+      mesh.geometry = rings.geometry
+      mesh.boundingSphere = this.mesh.boundingSphere
+      this.skirt = { rings, mesh, to }
+    }
+    this.skirt.rings.over(raise, garment.stands(0.05, 0) + 0.0016)
+    if (garment.hangs) this.skirt.rings.fit({ at: this.shapeAt, long: this.joints[this.kit.boneAt.LeftUpLeg].y / this.kit.joints[this.kit.boneAt.LeftUpLeg].y }, { flare: all.flare, soft: cloth.softness, weight: cloth.weight })
+    if (garment.hangs && was?.rings !== this.skirt.rings && was?.rings instanceof Drape) this.skirt.rings.take(was.rings)
+    this.skirt.mesh.visible = true
+    this.skirt.mesh.renderOrder = OUTER.indexOf(garment) / 10 + 0.15
+    this.skirt.mesh.castShadow = cloth.opacity > 0.6
+    this.skirt.mesh.material.userData.dress?.(this.dress, { ...wear, set }, cloth)
   }
   // The straps, as one mesh for the top and one for the bottom, in the colour of the trim.
   #cords(made) {
@@ -868,13 +921,14 @@ export class Body extends T.Group {
   }
   // Bows or rings on the strings: at the hips, and behind the back and the neck.
   #tie(g) {
-    const { ties, backTies, underwear, bow } = this.dress, { made, fitted } = g.userData, ways = this.ways?.found, P = this.shapeAt
+    const { ties, backTies, underwear, bow } = this.dress, hidden = new Set(this.outer.flatMap((o) => o.garment.covers)), { made, fitted } = g.userData, ways = this.ways?.found, P = this.shapeAt
     delete g.userData.knots
     for (const name of ['hip1', 'hip-1', 'band', 'neck']) {
       const hip = name[0] === 'h', side = name === 'hip1' ? 1 : -1, kind = hip ? ties : backTies
       this.ties?.[name]?.geometry.dispose()
       const pins = made.strings?.find((s) => s.name === name)?.samples
-      if (!underwear || kind === 'none' || !(hip ? ways?.[name] : pins)) {
+      // Under other clothes there is no room for them.
+      if (!underwear || kind === 'none' || hidden.has(hip ? 'hips' : name) || !(hip ? ways?.[name] : pins)) {
         if (this.ties?.[name]) this.ties[name].visible = false
         continue
       }
@@ -905,6 +959,13 @@ export class Body extends T.Group {
   }
   // They are seen with the clothes, and fade with them.
   #hung(dt = 0) {
+    if (this.skirt) {
+      const { mesh } = this.skirt, seen = 1 - this.through.value
+      mesh.visible = !!this.clothes?.visible && seen > 0.02 && this.outer.some((o) => o.garment.skirt)
+      const clear = seen < 1 || !!mesh.material.userData.sheer
+      if (mesh.material.transparent !== clear) (mesh.material.transparent = clear), (mesh.material.needsUpdate = true)
+      mesh.material.opacity = seen
+    }
     for (const mesh of this.cords ?? []) {
       if (!mesh) continue
       const lines = this.clothes?.geometry.userData.lines, seen = 1 - this.through.value
@@ -980,7 +1041,8 @@ export class Body extends T.Group {
     const was = shaping(this.dress), kind = shaping(this.dress, true)
     for (const k in clothes) {
       if (!(k in this.dress)) throw new Error(`A body cannot wear "${k}"`)
-      if (this.dress[k] && typeof this.dress[k] === 'object') Object.assign(this.dress[k], clothes[k])
+      if (Array.isArray(this.dress[k])) this.dress[k] = [...clothes[k]]
+      else if (this.dress[k] && typeof this.dress[k] === 'object') Object.assign(this.dress[k], clothes[k])
       else this.dress[k] = clothes[k]
     }
     // Only other colours and other light on them: everything stays where it is. A top that only holds more or less moves with the bust,
@@ -989,6 +1051,12 @@ export class Body extends T.Group {
     if (this.locks && ((same && !this.rough) || (quick && (same || held)))) {
       this.mesh.material.userData.dress?.(this.dress, this.sort)
       this.clothes?.material.userData.dress?.(this.dress, this.worn)
+      for (const wear of this.outer) for (const mesh of [this.overs[wear.garment.name], wear.garment.skirt && this.skirt?.mesh]) if (mesh) {
+        mesh.material.userData.dress?.(this.dress, wear, wear.cloth)
+        // Cloth that lets light through has no dark shadow.
+        mesh.castShadow = wear.cloth.opacity > 0.6
+      }
+      this.skirt?.rings.feel?.({ soft: this.outer.find((o) => o.garment.hangs)?.cloth.softness, weight: this.outer.find((o) => o.garment.hangs)?.cloth.weight })
       const g = this.clothes?.geometry
       if (g && this.cords) this.#cords(g.userData.made)
       for (const [name, tie] of Object.entries(this.ties ?? {})) this.#trim(tie.material, cloths(this.dress)[+(name[0] === 'h')])
@@ -1011,12 +1079,16 @@ export class Body extends T.Group {
   get worn() {
     return outfit(this.dress, this.kit, this.sort, this.laid.array)
   }
+  /** The clothes over the underwear, from the inside to the outside. */
+  get outer() {
+    return outer(this.dress, this.kit, this.sort)
+  }
   get laid() {
     return this.mesh.geometry.attributes.aHer
   }
   // A top is cut for the bust under it.
   #fit() {
-    if (this.worn.top !== BRA) return
+    if (!PIECES[this.worn.top]?.cups) return
     lay(this.kit, this.shapeAt, { fold: braFold, inner: braInner, outer: braOuter, round: braRound }, this.laid.array)
     this.laid.needsUpdate = true
     this.cloth = null
@@ -1216,8 +1288,11 @@ export class Body extends T.Group {
     this.blink = (this.blink ?? 1 + Math.random() * 3) - dt
     if (this.blink < -0.17) this.blink = 1.5 + Math.random() * 4
     // Wide open eyes show more under the lid too.
-    const { eyeOpen, eyeSize } = this.settings, wide = this.mood ? 0.3 * this.mood.of('eyesWide') - 0.12 * this.mood.of('eyesNarrow') : 0, lid = max(-0.1 * eyeOpen - 0.05 * eyeSize - wide, this.blink < 0 ? Math.sin((-this.blink / 0.17) * Math.PI) ** 0.7 : -1)
+    const { eyeOpen, eyeSize } = this.settings, of = (k) => this.mood?.of(k) ?? 0, look = gaze(this, dt)
+    // The upper lid goes along when they look down.
+    const wide = 0.3 * of('eyesWide') - 0.12 * of('eyesNarrow') - (0.2 * of('lidsDown') - 62 * look.y) * (1 + 0.45 * min(0, eyeOpen)), lid = max(-0.1 * eyeOpen - 0.05 * eyeSize - wide, this.blink < 0 ? Math.sin((-this.blink / 0.17) * Math.PI) ** 0.7 : -1)
     for (const u of [this.mesh.material.userData.uniforms?.uLid, this.locks?.material.userData.uLid]) if (u) u.value = lid
+    this.mesh.material.userData.uniforms?.uGaze?.value.set(look.x, look.y, look.pupil)
     this.lung = (this.lung + dt * (0.25 + 0.45 * this.effort)) % 1
     return this
   }
@@ -1285,8 +1360,11 @@ export class Body extends T.Group {
     this.swing?.follow(dt, amount)
     if (this.bones?.visible) kneel(this, this.bones), sink(this, this.kit.bony.deepest, this.sunk)
     const worn = this.clothes?.visible ? [this.clothes, this.mesh] : []
+    const over = Object.values(this.overs).filter((m) => m.visible)
+    worn.push(...over)
     worn.forEach(hold)
-    if (worn.length) tighten(this.clothes, { mesh: this.mesh, kit: this.kit, shape: this.shapeAt })
+    if (worn.length) tighten(this.clothes, { mesh: this.mesh, kit: this.kit, shape: this.shapeAt }), over.forEach((m) => tighten(m))
+    if (this.skirt?.mesh.visible) this.skirt.rings.follow(this.mesh, dt, this.playing?.getClip().name === 'sit')
     if (this.ties || this.cords) this.#hung(dt)
     worn.forEach(letGo)
   }
@@ -1316,6 +1394,7 @@ export class Body extends T.Group {
     this.mesh.material.dispose()
     this.clothes?.geometry.dispose()
     this.clothes?.material.dispose()
+    for (const m of [...Object.values(this.overs), this.skirt?.mesh]) m?.geometry.dispose(), m?.material.dispose()
     for (const m of [...(this.cords ?? []), ...Object.values(this.ties ?? {})]) m?.geometry.dispose(), m?.material.dispose()
     for (const m of [...this.worns]) this.takeOff(m.userData.garment)
     this.locks?.geometry.dispose()

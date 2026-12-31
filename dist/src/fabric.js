@@ -23,7 +23,7 @@ const finish = (f, soft = 0, shine = 0, folds = 0) => ({
 /** What the clothes of a kit are made of: [top, bottoms]. */
 export const stuffs = (kit) => [
   finish(kit.cut === 'puffer' || kit.cut === 'vest' ? DOWN : FABRICS[kit.cloth] || FABRICS.shell, kit.topSoft, kit.topShine, kit.topFolds),
-  finish(FABRICS[kit.weft] || FABRICS.shell, kit.legSoft, kit.legShine, kit.legFolds),
+  finish(kit.fit === 'leggings' ? { ...FABRICS.soft, size: 0.0016, shine: 0.2, fuzz: 0.05 } : FABRICS[kit.weft] || FABRICS.shell, kit.legSoft, kit.legShine, kit.legFolds),
 ]
 
 // The height of the threads at `p`, counted in threads, from 0 to 1.

@@ -48,17 +48,17 @@ export const FACES = {
 }
 
 // ---- Expressions, see mood.js ----
-/** What a face can do, each from 0 to 1. */
-export const UNITS = ['smile', 'grin', 'cheeks', 'frown', 'press', 'open', 'browsUp', 'browsInner', 'browsDown', 'eyesWide', 'eyesNarrow', 'sneer']
+/** What a face can do, each from 0 to 1. The last two are of the eyes alone, and move no skin around them. */
+export const UNITS = ['smile', 'grin', 'cheeks', 'frown', 'press', 'open', 'browsUp', 'browsInner', 'browsDown', 'eyesWide', 'eyesNarrow', 'sneer', 'lidsDown', 'lookDown']
 /** Expressions, by name: [label, how much of each movement]. */
 export const MOODS = {
   relaxed: ['Relaxed', {}],
-  smile: ['Smile', { smile: 0.9, cheeks: 0.45 }],
-  grin: ['Big smile', { grin: 0.95, cheeks: 1, eyesNarrow: 0.18 }],
-  laugh: ['Laugh', { grin: 1.05, open: 0.34, cheeks: 1.2, eyesNarrow: 0.42 }],
-  frown: ['Frown', { frown: 0.72, browsDown: 0.45 }],
-  sad: ['Sad', { frown: 0.62, browsInner: 1, eyesNarrow: 0.25 }],
+  smile: ['Smile', { smile: 0.9, cheeks: 0.5, eyesNarrow: 0.12 }],
+  grin: ['Big smile', { grin: 0.95, cheeks: 1, eyesNarrow: 0.3 }],
+  laugh: ['Laugh', { grin: 1.05, open: 0.34, cheeks: 1.2, eyesNarrow: 0.62, lidsDown: 0.2 }],
+  frown: ['Frown', { frown: 0.72, browsDown: 0.5, eyesNarrow: 0.35 }],
+  sad: ['Sad', { frown: 0.62, browsInner: 1, eyesNarrow: 0.12, lidsDown: 0.45, lookDown: 0.7 }],
   surprise: ['Surprise', { open: 0.5, browsUp: 1, browsInner: 0.3, eyesWide: 1 }],
-  brows: ['Raised brows', { browsUp: 1, eyesWide: 0.3 }],
-  angry: ['Angry', { browsDown: 1, sneer: 0.6, press: 0.5, frown: 0.25, eyesNarrow: 0.4 }],
+  brows: ['Raised brows', { browsUp: 1, eyesWide: 0.45 }],
+  angry: ['Angry', { browsDown: 1, sneer: 0.6, press: 0.5, frown: 0.25, eyesNarrow: 0.75, eyesWide: 0.4 }],
 }

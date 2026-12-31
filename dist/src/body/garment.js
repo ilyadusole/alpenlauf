@@ -15,7 +15,7 @@ const CELL = 0.03, TIGHT = 0.012, FREE = 0.05 // up to how far off the skin clot
 const MANY = 24, ROUNDS = 14, MOST = 60000 // points of the skin that one of the cloth holds on to, rounds of evening that out, and points of a garment
 const LEAST = 0.002, CLEAR = 0.005 // cloth stays at least so far off the skin, and what was that far off when it was made stays so
 const THICK = 0.01 // how far apart the two sides of cloth can be
-const CLOSER = 0.008 // over underwear, see ahead() in cords.js
+const CLOSER = 0.0095 // over underwear, see ahead() in cords.js
 
 // ---- The closest point of the skin ----
 const tri = new T.Triangle(), at = new T.Vector3(), hit = new T.Vector3(), bary = new T.Vector3(), up = new T.Vector3()
