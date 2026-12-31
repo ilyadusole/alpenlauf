@@ -12,7 +12,7 @@ import { settle, stuffs } from './fabric.js'
 import { baked } from './hang.js'
 import { beneath } from './body/beneath.js'
 import { reach, sleeve, hemline, bare, COVER, cropped, thermals, sockTop, warmTop, BELT, waistline, tucked } from './look.js'
-import { blur, facing, refine, raise, legFolds, topFolds, down, slouch } from './folds.js'
+import { blur, facing, refine, raise, legFolds, topFolds, flutes, down, slouch } from './folds.js'
 import { clamp, smooth, mix, min, max, abs, hypot, sin, cos, atan2, noise } from './math.js'
 
 const DOWN = new T.Vector3(0, -1, 0), ACROSS = new T.Vector3(1, 0, 0), ANKLE = 0.1
@@ -167,7 +167,7 @@ function span(Q, list, share = 0.94) {
 // `inside(i, rest, limb)` is how far a point is inside of the garment, in metres, and below 0 outside. `off(i)`: how far the cloth is off the
 // skin, `least` of it however much it is evened out, in `rounds`. With `stuff` (see fabric.js) it then hangs from where it is `held`.
 // `sleeved`: `along` is how far down the arm and not the leg. `folds(rest, along, seam)`: how far it bulges out (m), in `fine` rounds of finer cloth.
-function garment(s, kind, { inside, off, least, rounds, hem = 0.7, stuff, held, bridge, follow, close, sleeved, folds, fine = 0, loose, across, supple = 0 }) {
+function garment(s, kind, { inside, off, least, rounds, hem = 0.7, stuff, held, bridge, follow, close, sleeved, folds, flute, fine = 0, loose, across, supple = 0 }) {
   const { P, N, near, index, n } = s, at = s.rest.slice(), far = s.limb.slice(), from = new Float32Array(n).fill(-1), Q = new Float32Array(P.subarray(0, n * 3)), used = []
   for (const i of new Set(index)) {
     from[i] = inside(i, s.rest, s.limb)
@@ -310,6 +310,7 @@ function garment(s, kind, { inside, off, least, rounds, hem = 0.7, stuff, held, 
     delete m.sides
   }
   if (net) (m.net = net), (m.hung = hung), delete net.hung
+  if (flute) for (let i = 0; i < m.position.length / 3; i++) flute([m.rest[i * 3], m.rest[i * 3 + 1], m.rest[i * 3 + 2]], m.wear[i * 4 + 1]).forEach((v, c) => (m.position[i * 3 + c] += v))
   // Folds end at the hem, which is sewn.
   return raise(m, (i) => folds([m.rest[i * 3], m.rest[i * 3 + 1], m.rest[i * 3 + 2]], m.wear[i * 4 + 1], m.wear[i * 4 + 2]) * smooth(0, 0.016, m.wear[i * 4 + 3]))
 }
@@ -493,10 +494,10 @@ function cowl(s, body, scarf, fine) {
 }
 // The neckline and the armholes of a tank top, which leave its straps.
 const scoop = (x, y, z) => min(0.143 - abs(x) + 1.5 * max(0, 1.31 - y), mix(z > 0 ? 1.33 - 0.25 * z : 1.375, 1.5, smooth(0.052, 0.085, abs(x))) - y)
-// How far down a leg bottoms go at this place. Very short ones are cut higher at the sides than between the legs and behind.
+// How far down a leg bottoms go at this place. The hem of very short ones runs straight up from between the legs to the seam at the side.
 function legEnd(kit, x, z) {
-  const end = reach(kit), more = max(0, 0.1 - end)
-  return end + smooth(0.22, 0.1, end) * max((0.09 + more) * smooth(0.13, 0.05, abs(x)), (0.05 + more) * smooth(0.02, -0.05, z))
+  const end = reach(kit), low = max(end, z < 0 ? 0.21 : 0.19), across = clamp((abs(x) - 0.03) / 0.15, 0, 1.15)
+  return mix(end, mix(low, end + 0.012 * smooth(0.02, -0.03, z), across), smooth(0.25, 0.15, end))
 }
 /** `kit` with how short a top can be on this body and still cover the chest: see COVER in look.js. */
 export function measured(body, kit) {
@@ -564,10 +565,10 @@ function cutters(body, kit, fine) {
     inside: (i, rest, limb) => (arm(i) ? -1 : min(waist - rest[i * 3 + 1], leg(i, rest, limb))),
     stuff: pants, held: (i) => max(smooth(top - 0.1, top - 0.04, rest[i * 3 + 1]), 0.22 * roomy, boots ? smooth(0.74, 0.84, limb[i * 3 + 1]) : 0),
     // It sways about as far as it is wide, but not where it is held: at the waist and on the boots.
-    loose: { give: 1 - pants.stiff, under: 0, skin: (i) => max(boots ? 0.014 : 0.0195, over(i)), much: (i, slack) => (1 - max(smooth(top - 0.13, top - 0.04, rest[i * 3 + 1]), boots ? smooth(0.7, 0.86, limb[i * 3 + 1]) : 0)) * (0.3 + 0.7 * smooth(0, 0.2, limb[i * 3 + 1])) * min(0.08 + 0.05 * roomy, 0.004 + slack * 1.1 + (boots ? 0 : 0.02 * smooth(end - 0.25, end, limb[i * 3 + 1]))) },
+    loose: { give: shorts ? min(1.15, 1.2 - 0.5 * pants.stiff + 0.2 * roomy) : 1 - pants.stiff, under: 0, skin: (i) => max(boots ? 0.014 : 0.0195, over(i)), much: (i, slack) => (1 - max(smooth(top - 0.13, top - 0.04, rest[i * 3 + 1]), boots ? smooth(0.7, 0.86, limb[i * 3 + 1]) : 0)) * (0.3 + 0.7 * smooth(0, 0.2, limb[i * 3 + 1])) * min(0.08 + 0.05 * roomy, 0.004 + slack * 1.1 + (boots ? 0 : (shorts ? 0.05 : 0.02) * smooth(end - 0.25, end, limb[i * 3 + 1]))) },
     // Close at the waist, and straight down over the boots.
     off: legs, least: (i) => max(over(i), min(legs(i), max(shirt(i), close, tube(i) - 0.004))), rounds: 8,
-    fine, folds: (r, t) => legFolds(r, t, { end, boots, much: 1.7 * pants.crease, room: kit.legRoom }),
+    fine, folds: (r, t) => legFolds(r, t, { end, boots, much: 1.7 * pants.crease, room: kit.legRoom }), flute: roomy && ((r, t) => flutes(r, t, { end, wide: roomy })),
   }), fine > 1 && !boots, 1.5e-4),
   socks: () => clear(body, 0.0022, garment(s, SOCKS, {
     inside: (i, rest, limb) => (arm(i) ? -1 : min(limb[i * 3 + 1] - sockTop(kit), 0.97 - limb[i * 3 + 1]) * LEG),

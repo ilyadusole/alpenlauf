@@ -108,7 +108,7 @@ export class Net {
     const gust = this.gusts ? min(5, blow) * (1.5 * sin(t * 2.6) + 0.8 * sin(t * 6.1 + 1)) : 0
     for (let i = 0; i < n; i++) {
       if (free[i] < 0.0005) continue
-      const o = i * 3, soft = give[i], slow = exp(-(9 - 5 * soft) * h), back = 1 - exp(-(9 - 7 * soft) * h), flap = blow * (0.4 + soft) * sin(t * 31 + goal[o + 1] * 38 + goal[o] * 21) * sin(t * 19 + goal[o + 2] * 27 - goal[o + 1] * 16)
+      const o = i * 3, soft = give[i], slow = exp(-(9 - 5 * soft) * h), back = 1 - exp(-(9 - 7 * soft) * h), flap = blow * soft * soft * 1.6 * sin(t * 9 + goal[o + 1] * 24 + goal[o] * 19 - goal[o + 2] * 15) + blow * (0.4 + soft) * sin(t * 31 + goal[o + 1] * 38 + goal[o] * 21) * sin(t * 19 + goal[o + 2] * 27 - goal[o + 1] * 16)
       for (let c = 0; c < 3; c++) {
         const k = o + c, way = (goal[k] - last[k]) * part, here = last[k] + (goal[k] - last[k]) * share, v = at[k] - before[k]
         before[k] = at[k]
