@@ -54,6 +54,8 @@ export function sewn(pieces, bones = 4, thighs = [], skirt = null) {
   }
 }
 
+const DEEP = [0.55, 0.95] // how far from the middle of a thigh, next to how thick it is, cloth is held, and where it is free
+const BENT = 0.6 // and how much further that goes with a bent hip
 const STEP = 1 / 55, ROUNDS = 3, G = 9.8 // the longest step (s), how often the threads are gone through in one, and how heavy cloth is (m/s²)
 export class Net {
   constructor(net) {
@@ -62,7 +64,10 @@ export class Net {
     this.links = new Map([...this.below].map((i) => [i, []]))
     for (let j = 0; j < this.threads.length; j += 2) for (const [a, b] of [[j, j + 1], [j + 1, j]]) if (this.links.has(this.threads[b])) this.links.get(this.threads[a])?.push(this.threads[b])
     this.tick = 0
-    Object.assign(this, { at: room(), before: room(), goal: room(), last: room(), up: room(), fall: room(), flat: room(), bent: room(), turn: new Float32Array(n * 9), way: new Float32Array(n * 6), ready: false, time: 0, gusts: true })
+    // The highest point of the end of a top goes with the belly.
+    this.waist = 3 * this.above.reduce((m, i) => (this.position[i * 3 + 1] > this.position[m * 3 + 1] ? i : m), this.above[0] || 0)
+    this.held = new Float32Array(n).fill(1)
+    Object.assign(this, { at: room(), before: room(), goal: room(), last: room(), up: room(), fall: room(), flat: room(), bent: room(), many: new Float32Array(n), turn: new Float32Array(n * 9), way: new Float32Array(n * 6), ready: false, time: 0, gusts: true })
   }
   // Where skinning puts the net. `bones` are matrices, one after the other.
   #place(bones) {
@@ -100,10 +105,30 @@ export class Net {
       const time = min(dt, 0.05), many = ceil(time / STEP), h = time / many
       for (let k = 1; k <= many; k++) this.#move(h, k / many, 1 / many, bones, pull, blow)
     }
+    if (dt) this.#calm(), this.#calm()
     this.#told()
   }
+  // Where a knee or a hip squashes the cloth, single points of it end up on the wrong side of those around them. This evens out how far they went.
+  #calm() {
+    const { at, goal, threads, n, flat, free, many, up, room } = this
+    flat.fill(0)
+    many.fill(0)
+    for (let j = 0; j < threads.length; j += 2) {
+      const a = threads[j], b = threads[j + 1], p = a * 3, q = b * 3
+      many[a]++, many[b]++
+      flat[p] += at[q] - goal[q], flat[p + 1] += at[q + 1] - goal[q + 1], flat[p + 2] += at[q + 2] - goal[q + 2]
+      flat[q] += at[p] - goal[p], flat[q + 1] += at[p + 1] - goal[p + 1], flat[q + 2] += at[p + 2] - goal[p + 2]
+    }
+    for (let i = 0; i < n; i++) {
+      if (!many[i] || free[i] < 0.0005) continue
+      const o = i * 3
+      for (let k = o; k < o + 3; k++) at[k] += (goal[k] + flat[k] / many[i] - at[k]) * 0.75
+      const inside = -room[i] - ((at[o] - goal[o]) * up[o] + (at[o + 1] - goal[o + 1]) * up[o + 1] + (at[o + 2] - goal[o + 2]) * up[o + 2])
+      if (inside > 0) at[o] += up[o] * inside, at[o + 1] += up[o + 1] * inside, at[o + 2] += up[o + 2] * inside
+    }
+  }
   #move(h, share, part, bones, pull, blow) {
-    const { n, at, before, goal, last, up, fall, free, room, give, threads, long, bends, wide } = this, [px, py, pz] = pull, t = (this.time += h), hh = h * h
+    const { n, at, before, goal, last, up, fall, free, room, give, held, threads, long, bends, wide } = this, [px, py, pz] = pull, t = (this.time += h), hh = h * h
     // Gusts throw soft cloth from side to side.
     const gust = this.gusts ? min(5, blow) * (1.5 * sin(t * 2.6) + 0.8 * sin(t * 6.1 + 1)) : 0
     for (let i = 0; i < n; i++) {
@@ -131,7 +156,7 @@ export class Net {
         at[a] += x * s, at[a + 1] += y * s, at[a + 2] += z * s, at[b] -= x * r, at[b + 1] -= y * r, at[b + 2] -= z * r
       }
       for (let i = 0; i < n; i++) {
-        const o = i * 3, most = free[i], gx = last[o] + (goal[o] - last[o]) * share, gy = last[o + 1] + (goal[o + 1] - last[o + 1]) * share, gz = last[o + 2] + (goal[o + 2] - last[o + 2]) * share
+        const o = i * 3, most = free[i] * held[i], gx = last[o] + (goal[o] - last[o]) * share, gy = last[o + 1] + (goal[o + 1] - last[o + 1]) * share, gz = last[o + 2] + (goal[o + 2] - last[o + 2]) * share
         if (most < 0.0005) {
           at[o] = gx, at[o + 1] = gy, at[o + 2] = gz
           continue
@@ -149,23 +174,28 @@ export class Net {
   }
   // A hem is sewn: it bends less than the rest, so what moves a point of it moves those beside it as well.
   #hem() {
-    const { at, goal, hems } = this
+    const { at, goal, held, hems } = this
     for (let round = 0; round < 3; round++) for (let k = 0; k < hems.length; k += 3) {
       const i = hems[k] * 3, a = hems[k + 1] * 3, b = hems[k + 2] * 3
-      for (let c = 0; c < 3; c++) at[i + c] += (goal[i + c] + (at[a + c] - goal[a + c] + at[b + c] - goal[b + c]) / 2 - at[i + c]) * 0.5
+      for (let c = 0; c < 3; c++) at[i + c] += (goal[i + c] + ((at[a + c] - goal[a + c] + at[b + c] - goal[b + c]) / 2) * held[hems[k]] - at[i + c]) * 0.5
     }
   }
-  // A raised thigh lifts the end of a top.
+  // A raised thigh lifts the end of a top. In a deep tuck, what would be far inside of it is held between belly and thigh, and stays there.
   #lift(bones) {
-    const { at, above, rods, off } = this
+    const { at, goal, fall, above, rods, off, held, waist } = this, [fx, fy, fz] = [fall[waist], fall[waist + 1], fall[waist + 2]]
+    held.fill(1)
     for (const [bone, ax, ay, az, bx, by, bz, thick, thin] of rods) {
       const m = bone * 16, on = (x, y, z, c) => bones[m + c] * x + bones[m + 4 + c] * y + bones[m + 8 + c] * z + bones[m + 12 + c]
       const px = on(ax, ay, az, 0), py = on(ax, ay, az, 1), pz = on(ax, ay, az, 2), dx = on(bx, by, bz, 0) - px, dy = on(bx, by, bz, 1) - py, dz = on(bx, by, bz, 2) - pz, l = dx * dx + dy * dy + dz * dz
+      // How far the hip is bent: the thigh goes on from the belly, or right across it. A skirt leaves no crease there, and lifts the top.
+      const bent = this.below.length && BENT * smooth(0.6, 0.15, -(dx * fx + dy * fy + dz * fz) / (sqrt(l) * G))
       for (let k = 0; k < above.length; k++) {
         const o = above[k] * 3, x = at[o] - px, y = at[o + 1] - py, z = at[o + 2] - pz, t = (x * dx + y * dy + z * dz) / l
         if (t < 0 || t > 1) continue
-        const u = x - dx * t, v = y - dy * t, w = z - dz * t, far = sqrt(u * u + v * v + w * w) || 1e-6, r = (thick + (thin - thick) * clamp((t - 0.23) / 0.25)) * 0.9 * smooth(-0.05, 0.12, t) * (0.6 + 0.4 * off[k])
-        if (far < r) at[o] += (u / far) * (r - far), at[o + 1] += (v / far) * (r - far), at[o + 2] += (w / far) * (r - far)
+        const u = x - dx * t, v = y - dy * t, w = z - dz * t, far = sqrt(u * u + v * v + w * w) || 1e-6, full = (thick + (thin - thick) * clamp((t - 0.23) / 0.25)) * 0.9, r = full * smooth(-0.05, 0.12, t) * (0.6 + 0.4 * off[k])
+        const X = goal[o] - px, Y = goal[o + 1] - py, Z = goal[o + 2] - pz, T = clamp((X * dx + Y * dy + Z * dz) / l), much = smooth(DEEP[0] + bent, DEEP[1] + bent, hypot(X - dx * T, Y - dy * T, Z - dz * T) / full)
+        held[above[k]] = min(held[above[k]], much)
+        if (far < r) at[o] += (u / far) * (r - far) * much, at[o + 1] += (v / far) * (r - far) * much, at[o + 2] += (w / far) * (r - far) * much
       }
     }
   }
@@ -191,7 +221,7 @@ export class Net {
   }
   // Lying on it point by point leaves it bumpy. This evens it out.
   #iron() {
-    const { at, goal, above, beside, sides, even } = this
+    const { at, goal, held, above, beside, sides, even } = this
     for (let k = 0, j = 0; k < above.length; k++) {
       let x = 0, y = 0, z = 0
       for (const end = j + sides[k]; j < end; j++) {
@@ -202,16 +232,16 @@ export class Net {
     }
     for (let k = 0; k < above.length; k++) for (let c = 0; c < 3; c++) {
       const o = above[k] * 3 + c
-      at[o] += (goal[o] + even[k * 3 + c] - at[o]) * 0.65
+      at[o] += (goal[o] + even[k * 3 + c] * held[above[k]] - at[o]) * 0.65
     }
   }
   // Keeps it outside of that.
   #above() {
-    const { at, up, above, on, off } = this, OFF = 0.013 // creases in the bottoms are about as high
+    const { at, up, above, on, off, held } = this, OFF = 0.013 // creases in the bottoms are about as high
     if (!this.below.length) return
     for (let k = 0; k < above.length; k++) {
       // It comes out over their waistband little by little, or there would be a step.
-      const o = above[k] * 3, b = on[k] * 3, out = smooth(0, 0.8, off[k]), lack = OFF * off[k] - (at[o] - at[b]) * up[b] - (at[o + 1] - at[b + 1]) * up[b + 1] - (at[o + 2] - at[b + 2]) * up[b + 2]
+      const o = above[k] * 3, b = on[k] * 3, out = smooth(0, 0.8, off[k]) * held[above[k]], lack = OFF * off[k] - (at[o] - at[b]) * up[b] - (at[o + 1] - at[b + 1]) * up[b + 1] - (at[o + 2] - at[b + 2]) * up[b + 2]
       // Within a crease of the bottoms, or far inside of them, that would be the wrong way.
       if (lack > 0 && lack < 0.045 && up[o] * up[b] + up[o + 1] * up[b + 1] + up[o + 2] * up[b + 2] > 0.35) at[o] += up[b] * lack * out, at[o + 1] += up[b + 1] * lack * out, at[o + 2] += up[b + 2] * lack * out
     }

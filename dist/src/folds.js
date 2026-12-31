@@ -89,10 +89,10 @@ function share({ bone, hold }, a, b, B, H, i) {
 
 // ---- Folds, all from 0 in the hollow to 1 on the back of a fold ----
 const bump = (x, at, wide) => exp(-(((x - at) / wide) ** 2)), wild = (x, y, k) => noise(x, y, k)
-// Rolls across `v`, with narrow hollows, as in cloth that is pushed together. They wander, and end somewhere along `u`.
+// Rolls across `v`, as in cloth that is pushed together. Its hollows are narrower than its backs, but not so that the mesh has only single points in them. They wander, and end somewhere along `u`.
 const rolls = (u, v, k) => {
-  const at = v + 0.55 * wild(u * 0.5, v * 0.3, k) + 0.25 * wild(u * 1.1, v * 0.6, k + 1), s = abs(sin(PI * at)), n = 0.5 + 0.5 * wild(u * 0.7, v * 0.45, k + 2)
-  return mix(0.75, sqrt(s) * (2 - sqrt(s)), smooth(0.2, 0.62, n))
+  const at = v + 0.55 * wild(u * 0.5, v * 0.3, k) + 0.25 * wild(u * 1.1, v * 0.6, k + 1), s = min(1, sqrt(sin(PI * at) ** 2 + 0.03)), n = 0.5 + 0.5 * wild(u * 0.7, v * 0.45, k + 2)
+  return mix(0.75, s * (1.35 - 0.35 * s), smooth(0.2, 0.62, n))
 }
 // Ridges that stand off cloth that is pulled: narrow backs, wide hollows.
 const pulls = (u, v, k) => {
@@ -105,12 +105,12 @@ export function legFolds([x, y, z], t, { end, boots, much, room = 0 }) {
   const axis = mix(0.1, 0.179, t), side = abs(x) - axis, k = x < 0 ? 40 : 10, turn = atan2(side, z - 0.012), around = turn * 0.085, back = smooth(0.5, -0.6, cos(turn)), inner = smooth(0.2, -0.8, sin(turn)), down = t * 0.8, wide = 1 + 0.6 * max(0, room)
   let h = 0
   // Over the boot, slanting from the shin to the heel.
-  if (boots) h += 0.0085 * wide * smooth(end - 0.24, end - 0.08, t) * smooth(end + 0.005, end - 0.03, t) * (rolls(around * 9, (down + 0.02 * cos(turn - 0.6)) / 0.047, k) - 0.6)
+  if (boots) h += 0.0085 * wide * smooth(end - 0.24, end - 0.08, t) * smooth(end + 0.005, end - 0.03, t) * (rolls(around * 9, (down + 0.02 * cos(turn - 0.6)) / 0.056, k) - 0.6)
   h += 0.0075 * wide * bump(t, 0.5, 0.1) * (0.25 + 0.75 * back) * (rolls(around * 10, (down - 0.014 * cos(turn)) / 0.036, k + 4) - 0.6)
   // From between the legs over the thigh.
   h += 0.006 * smooth(0.34, 0.06, t) * smooth(1.0, 0.93, y) * (0.35 + 0.65 * max(inner, back * 0.6)) * pulls(around * 8, (y * 0.8 - abs(x) * 0.95 + 0.25 * z) / 0.05, k + 8)
-  // And long ones down the leg.
-  h += 0.0055 * wide * smooth(0.02, 0.2, t) * (pulls(down * 4, (around + down * 0.09) / 0.075, k + 12) - 0.25)
+  // And long ones down the leg, as far as the rolls over the boot: where both cross, they would leave a row of dimples.
+  h += 0.0055 * wide * smooth(0.02, 0.2, t) * (boots ? smooth(end - 0.12, end - 0.26, t) : 1) * (pulls(down * 4, (around + down * 0.09) / 0.075, k + 12) - 0.25)
   return h * much
 }
 /** The same for a top: `arm` above 0 is a sleeve and `t` how far down it, `hem` and `cuff` are where both end. */

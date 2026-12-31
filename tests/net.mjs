@@ -76,6 +76,13 @@ const lap = [[1, [0.05, 0.9, 0], [0.05, 0.5, 0]]], raised = [...bones(), 1, 0, 0
   return Math.max(...Array.from({ length: n.n }, (_, i) => Math.hypot(...[0, 1, 2].map((c) => n.at[i * 3 + c] - n.goal[i * 3 + c]))))
 })
 assert.ok(lifted > bare + 0.01, 'a top lies over a skirt')
+// Over trousers there is a crease between belly and thigh: what would be deep in it is held there, and is not pushed out over the thigh.
+const pressed = [[...bones(), ...bones()], raised].map((pose) => {
+  const n = new Net(sewn([tube(0.11, { over: -1, low: 0.4, high: 0.88, free: 0 }), tube(0.12, { over: 1, low: 0.7, high: 1.1, free: 0.12 })], 4, lap))
+  run(n, () => pose, 1)
+  return Math.min(...Array.from(n.above, (i) => n.held[i]))
+})
+assert.ok(pressed[1] < 0.2 && pressed[1] < pressed[0] + 1e-6, `what is in the crease is held: ${pressed}`)
 
 // The end of a top stays over the bottoms, also when it is blown against them.
 const both = new Net(sewn([tube(0.15, { over: -1, low: 0.2, high: 0.8, free: 0.03 }), tube(0.158, { over: 1, low: 0.5, high: 1.1, free: 0.06 })]))
