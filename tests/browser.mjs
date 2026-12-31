@@ -1409,6 +1409,7 @@ const tests = [
       await page.waitForFunction(() => lauftal.room, null, { timeout: 60000 })
     }
     const closed = () => page.waitForFunction(() => !document.getElementById('designer').open && !lauftal.room, null, { timeout: 60000 })
+    assert.equal(await page.locator('#version').innerText(), 'Build dev', 'the start page says which build it is')
     await open('#dressing')
     const seen = await page.evaluate(async () => {
       const room = lauftal.room, by = {}, q = (s) => [...document.querySelectorAll('#designer ' + s)], tap = (s, text) => q(s).find((b) => b.textContent.trim() === text).click()

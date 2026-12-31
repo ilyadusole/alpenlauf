@@ -46,6 +46,7 @@ kbd { font: inherit; font-size: 14px; display: inline-block; min-width: 26px; pa
 /* Start screen */
 #lobby { position: fixed; left: var(--l); right: var(--r); bottom: calc(var(--b) + 6px); display: none; gap: 13px; max-width: 760px; z-index: 2 }
 [data-mode=lobby] #lobby { display: grid }
+#version { position: fixed; top: calc(env(safe-area-inset-top) + 10px); right: var(--r); z-index: 10; font-size: 14px; color: #fff; text-shadow: 0 1px 6px #0f2a43; pointer-events: none; user-select: text } [data-mode]:not([data-mode=lobby]) #version { display: none }
 [data-mode=lobby]::after { content: ""; position: fixed; inset: 45% 0 0; background: linear-gradient(#0f2a4300, #0f2a43b8); pointer-events: none }
 #lobby h1 { font-size: clamp(64px, 12.5vw, 138px); color: #fff; margin-left: -.03em; text-shadow: 0 3px 34px #0f2a4366 }
 #lobby p { color: #fff; font-size: 19px; text-shadow: 0 1px 10px #0f2a43b0 }

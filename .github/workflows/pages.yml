@@ -1,7 +1,7 @@
 name: Deploy to GitHub Pages
 
 # Pull requests and pushes to main are tested. A push to main that passes is stamped with its commit
-# hash and published. The hash is shown as the build number at the bottom of the pause menu.
+# hash and published. The hash is shown as the build number on the start page and at the bottom of the pause menu.
 # Started by hand on another branch, it only runs the tests.
 #
 # The actions are pinned to exact commits, so nobody can change what runs here by moving a tag.

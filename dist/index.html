@@ -29,6 +29,8 @@
       <button id="retry" class="sign" hidden>Try again</button>
     </div>
 
+    <p id="version">Build <span></span></p>
+
     <main id="lobby">
       <h1>Alpenlauf</h1>
       <p>Four mountains, one village. Pick a top and ski down.</p>
@@ -174,7 +176,7 @@
       </div>
     </dialog>
     <script>
-      document.getElementById('build').textContent = document.querySelector('meta[name=build]').content
+      for (const e of document.querySelectorAll('#build, #version span')) e.textContent = document.querySelector('meta[name=build]').content
     </script>
     <script>
       // A page kept from before an update asks for code that is gone. Fetch the page anew, once.
