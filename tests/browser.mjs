@@ -1469,6 +1469,28 @@ const tests = [
         if ((sock.position[v * 3] - skin.position.getX(best)) * skin.normal.getX(best) + (sock.position[v * 3 + 1] - skin.position.getY(best)) * skin.normal.getY(best) + (sock.position[v * 3 + 2] - skin.position.getZ(best)) * skin.normal.getZ(best) < 0) below++
       }
       const socks = [all, below]
+      // The straps on them end on the sock, two on each leg, and lie on the skin and not in it, on any body.
+      const straps = await (async () => {
+        const { cloth, measured } = await import('./src/tailor.js'), { DEFAULTS } = await import('./src/body/body.js'), out = []
+        for (const set of [{}, { fat: 54 }, { fat: 14, legLength: 1 }]) for (const fit of ['shorts', 'leggings']) {
+          room.body.set({ ...DEFAULTS, ...set })
+          room.body.cutOut = null
+          const kit = measured(room.body, { ...room.look.kit, fit, cut: 'none', socks: 'plain', sockHigh: 0.7, sockHold: 'straps', under: 'thermals', tights: 'bare' }), [g] = cloth(room.body, kit, (n) => n === 'garter'), { position: { array: P }, normal: { array: N } } = room.body.mesh.geometry.attributes
+          let clips = 0, under = 0, many = 0, belt = 0
+          for (let i = 0; i < g.position.length / 3; i++) {
+            if (g.wear[i * 4 + 2] !== 0) continue
+            if (g.wear[i * 4 + 1] === 1) belt++
+            else if (g.wear[i * 4 + 1] === 0) clips++
+            let near = 9, on = 0
+            for (let v = 0; v < P.length / 3; v++) { const d = (P[v * 3] - g.position[i * 3]) ** 2 + (P[v * 3 + 1] - g.position[i * 3 + 1]) ** 2 + (P[v * 3 + 2] - g.position[i * 3 + 2]) ** 2; if (d < near) (near = d), (on = v) }
+            many++, (under += near > 0.025 ** 2 || [0, 1, 2].reduce((sum, c) => sum + (g.position[i * 3 + c] - P[on * 3 + c]) * N[on * 3 + c], 0) < 0)
+          }
+          out.push([clips, under === 0, many > 100, belt > 0, g.position.every(Number.isFinite)].join())
+        }
+        room.body.set({ ...DEFAULTS, ...room.look.body })
+        room.body.cutOut = null
+        return out
+      })()
       // A skirt and shorts hang from the waist, also in a tuck, and there is one for the mountain.
       room.go('outfit', 'trousers')
       const skirts = []
@@ -1575,7 +1597,7 @@ const tests = [
         poses[b] = [room.stance.much, ...room.stance.body.bone.Hips.position.toArray(), ...room.stance.body.bone.LeftLeg.quaternion.toArray()].every(Number.isFinite)
       }
       tap('[data-is=poses] button', 'Stand')
-      return { by, hidden, retro, back, plain, usual, baggy, poses, legs, covers, socks, skirts, covered, under: room.look.kit.under, gl: room.renderer.getContext().getError() }
+      return { straps, by, hidden, retro, back, plain, usual, baggy, poses, legs, covers, socks, skirts, covered, under: room.look.kit.under, gl: room.renderer.getContext().getError() }
     })
     // Five taps on the light and then five on the underlayers show the rest of them. Fewer do not, nor does either alone.
     const spot = (name) => page.locator('#designer [data-is=places] button', { hasText: name }), light = page.locator('#designer [data-is=light]')
@@ -1616,6 +1638,7 @@ const tests = [
     for (const [name, [controls, nameless, triangles]] of Object.entries(seen.by)) assert.ok((controls > 0 || name === 'Outfit Socks') && nameless === 0 && triangles > 5000, `${name}: ${controls}, ${nameless}, ${triangles}`)
     assert.equal(Object.keys(seen.by).length, 24)
     assert.deepEqual([seen.legs, seen.covers], [true, Array(30).fill(true)], 'socks, leg warmers, and tops that cover')
+    assert.deepEqual(seen.straps, Array(3).fill(['4,true,true,false,true', '4,true,true,true,true']).flat(), 'straps')
     assert.ok(seen.socks[0] > 500 && seen.socks[1] < seen.socks[0] * 0.01, `${seen.socks[1]} of ${seen.socks[0]} points of the socks are under the skin`)
     assert.deepEqual(seen.skirts, Array(26).fill(true), 'skirts and hems')
     assert.deepEqual(seen.covered, [0, false, false, false], 'a bikini under a T-shirt')

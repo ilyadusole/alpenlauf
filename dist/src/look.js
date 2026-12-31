@@ -54,6 +54,7 @@ export const CHOICES = {
   weft: ['Fabric', { shell: 'Hardshell', soft: 'Softshell', satin: 'Satin', silk: 'Silk', wool: 'Wool', denim: 'Denim', cord: 'Corduroy', mesh: 'Mesh', ripstop: 'Ripstop nylon' }],
   legs: ['Pattern', { plain: 'Plain', stripe: 'Side stripe', knees: 'Knee panels', check: 'Tartan', sides: 'Side panels' }],
   socks: ['Socks', { none: 'None', plain: 'Plain', tops: 'Striped tops', rings: 'Striped' }],
+  sockHold: ['Held up by', { none: 'Themselves', straps: 'Belt and straps' }],
   calves: ['Over them', { none: 'Nothing', warmers: 'Leg warmers' }],
   head: ['Headwear', { helmet: 'Helmet', visor: 'Visor helmet', beanie: 'Bobble hat', headband: 'Headband', none: 'Bare head' }],
   eyewear: ['Eyes', { goggles: 'Goggles', wide: 'Wide lens', shades: 'Sunglasses', none: 'Nothing' }],
@@ -151,6 +152,8 @@ export function reach(kit) {
 const from = (by, low, usual, high) => (by < 0 ? usual + (usual - low) * by : usual + (high - usual) * by)
 export const sockTop = ({ sockHigh = 0 }) => from(sockHigh, 0.76, 0.53, 0.19)
 export const warmTop = (kit) => Math.max(from(kit.warmHigh || 0, 0.72, 0.57, 0.3), kit.fit === 'leggings' ? 0 : reach(kit) + 0.03)
+/** Whether a belt with straps holds up the socks. They have to go over the knee for that. It is worn on top of leggings or thermals, or under shorts or a skirt. */
+export const strapped = (kit) => kit.sockHold === 'straps' && offers('sockHold', kit) && sockTop(kit) < 0.45
 /** Whether socks and leg warmers show with these bottoms. */
 export const bare = (kit) => hangs(kit) || kit.fit === 'leggings' || reach(kit) < 0.62
 /** How far down the arm a top goes: 0 is the shoulder, 0.5 the elbow, 1 the wrist. */
@@ -203,6 +206,7 @@ export function offers(k, kit, n) {
   if (k === 'pattern') return kit.cut !== 'none'
   if (k === 'weft' || k === 'legs') return kit.fit !== 'none'
   if (k === 'calves' || k === 'socks') return bare(kit)
+  if (k === 'sockHold') return bare(kit) && kit.socks !== 'none' && (kit.fit !== 'none' || kit.under === 'thermals')
   if (k === 'sockHigh') return bare(kit) && kit.socks !== 'none'
   if (k.startsWith('warm')) return bare(kit) && kit.calves === 'warmers'
   if (k.startsWith('lens')) return kit.eyewear !== 'none' || kit.head === 'visor'
@@ -220,7 +224,7 @@ export function offers(k, kit, n) {
 export const PLACES = {
   jacket: ['Top', ['cut', 'cloth', 'pattern', 'topPrint'], { jacket: 'Main', panel: 'Pattern', topInk: 'Print', trim: 'Edges' }, { at: 0.72, zoom: 1.75 }, 'top'],
   trousers: ['Bottoms', ['fit', 'cuffs', 'hem', 'sewn', 'sewnAt', 'weft', 'legs', 'legPrint'], { trousers: 'Main', stripe: 'Pattern', legInk: 'Print' }, { at: 0.36, zoom: 1.6, yaw: 0.9 }, 'legs'],
-  socks: ['Socks', ['socks', 'calves'], { sock: 'Socks', hoops: 'Stripes', warmers: 'Leg warmers' }, { at: 0.27, zoom: 1.9, yaw: 0.6 }, 'calf'],
+  socks: ['Socks', ['socks', 'sockHold', 'calves'], { sock: 'Socks', hoops: 'Stripes', straps: 'Straps', warmers: 'Leg warmers' }, { at: 0.27, zoom: 1.9, yaw: 0.6 }, 'calf'],
   head: ['Head', ['head', 'eyewear', 'neck'], { helmet: 'Headwear', band: 'Band', goggles: 'Lens', scarf: 'Neck' }, { at: 0.9, zoom: 4 }, 'lens'],
   gear: ['Gear', ['hands', 'back'], { glove: 'Hands', boots: 'Boots', buckle: 'Buckles', pack: 'Pack' }, { at: 0.5, zoom: 1.1, yaw: 2.4 }],
   skis: ['Skis', ['planks', 'sheet'], { skis: 'Skis', tips: 'Pattern', poles: 'Poles' }, { at: 0.5, zoom: 0.86, yaw: 0.95 }],
@@ -231,7 +235,7 @@ const FANCY = ['satin', 'silk', 'denim', 'cord', 'mesh']
 export const UNUSUAL = {
   jacket: { cut: ['tank', 'none'], cloth: FANCY, topLong: [-0.6, 1, 'shorter', 'longer'] },
   trousers: { fit: ['shorts', 'skirt', 'leggings', 'none'], weft: FANCY, legLong: [-0.4, 1, 'shorter', 'longer'] },
-  socks: { calves: ['warmers'], sockHigh: [-1, 0, 'ankle', 'knee'] },
+  socks: { sockHold: ['straps'], calves: ['warmers'], sockHigh: [-1, 0, 'ankle', 'knee'] },
 }
 const RARE = Object.assign({}, ...Object.values(UNUSUAL)), odd = (k, v) => (AMOUNT.includes(k) ? v < RARE[k][0] || v > RARE[k][1] : RARE[k].includes(v))
 /** Whether choice or amount `v` of `k` is one of those. */
@@ -251,7 +255,7 @@ const STYLES = { classic: {}, glacier: { pattern: 'yoke', legs: 'stripe', eyewea
 /** All of the clothes of a ready-made outfit. */
 export function ready(name) {
   const { name: _, skin, ...colours } = OUTFITS[name]
-  return { ...Object.fromEntries(AMOUNT.map((k) => [k, 0])), ...Object.fromEntries(Object.entries(CHOICES).map(([k, [, list]]) => [k, Object.keys(list)[0]])), stripe: colours.panel, warmers: colours.scarf, sock: colours.panel, hoops: colours.jacket, base: '#30343d', leggings: '#20262e', baseTrim: '#30343d', baseInk: '#fffaf2', topInk: '#fffaf2', legInk: '#fffaf2', ...colours, ...STYLES[name] }
+  return { ...Object.fromEntries(AMOUNT.map((k) => [k, 0])), ...Object.fromEntries(Object.entries(CHOICES).map(([k, [, list]]) => [k, Object.keys(list)[0]])), stripe: colours.panel, warmers: colours.scarf, sock: colours.panel, hoops: colours.jacket, straps: '#20262e', base: '#30343d', leggings: '#20262e', baseTrim: '#30343d', baseInk: '#fffaf2', topInk: '#fffaf2', legInk: '#fffaf2', ...colours, ...STYLES[name] }
 }
 const KIT = ready('classic')
 export const FRESH_FACE = { skin: '#d3a087', eyes: '#5b4030', lips: '', brows: 0.5, sheen: 0.6, pores: 0.5, rosy: 0.5, patchy: 0.5, freckles: 0.1, stubble: 0.4, hair: '#2e1f17', style: '' }

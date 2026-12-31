@@ -44,9 +44,9 @@ export function receding(material, u, share = 1) {
 }
 
 const which = (k, name) => Math.max(0, Object.keys(CHOICES[k][1]).indexOf(name))
-export const suitUniforms = () => ({ ...looseUniforms(), uPrint: { value: Array.from({ length: 3 }, () => new T.Vector2()) }, uInk: { value: Array.from({ length: 3 }, () => new T.Color()) }, uUnder: { value: 0.012 }, uFitted: { value: 0 }, uDye: { value: Array.from({ length: 11 }, () => new T.Color()) }, uCut: { value: new T.Vector4() }, uEnds: { value: new T.Vector4() }, uSock: { value: new T.Vector2() }, uLens: { value: new T.Vector2(...lens({})) }, uStuff: { value: [0, 1].map(() => new T.Vector4()) }, uTouch: { value: [0, 1].map(() => new T.Vector2()) } })
+export const suitUniforms = () => ({ ...looseUniforms(), uPrint: { value: Array.from({ length: 3 }, () => new T.Vector2()) }, uInk: { value: Array.from({ length: 3 }, () => new T.Color()) }, uUnder: { value: 0.012 }, uFitted: { value: 0 }, uDye: { value: Array.from({ length: 12 }, () => new T.Color()) }, uCut: { value: new T.Vector4() }, uEnds: { value: new T.Vector4() }, uSock: { value: new T.Vector2() }, uLens: { value: new T.Vector2(...lens({})) }, uStuff: { value: [0, 1].map(() => new T.Vector4()) }, uTouch: { value: [0, 1].map(() => new T.Vector2()) } })
 export function dye(u, kit) {
-  ;['jacket', 'panel', 'trim', 'trousers', 'stripe', 'glove', 'scarf', 'pack', 'warmers', 'sock', 'hoops'].forEach((k, i) => u.uDye.value[i].set(kit[k]))
+  ;['jacket', 'panel', 'trim', 'trousers', 'stripe', 'glove', 'scarf', 'pack', 'warmers', 'sock', 'hoops', 'straps'].forEach((k, i) => u.uDye.value[i].set(kit[k]))
   u.uCut.value.set(which('pattern', kit.pattern), which('legs', kit.legs), { puffer: 1, vest: 1, jumper: 2, tee: 3, tank: 5 }[kit.cut] ?? 0, kit.cut === 'none' ? 0 : 1)
   u.uEnds.value.set(hemline(kit), sleeve(kit), reach(kit), waistline(kit))
   u.uUnder.value = kit.fit === 'leggings' ? 0.027 : 0.012 // socks go over leggings
@@ -67,7 +67,7 @@ vec3 beneath(vec3 c) {
 }`
 export const SUIT = PRINTED + /* glsl */ `
 uniform vec2 uPrint[3]; uniform vec3 uInk[3]; uniform float uFitted;
-uniform vec3 uDye[11]; uniform vec4 uEnds; uniform vec2 uSock; uniform vec4 uCut, uStuff[2]; uniform vec2 uTouch[2];
+uniform vec3 uDye[12]; uniform vec4 uEnds; uniform vec2 uSock; uniform vec4 uCut, uStuff[2]; uniform vec2 uTouch[2];
 varying vec3 vRest; varying vec4 vWear;
 float suitNoise(vec3 p) {
   vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -104,6 +104,12 @@ vec3 tartan(vec3 a, vec3 b, vec2 p) {
 // The colour at this place, and in \`high\` how far the cloth bulges out there (m).
 vec3 suitColour(out float high) {
   vec3 r = vRest; float far = vWear.y, x = abs(r.x), end = uEnds.z; high = 0.0;
+  if (vWear.x > 8.5) {
+    // Elastic with a seam along both edges. Its clip is of metal, and so is the slide that sets how long it is.
+    float clip = max(within(-1.0, 0.026, far), within(0.085, 0.099, far)), hole = within(0.007, 0.019, far) * within(-0.55, 0.55, vWear.z), rib = 0.5 + 0.5 * sin(far * 2600.0);
+    high = 0.0003 * rib * (1.0 - clip) + 0.0012 * clip * (1.0 - hole);
+    return mix(uDye[11] * (0.86 + 0.14 * rib) * (1.0 - 0.25 * within(0.7, 0.8, abs(vWear.z))), mix(vec3(0.62, 0.65, 0.68), uDye[11] * 0.6, hole), clip);
+  }
   if (vWear.x > 7.5) {
     // Socks: three stripes below the elastic, or hoops all the way down.
     float d = (far - uSock.y) * 0.8; vec3 c = uDye[9];

@@ -12,12 +12,12 @@ import { settle, stuffs } from './fabric.js'
 import { baked } from './hang.js'
 import { beneath } from './body/beneath.js'
 import { CROTCH } from './body/cut.js'
-import { gathered, intoBoots, meant, hangs, shorts, reach, sleeve, hemline, bare, COVER, cropped, thermals, sockTop, warmTop, BELT, waistline, tucked } from './look.js'
+import { gathered, intoBoots, meant, hangs, shorts, reach, sleeve, hemline, bare, COVER, cropped, thermals, sockTop, warmTop, strapped, BELT, waistline, tucked } from './look.js'
 import { blur, facing, refine, raise, legFolds, fittedFolds, topFolds, down, slouch } from './folds.js'
 import { clamp, smooth, mix, min, max, abs, hypot, sin, cos, atan2, noise } from './math.js'
 
 const DOWN = new T.Vector3(0, -1, 0), ACROSS = new T.Vector3(1, 0, 0), ANKLE = 0.1
-const JACKET = 1, TROUSERS = 2, GLOVES = 3, NECK = 4, STRAPS = 5, KNIT = 6, SOCKS = 8 // what suit.js paints on them; 7 is a skirt or shorts, see hang.js, and 0 is everything else
+const JACKET = 1, TROUSERS = 2, GLOVES = 3, NECK = 4, STRAPS = 5, KNIT = 6, SOCKS = 8, GARTER = 9 // what suit.js paints on them; 7 is a skirt or shorts, see hang.js, and 0 is everything else
 
 // ---- The body, standing with its arms and legs straight down ----
 // For each bone of the body: how it is turned, and where it is, from how it was made.
@@ -405,7 +405,7 @@ function fur(g, long, layers) {
 
 // Thin cloth is cut from a coarser body than the one that is seen in the changing room (`close`), and its underlayers have a thickness too.
 // So each point is moved to at least `least` above what is really there.
-function clear(body, least, g, close, beside = 2.5e-5) {
+function clear(body, least, g, close, beside = 2.5e-5) { // `least` can differ from point to point
   if (!close) return g
   const { position: { array: P }, normal: { array: N } } = body.mesh.geometry.attributes, CELL = 0.014, cells = new Map(), key = (x, y, z) => (Math.floor(x / CELL) + 512) * 1048576 + (Math.floor(y / CELL) + 512) * 1024 + Math.floor(z / CELL) + 512
   const { position: Q } = g, high = body.clothes?.visible ? beneath(body.kit, body.clothes.geometry, body.ways, P, N) : null
@@ -423,7 +423,7 @@ function clear(body, least, g, close, beside = 2.5e-5) {
     for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) for (const i of cells.get(key(Q[v] + a * CELL, Q[v + 1] + b * CELL, Q[v + 2] + c * CELL)) || []) {
       const x = Q[v] - P[i * 3], y = Q[v + 1] - P[i * 3 + 1], z = Q[v + 2] - P[i * 3 + 2], mx = N[i * 3], my = N[i * 3 + 1], mz = N[i * 3 + 2], up = x * mx + y * my + z * mz
       if (x * x + y * y + z * z - up * up > beside || (!rim && mx * nx + my * ny + mz * nz < 0.4)) continue
-      const lack = least + (high ? high[i] : 0) - up
+      const lack = (least.call ? least(v / 3) : least) + (high ? high[i] : 0) - up
       if (lack > more && lack < 0.02) (more = lack), (way = i)
     }
     if (more) for (let c = 0; c < 3; c++) Q[v + c] += N[way * 3 + c] * more
@@ -443,6 +443,7 @@ export function cloth(body, kit, only = () => true, fine = 2) {
   const coat = [cut, cloth, neck === 'scarf', kit.topRoom, kit.topLong, kit.topArms, kit.topSoft, kit.topFolds, back !== 'none'], pants = [tucked(kit), fit, kit.cuffs, weft, cut === 'none' || hemline(kit), kit.legRoom, kit.legLong, kit.legWaist, kit.legFlare, kit.legSoft, kit.legFolds, kit.hem, kit.legGather]
   make('trousers', fit !== 'none' && !hangs(kit), ...pants, cut)
   make('socks', kit.socks !== 'none' && bare(kit), sockTop(kit), fit === 'leggings', kit.under, kit.tights, kit.baseLegs)
+  make('garter', strapped(kit), sockTop(kit), fit, waistline(kit), cut === 'none' || hemline(kit), kit.under, kit.tights, kit.baseLegs)
   make('warmers', warm(kit), warmTop(kit), kit.socks, fit === 'leggings')
   if (warm(kit) && fluff(kit) > 0.001 && list.at(-1)?.wear[0] === KNIT) list.push(fur(list.at(-1), fluff(kit), fine > 1 ? 11 : 4))
   make('jacket', cut !== 'none', ...coat, kit.under, kit.under === 'swim' && [kit.swimTop, kit.swimEdge, kit.swimBack, kit.swimHold], kit.under === 'suit' && [kit.suitNeck, kit.suitBack, kit.suitWide, kit.suitEdge])
@@ -575,7 +576,7 @@ function cutters(body, kit, fine) {
   // Where an arm begins there is no sharp line. A sleeve that ends close to it would follow the triangles of the skin.
   const armhole = (i, limb) => (cuff - limb[i * 3]) * ARM + 0.5 * smooth(-0.35, -0.97, s.kit.sleeves[i])
   const { Hips: hips, LeftUpLeg, RightUpLeg } = body.kit.boneAt, thighs = [LeftUpLeg, RightUpLeg], mitts = kit.hands === 'mittens'
-  const sock = tights ? 0.0068 : 0.0036
+  const sock = tights ? 0.0084 : 0.0036
   const small = fine > 1 ? fine : 0 // nobody sees it on the slope
   return {
   trousers: () => clear(body, tights ? 0.0028 : fitted ? 0.0034 : 0.005, garment(s, TROUSERS, fitted ? {
@@ -598,11 +599,12 @@ function cutters(body, kit, fine) {
     off: legs, least: (i) => max(over(i), min(legs(i), mix(max(shirt(i), close, tube(i) - 0.004) + 0.9 * puff(i), 0.004, drawn(i)))), rounds: 8,
     fine, folds: (r, t) => legFolds(r, t, { end, boots, much: 1.7 * pants.crease, room: kit.legRoom, baggy, tied }),
   }), fine > 1 && !boots, 1.5e-4),
-  socks: () => clear(body, 0.0022, garment(s, SOCKS, {
+  socks: () => clear(body, 0.0034, garment(s, SOCKS, {
     inside: (i, rest, limb) => (arm(i) ? -1 : min(limb[i * 3 + 1] - sockTop(kit), 0.97 - limb[i * 3 + 1]) * LEG),
     // Elastic at the top sits a little tighter.
-    off: (i) => sock + 0.001 - 0.0014 * smooth(0.05, 0.01, (limb[i * 3 + 1] - sockTop(kit)) * LEG), least: () => sock - 0.0005, rounds: 2, hem: 0.9, fine: small, folds: (r, t) => 0.0012 * smooth(0.62, 0.72, t) * abs(sin(t * 190)),
+    off: (i) => sock + 0.001 - (tights ? 0.0006 : 0.0014) * smooth(0.05, 0.01, (limb[i * 3 + 1] - sockTop(kit)) * LEG), least: () => sock - 0.0005, rounds: 2, hem: 0.9, fine: small, folds: (r, t) => 0.0012 * smooth(0.62, 0.72, t) * abs(sin(t * 190)),
   }), fine > 1),
+  garter: () => garter(s, body, kit, sock, fine > 1),
   warmers: () => {
     const top = warmTop(kit), low = 0.8, boot = (i) => smooth(0.62, 0.72, limb[i * 3 + 1]) * (0.079 + 0.013 * max(0, N[i * 3 + 2]) - s.shank(i))
     return garment(s, KNIT, {
@@ -708,6 +710,72 @@ function straps(s, body, pieces) {
   }
   band(line, (t) => mix(0.0225, 0.011, smooth(0.5, 0.68, t))), band(chest, () => 0.008)
   return out
+}
+// What holds up socks: a belt around the waist, and on each leg a strap in front and one behind, with a clip on the sock.
+function garter(s, body, kit, sock, close) {
+  const { P, N, part, eye, bone, hold } = s, J = (k) => body.joints[body.kit.boneAt[k]], hip = J('LeftUpLeg'), knee = J('LeftLeg'), lift = hip.y - body.kit.joints[body.kit.boneAt.LeftUpLeg].y
+  const out = { position: [], normal: [], rest: [], wear: [], bone: [], hold: [], index: [] }, least = [], top = sockTop(kit), tights = kit.fit === 'leggings' ? 0.0066 : 0.0028, hung = hangs(kit)
+  // Under a top or a waistband nobody sees where it begins, and there it could only poke out.
+  const belt = min(waistline(kit), 1.0) - 0.03, open = !hung && (kit.cut === 'none' || hemline(kit) > belt + 0.012), waist = open ? belt + lift : hung ? waistline(kit) - 0.055 + lift : min(0.98, hemline(kit) + 0.045) + lift
+  const skin = [...new Set(s.index)].filter((i) => part[i] !== 1 && part[i] !== 3 && !eye[i] && P[i * 3 + 1] > knee.y - 0.05 && P[i * 3 + 1] < waist + 0.06)
+  // The skin from `x` on in the direction `turn`: 0 is to the front, and a quarter to the left.
+  const at = (y, x, turn) => {
+    const z = mix(hip.z, knee.z, clamp((hip.y - y) / (hip.y - knee.y), 0, 1)), X = sin(turn), Z = cos(turn), wide = 0.024
+    let far = 0, on = -1
+    for (const i of skin) {
+      const dx = P[i * 3] - x, dz = P[i * 3 + 2] - z, along = dx * X + dz * Z, beside = hypot(dx * Z - dz * X, P[i * 3 + 1] - y)
+      if (beside < wide && along - beside * 0.35 > far) (far = along - beside * 0.35), (on = i)
+    }
+    return on < 0 ? null : { p: [x + X * far, y, z + Z * far], n: [N[on * 3], N[on * 3 + 1], N[on * 3 + 2]], on }
+  }
+  // `far(i)` is how far the point is from the clip (m), and `ring` closes the band.
+  const band = (list, half, far, ring) => {
+    const m = list.length, get = (i) => list[ring ? (i + m) % m : clamp(i, 0, m - 1)]
+    for (const l of list) l.skin = l.p
+    for (let round = 0; round < 8; round++) {
+      const was = list.map(({ p, n }) => ({ p, n }))
+      list.forEach((l, i) => {
+        if (!ring && (i === 0 || i === m - 1)) return
+        const a = was[(i + m - 1) % m], b = was[(i + 1) % m]
+        l.p = l.p.map((v, c) => v * 0.5 + (a.p[c] + b.p[c]) * 0.25), l.n = l.n.map((v, c) => v * 0.5 + (a.n[c] + b.n[c]) * 0.25)
+        // It spans hollows, but does not cut into what bulges.
+        const deep = l.n.reduce((sum, v, c) => sum + v * (l.skin[c] - l.p[c]), 0)
+        if (deep > 0) l.p = l.p.map((v, c) => v + l.n[c] * deep)
+      })
+    }
+    for (const side of ring ? [1] : [1, -1]) {
+      const base = out.position.length / 3, a = new T.Vector3(), b = new T.Vector3(), o = new T.Vector3(), w = new T.Vector3(), shape = [[-1, -0.001, -1], [-0.92, 0.001, -0.35], [0, 0.0014, 0], [0.92, 0.001, 0.35], [1, -0.001, 1]], rows = ring ? m + 1 : m
+      for (let i = 0; i < rows; i++) {
+        const { p, n } = get(i), d = far(i), by = new Map(), low = clamp((hip.y - p[1]) / (hip.y - knee.y), 0, 1) * 0.5
+        a.set(...get(i - 1).p), b.set(...get(i + 1).p), o.set(...n).normalize(), w.subVectors(b, a).cross(o).normalize()
+        for (let k = i - 2; k <= i + 2; k++) {
+          const v = side > 0 ? get(k).on : nearest(P, -P[get(k).on * 3], P[get(k).on * 3 + 1], P[get(k).on * 3 + 2])
+          for (let c = v * 4; c < v * 4 + 4; c++) if (hold[c]) by.set(bone[c], (by.get(bone[c]) || 0) + hold[c])
+        }
+        const goes = four(by), high = mix(tights, sock + 0.003, smooth(top - 0.02, top - 0.004, low)), broad = half * (d < 0.03 ? 1.25 : 1)
+        for (const [x, more, lean] of shape) {
+          b.set(...p).addScaledVector(w, x * broad).addScaledVector(o, high + more)
+          out.position.push(b.x * side, b.y, b.z)
+          b.copy(o).addScaledVector(w, lean).normalize()
+          out.normal.push(b.x * side, b.y, b.z), out.rest.push(p[0] * side, p[1] - lift, p[2]), out.wear.push(GARTER, d, x, 1), least.push(high + more)
+          out.bone.push(...goes.bone), out.hold.push(...goes.hold)
+        }
+      }
+      const n = shape.length
+      for (let i = 1; i < rows; i++) for (let j = 0; j < n - 1; j++) {
+        const u = base + (i - 1) * n + j, v = base + i * n + j
+        side > 0 ? out.index.push(u, u + 1, v, v, u + 1, v + 1) : out.index.push(u, v, u + 1, v, v + 1, u + 1)
+      }
+    }
+  }
+  // Straight down, from the waist to just outside of the middle of the leg.
+  const many = close ? 40 : 18, end = hip.y - (top * 2 + 0.05) * (hip.y - knee.y), leg = mix(hip.x, knee.x, top * 2)
+  for (const turn of [0, Math.PI]) {
+    const line = Array.from({ length: many }, (_, i, t = i / (many - 1)) => at(mix(waist, end, t), mix(hip.x * 0.95, leg + 0.018, t), turn)).filter(Boolean)
+    band(line, 0.0085, (i) => ((line.length - 1 - clamp(i, 0, line.length - 1)) / (many - 1)) * (waist - end))
+  }
+  if (open) band(Array.from({ length: close ? 56 : 28 }, (_, i, n = close ? 56 : 28) => at(waist, 0, (i / n) * 2 * Math.PI)).filter(Boolean), 0.017, () => 1, true)
+  return [1, 2].reduce((g) => clear(body, (v) => least[v], g, close, 1e-4), out)
 }
 function nearest(P, x, y, z) {
   let best = 0, far = Infinity

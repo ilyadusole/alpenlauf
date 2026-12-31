@@ -11,7 +11,7 @@ import { sew, skier, standing, frame, sticks, tuck, measured, padding } from './
 import { scrollBar } from './scroll-bar.js'
 import { Stance, POSES } from './stance.js'
 import { suitMaterials, suitShadow, depths, receding } from './suit.js'
-import { AREAS, FEATURES, ENDS, range, HAIR, AMOUNTS, COMPLEXION, FIGURE, SWATCHES, CHOICES, STUFF, PLACES, COLOURS, OUTFITS, TAILORING, PRINT_SIZE, UNDERLAYER, UNUSUAL, unusual, daring, hangs, meant, thermals, offers, ready, start, surprise, tidy, waistline, layers } from './look.js'
+import { strapped, AREAS, FEATURES, ENDS, range, HAIR, AMOUNTS, COMPLEXION, FIGURE, SWATCHES, CHOICES, STUFF, PLACES, COLOURS, OUTFITS, TAILORING, PRINT_SIZE, UNDERLAYER, UNUSUAL, unusual, daring, hangs, meant, thermals, offers, ready, start, surprise, tidy, waistline, layers } from './look.js'
 import { sketch, outfit } from './sketch.js'
 import { clamp } from './math.js'
 
@@ -234,8 +234,8 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   }
   let fields = []
   // A colour shows up only on something that is worn.
-  const WORN = { topInk: 'cut', legInk: 'fit', jacket: 'cut', panel: 'cut', trim: 'cut', trousers: 'fit', stripe: 'fit', warmers: 'calves', sock: 'socks', hoops: 'socks', helmet: 'head', band: 'head', goggles: 'eyewear', scarf: 'neck', glove: 'hands', pack: 'back' }
-  const dyed = (n) => look.kit[WORN[n]] !== 'none' && !(n === 'panel' && look.kit.pattern === 'plain') && !(n === 'topInk' && look.kit.topPrint === 'plain') && !(n === 'legInk' && look.kit.legPrint === 'plain') && !(n === 'stripe' && look.kit.legs === 'plain') && !(n === 'hoops' && look.kit.socks === 'plain') && !(/^(warmers|sock|hoops)$/.test(n) && !offers('socks', look.kit))
+  const WORN = { topInk: 'cut', legInk: 'fit', jacket: 'cut', panel: 'cut', trim: 'cut', trousers: 'fit', stripe: 'fit', warmers: 'calves', sock: 'socks', hoops: 'socks', straps: 'socks', helmet: 'head', band: 'head', goggles: 'eyewear', scarf: 'neck', glove: 'hands', pack: 'back' }
+  const dyed = (n) => look.kit[WORN[n]] !== 'none' && !(n === 'panel' && look.kit.pattern === 'plain') && !(n === 'topInk' && look.kit.topPrint === 'plain') && !(n === 'legInk' && look.kit.legPrint === 'plain') && !(n === 'stripe' && look.kit.legs === 'plain') && !(n === 'hoops' && look.kit.socks === 'plain') && !(n === 'straps' && !strapped(look.kit)) && !(/^(warmers|sock|hoops)$/.test(n) && !offers('socks', look.kit))
   const title = (text, ...more) => el('h3', {}, text, ...more)
   const BASE = ['under', 'sleeves', 'tights', 'baseCloth', 'basePrint', 'swimBack', 'hipTies', 'backTies'] // choices that the body wears itself
   const choose = (k) => {
@@ -245,6 +245,8 @@ export async function design(room, { look: from, outfit: name = 'classic', click
       const b = press('', look.kit[k] === n, () => {
         remember()
         look.kit[k] = n
+        // Straps are for socks that go over the knee.
+        if (k === 'sockHold' && n === 'straps' && !strapped(look.kit)) look.kit.sockHigh = 0.7
         BASE.includes(k) ? undress() : dress()
         build()
       })
