@@ -406,7 +406,6 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   for (const [k, [, list]] of Object.entries(AREAS)) pages[k] = () => sliders(list)
   for (const [k, list] of Object.entries(FEATURES)) pages[k] = () => sliders(list)
   const show = () => fields.forEach((f) => f.read())
-  const holds = (button, n) => ((button.dataset.place = n), button)
   // What is worn already is no secret, nor is the rest of its place from then on.
   const known = () => daring(look.kit).forEach((p) => open.add(p))
   const usual = (kit) => daring(kit).every((p) => open.has(p))
@@ -421,45 +420,24 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     panel.querySelectorAll('.dyes, .things').forEach((e, i) => (e.scrollLeft = rows[i] || 0))
     if (at >= 0) panel.querySelectorAll('button, input')[at]?.focus({ preventScroll: true })
   }
-  // Held for five seconds, the button of a place opens what is hidden there, and fills up meanwhile. A finger is never quite
-  // still, and the row of buttons takes that for the start of a swipe, which ends the pointer events. So a finger is followed by its
-  // touches, and may move by about its own width.
-  // A phone that is busy with the clothes may be late with a timer. So the clock counts, also when they let go as soon as it looks full.
-  const LONG = 5000, FULL = 4700
-  let holding = 0, held = null, touched = null, since = 0
-  const letGo = () => {
-    clearTimeout(holding)
-    held?.classList.remove('held')
-    held = null
+  // Five taps on the light, and five on a place, open what is hidden there. The light stays coloured from then on. How long the taps
+  // take does not matter: a phone that is busy with the clothes is late with everything.
+  const TAPS = 5
+  let tapping = '', taps = 0
+  const tapped = (what) => {
+    taps = what === tapping ? taps + 1 : 1
+    tapping = what
+    return taps === TAPS
   }
-  const reveal = () => {
-    const to = held.dataset.place
-    letGo()
-    open.add(to)
-    click()
+  const visit = (n) => {
+    // The buttons stay as they are for whoever is there already. New ones would swallow quick taps.
+    if (n !== place) go('outfit', n)
+    else panel.scrollTop = 0
+    if (!tapped(n) || !$('light').classList.contains('armed') || open.has(n)) return
+    open.add(n)
     navigator.vibrate?.(40)
-    go('outfit', to)
-  }
-  const grip = (button, e) => {
-    letGo()
-    held = button
-    since = e.timeStamp
-    button.classList.add('held')
-    holding = setTimeout(reveal, LONG)
-  }
-  const release = (e) => (held && e.timeStamp - since >= FULL ? reveal() : letGo())
-  const mouse = (f) => (e) => e.pointerType !== 'touch' && f(e)
-  const hold = {
-    ontouchstart(e) {
-      const [t] = e.touches
-      touched = [t.clientX, t.clientY]
-      e.touches.length > 1 ? letGo() : grip(e.currentTarget, e)
-    },
-    ontouchmove: (e) => Math.hypot(e.touches[0].clientX - touched[0], e.touches[0].clientY - touched[1]) > 44 && letGo(),
-    ontouchend: release, ontouchcancel: release,
-    onpointerdown: mouse((e) => grip(e.currentTarget, e)), onpointerup: mouse(release), onpointerleave: mouse(letGo),
-    oncontextmenu: (e) => e.preventDefault(),
-    onkeydown: (e) => /^( |Enter)$/.test(e.key) && !e.repeat && grip(e.currentTarget, e), onkeyup: release, onblur: letGo,
+    build()
+    $('places').querySelector('[aria-pressed=true]').classList.add('opened')
   }
   // ---- Skiing on the spot ----
   const strike = (name) => {
@@ -473,20 +451,24 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     click()
     light(all[(all.indexOf(room.dataset.light) + 1) % all.length])
     lit()
+    if (tapped('light')) $('light').classList.add('armed'), navigator.vibrate?.(40)
   }
   lit()
+  $('light').classList.remove('armed')
   const poses = () => $('poses').replaceChildren(...Object.entries(POSES).map(([n, [text]]) => press(text, n === stance.name, () => strike(n))))
   let view = {}, eye = null
   function go(p, k) {
     if (late) settle()
     if (needle) stitch(place === 'under')
-    letGo()
+    const moved = p !== part
     part = p
     place = k
     $('rooms').replaceChildren(...Object.entries(ROOMS).map(([n, [text, list]]) => press(text, n === p, () => go(n, Object.keys(list)[0]))))
-    $('places').replaceChildren(...Object.entries(ROOMS[p][1]).map(([n, [text]]) => holds(press(text, n === k, () => go(p, n), n === 'under' || n in UNUSUAL ? hold : {}), n)))
+    $('places').replaceChildren(...Object.entries(ROOMS[p][1]).map(([n, [text]]) => press(text, n === k, () => (n === 'under' || n in UNUSUAL ? visit(n) : go(p, n)))))
     const [text, look] = ROOMS[p][1][k], on = $('places').querySelector('[aria-pressed=true]')
-    $('places').scrollLeft = on.offsetLeft - $('places').clientWidth / 2 + on.clientWidth / 2
+    // Only as far as it takes, so that the button stays under the finger for the next tap.
+    if (moved) $('places').scrollLeft = on.offsetLeft - $('places').clientWidth / 2 + on.clientWidth / 2
+    else on.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     $('word').textContent = text
     $('word').style.setProperty('--long', Math.max(5, text.length))
     view = { at: 0.5, zoom: 1, yaw: 0.45, pitch: 0.04, ...look }
@@ -535,7 +517,6 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   // How high the top of the head is now.
   const crown = new T.Vector3(), tallest = () => body.bone.Head.getWorldPosition(crown).y - body.position.y + 0.2
   function draw(dt) {
-    if (held && performance.now() - since >= LONG) reveal()
     const { clientWidth: w, clientHeight: h } = canvas
     if (!w || !h) return
     if (w !== wide || h !== high) {
@@ -575,7 +556,6 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     over = true
     clearTimeout(late)
     clearTimeout(needle)
-    letGo()
     listen.abort()
     for (const m of stance.poles.children) m.geometry.dispose()
     metal.dispose()

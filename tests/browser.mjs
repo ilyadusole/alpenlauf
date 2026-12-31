@@ -1577,38 +1577,41 @@ const tests = [
       tap('[data-is=poses] button', 'Stand')
       return { by, hidden, retro, back, plain, usual, baggy, poses, legs, covers, socks, skirts, covered, under: room.look.kit.under, gl: room.renderer.getContext().getError() }
     })
-    // Held for five seconds, the button of the underlayers shows the rest of them; a short press does not.
-    const under = page.locator('#designer [data-is=places] button', { hasText: 'Underlayers' }), offered = () => page.evaluate(() => [...document.querySelectorAll('#designer .things button')].some((b) => b.textContent.trim() === 'Bikini'))
-    await under.click({ delay: 1500 })
-    assert.equal(await offered(), false)
-    // A finger moves a little meanwhile, which must not count as a swipe along the row; a real swipe must.
-    const touch = await page.context().newCDPSession(page), box = await under.boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2
-    const send = (type, dx = 0) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: x + dx, y: y + dx / 3 }] })
-    for (const [far, opens] of [[-90, false], [20, true]]) {
-      await send('touchStart')
-      for (let i = 1; i <= 27; i++) {
-        await page.waitForTimeout(200)
-        await send('touchMove', i % 2 ? far : far / 2)
-      }
-      await send('touchEnd')
-      assert.equal(await offered(), opens, `moved by ${far}`)
-      await under.scrollIntoViewIfNeeded()
+    // Five taps on the light and then five on the underlayers show the rest of them. Fewer do not, nor does either alone.
+    const spot = (name) => page.locator('#designer [data-is=places] button', { hasText: name }), light = page.locator('#designer [data-is=light]')
+    const offers = (name) => page.evaluate((name) => [...document.querySelectorAll('#designer .things button')].some((b) => b.textContent.trim() === name), name)
+    // Fingers that come down all at once, on the place where the button was at first, like on a phone that is too busy to follow.
+    const touch = await page.context().newCDPSession(page)
+    const tap = async (button, times) => {
+      // The row is swiped until 40 px of it show, so choosing it moves the row, and it must not slip away from under the finger.
+      const [x, y] = await button.evaluate((b) => {
+        const row = b.parentElement, sides = row.getBoundingClientRect(), at = () => b.getBoundingClientRect()
+        if (row.dataset.is !== 'places') return [(at().left + at().right) / 2, (at().top + at().bottom) / 2]
+        if (at().right > sides.right) row.scrollLeft += at().left + 40 - sides.right
+        else if (at().left < sides.left) row.scrollLeft += at().right - 40 - sides.left
+        return [(Math.max(at().left, sides.left) + Math.min(at().right, sides.right)) / 2, (at().top + at().bottom) / 2]
+      }), sent = []
+      for (let i = 0; i < times; i++) for (const type of ['touchStart', 'touchEnd']) sent.push(touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] }))
+      await Promise.all(sent)
+      await page.waitForTimeout(400)
     }
+    await light.evaluate((b) => b.classList.remove('armed')) // the poses above went through all lights
+    await tap(spot('Underlayers'), 6)
+    assert.equal(await spot('Underlayers').getAttribute('aria-pressed'), 'true')
+    assert.equal(await offers('Bikini'), false, 'without the light')
+    await tap(light, 4)
+    await tap(spot('Underlayers'), 5)
+    assert.equal(await offers('Bikini'), false, 'four times the light')
+    await tap(light, 5)
+    await tap(spot('Underlayers'), 4)
+    assert.equal(await offers('Bikini'), false, 'four times the place')
+    await tap(spot('Underlayers'), 1)
+    assert.equal(await offers('Bikini'), true, 'five times both')
     // The other places have their own.
-    const top = page.locator('#designer [data-is=places] button', { hasText: 'Top' }), tank = page.locator('#designer .things button', { hasText: 'Tank top' })
-    await top.click()
-    assert.equal(await tank.count(), 0)
-    // It goes by the clock: on a busy phone timers come too late, and nobody holds on for longer than it takes.
-    await page.evaluate(() => {
-      const { setTimeout: soon } = window
-      window.setTimeout = (f, ms, ...more) => soon(f, ms + 4000, ...more)
-      window.inTime = () => (window.setTimeout = soon)
-    })
-    await top.click({ delay: 3500 })
-    assert.equal(await tank.count(), 0)
-    await top.click({ delay: 5000 })
-    assert.equal(await tank.count(), 1)
-    await page.evaluate(() => inTime())
+    await tap(spot('Top'), 4)
+    assert.equal(await offers('Tank top'), false)
+    await tap(spot('Top'), 1)
+    assert.equal(await offers('Tank top'), true, 'another place')
     assert.deepEqual(seen.hidden, [false, false, false, false, false, 'worn', true, false, true, true], 'unusual clothes')
     for (const [name, [controls, nameless, triangles]] of Object.entries(seen.by)) assert.ok((controls > 0 || name === 'Outfit Socks') && nameless === 0 && triangles > 5000, `${name}: ${controls}, ${nameless}, ${triangles}`)
     assert.equal(Object.keys(seen.by).length, 24)

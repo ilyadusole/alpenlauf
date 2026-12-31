@@ -225,7 +225,7 @@ export const PLACES = {
   gear: ['Gear', ['hands', 'back'], { glove: 'Hands', boots: 'Boots', buckle: 'Buckles', pack: 'Pack' }, { at: 0.5, zoom: 1.1, yaw: 2.4 }],
   skis: ['Skis', ['planks', 'sheet'], { skis: 'Skis', tips: 'Pattern', poles: 'Poles' }, { at: 0.5, zoom: 0.86, yaw: 0.95 }],
 }
-// What hardly anyone skis in. The designer hides it until its place is held for five seconds, or until it is worn: the choices, and how far sliders
+// What hardly anyone skis in. The designer hides it until five taps on the light and five on its place, or until it is worn: the choices, and how far sliders
 // go before that, as [least, most, what both ends are called].
 const FANCY = ['satin', 'silk', 'denim', 'cord', 'mesh']
 export const UNUSUAL = {

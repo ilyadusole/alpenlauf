@@ -189,7 +189,7 @@ tr + tr { border-top: 1.5px solid #d3e1ec }
 #designer [data-is=rooms] button[aria-pressed=true] { background: #f7fbfd; color: var(--ink); opacity: 1 }
 #designer [data-is=places] { overflow-x: auto; gap: 4px; padding: 10px 16px 8px 26px; overscroll-behavior: contain }
 #designer [data-is=places] button { flex: none; min-height: 44px; padding: 4px 11px; color: var(--soft); border-bottom: 4px solid transparent }
-#designer [data-is=places] .held { background: linear-gradient(#ffc9b5, #ffc9b5) no-repeat 0 0 / 0 100%; animation: held 4.2s .8s linear forwards } @keyframes held { to { background-size: 100% 100% } }
+#designer [data-is=places] .opened { animation: opened 1.2s } @keyframes opened { 0%, 40% { background: #ffc9b5 } } #designer .armed { background: #ffc9b5 }
 #designer [data-is=places] button[aria-pressed=true] { color: var(--ink); border-color: var(--signal) }
 #designer [data-is=panel] { flex: 1; overflow: hidden auto; overscroll-behavior: contain; padding: 4px 40px calc(var(--b) + 6px) 28px; scrollbar-width: none } #designer [data-is=panel]::-webkit-scrollbar { display: none }
 #designer [data-is=bar] { position: absolute; right: env(safe-area-inset-right); bottom: calc(var(--b) + 6px); width: 34px; touch-action: none; cursor: pointer } #designer [data-is=bar]::before { content: ''; position: absolute; inset: 0 13px; background: #dfeaf2 }
