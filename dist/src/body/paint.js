@@ -21,6 +21,7 @@ export const DRESS = {
   hair: { colour: '#2e1f17', style: null, volume: 0.35 }, // one of STYLES in hair.js; null is long on a feminine frame, short on a masculine one
   underwear: '#090a0e', // a triangle top and a G-string: their colour, or false to wear the top and bottom below
   front: null, // of the bikini bottoms: 'flat' or 'pouch'; null is what goes with the frame
+  back: 0, // of the bikini bottoms: 0 is a string, 1 covers the seat
   halter: false, // true wears the bikini top on a flat masculine chest too; everyone else always does
   topSize: 0.5, bottomSize: 0.5, // how much the cups and the front panel cover, from 0 to 1
   lining: 0.15, // of the cups, from thin to padded

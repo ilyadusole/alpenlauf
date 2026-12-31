@@ -56,6 +56,7 @@ export const CHOICES = {
   sleeves: ['Base layer', { long: 'Long sleeves', short: 'Short sleeves', bare: 'Sleeveless' }],
   tights: ['Legs', { long: 'Long tights', knee: 'To the knee', bare: 'Bare legs' }],
   baseCloth: ['Fabric', { knit: 'Cotton', satin: 'Satin', twill: 'Twill' }],
+  swimBack: ['Back', { string: 'String', full: 'Full' }],
   hipTies: ['Ties at the hips', { none: 'None', bow: 'Bows', long: 'Long ties', ring: 'Rings' }],
   backTies: ['Ties at the back', { none: 'None', bow: 'Bows', long: 'Long ties', ring: 'Rings' }],
 }

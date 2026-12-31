@@ -1480,6 +1480,25 @@ const tests = [
     assert.deepEqual([seen.under, seen.gl], ['thermals', 0])
     assert.ok(seen.baggy > seen.usual + 0.005, `${seen.usual} to ${seen.baggy}`)
     assert.deepEqual([Object.keys(seen.poses).length, Object.values(seen.poses).every(Boolean)], [8, true])
+    // On the slope they wear what they wear in here, in the same colours, on any body and with any ties.
+    const worn = await page.evaluate(async () => {
+      const { skier } = await import('./src/tailor.js'), { room } = lauftal, { kit } = room.look, was = { ...kit }, out = []
+      for (const more of [{ under: 'thermals' }, { under: 'swim' }, { under: 'swim', hipTies: 'bow', backTies: 'ring', swimLow: -1, swimTop: -1 }, { under: 'swim', swimBack: 'full', hipTies: 'ring', backTies: 'long', swimLow: 1, swimTop: 1 }]) {
+        const [red, blue] = ['#c42712', '#1c8fd0'].map((base) => {
+          Object.assign(kit, was, { cut: 'none', fit: 'none', ...more, base })
+          room.wear()
+          room.draw(0.02)
+          return skier(room.stance.body, room.look)
+        })
+        let changed = 0
+        for (let i = 0; i < red.aPaint.length; i += 4) if ([0, 1, 2].some((c) => red.aPaint[i + c] !== blue.aPaint[i + c])) changed++
+        out.push([changed, red.position.every(Number.isFinite), red.index.length / 3])
+      }
+      Object.assign(kit, was)
+      room.wear()
+      return out
+    })
+    for (const [changed, whole, triangles] of worn) assert.ok(changed > 300 && whole && triangles < 32000, JSON.stringify(worn))
     // The keys of the game do nothing in here.
     await page.keyboard.press('m')
     assert.equal(await page.evaluate(() => document.getElementById('map').open), false)

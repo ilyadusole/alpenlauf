@@ -4,6 +4,7 @@
 // `sew` makes them on the standing body of the designer. `skier` turns body, clothes and gear into the one light mesh that goes
 // down the mountain, on the few bones of skeleton.js.
 import * as T from 'three'
+import { cut, inside } from './body/cloth.js'
 import { BONES, boneIndex } from './skeleton.js'
 import { Fitting, PIECES } from './wardrobe.js'
 import { settle, stuffs } from './fabric.js'
@@ -583,13 +584,15 @@ export function skier(body, look) {
     if (limb[i * 3 + 1] > 0.92) return false
     return y > 0.9 ? kit.cut === 'none' : kit.fit === 'none' || limb[i * 3 + 1] > end - 0.05
   }
-  const { face } = look, skin = tint(face.skin), shirt = tint(kit.base), tights = tint(kit.leggings), white = tint('#e9e6e0'), iris = tint(face.eyes), lips = tint(face.lips || '#b0665a'), male = body.manly > 0.5
+  const { face } = look, skin = tint(face.skin), shirt = tint(kit.base), tights = tint(kit.leggings), white = tint('#e9e6e0'), iris = tint(face.eyes), lips = tint(face.lips || '#b0665a')
+  // A bikini is the piece that was cut for this body, see below. The skin right under it has its colour, in case it shows through.
+  const swim = !thermal && !!body.clothes, worn = swim && body.worn, dipped = swim && tint(kit.base), trim = swim && tint(kit.baseTrim)
   const paint = (i) => {
     const [x, y, z] = [R[i * 3], R[i * 3 + 1], R[i * 3 + 2]]
     if (s.eye[i]) return z > 0.128 ? iris : white
     if (y > 1.4 && !arm(i)) return abs(y - 1.523) < 0.006 && z > 0.13 && abs(x) < 0.022 ? skin.map((v, c) => mix(v, lips[c], 0.7)) : skin
     if (thermal) return arm(i) ? (limb[i * 3] < long ? shirt : skin) : y > 0.96 ? shirt : limb[i * 3 + 1] < tight ? tights : skin
-    return y < 0.95 && y > 0.8 && limb[i * 3 + 1] < 0.1 ? tint('#172b49') : !male && y > 1.12 && y < 1.26 && !arm(i) ? tint('#172b49') : skin
+    return swim && !arm(i) && [worn.top, worn.bottom].some((piece) => piece && inside(body.kit, worn, piece, i) > 0.006) ? dipped : skin
   }
   const index = s.skin, seen = new Map(), base = start()
   f.parts.push([f.index.length, 1])
@@ -603,6 +606,51 @@ export function skier(body, look) {
         rest.push(0, 0, 0), wear.push(0, 0)
       }
       f.index.push(seen.get(v))
+    }
+  }
+  if (swim) {
+    // Cut once more, from the coarser skin of this skier. Each point is a mean of some of the skin.
+    const made = cut(body.kit, body.kit.lods[1].array, worn), six = made.from.length / made.count, P = new Float32Array(made.count * 3), way = P.slice(), all = (made.drawn ?? made.index).array, map = new Map(), from = start()
+    for (let i = 0; i < made.count; i++) {
+      for (let j = i * six; j < (i + 1) * six; j++) for (let c = 0; c < 3; c++) (P[i * 3 + c] += s.P[made.from[j] * 3 + c] * made.share[j]), (way[i * 3 + c] += s.N[made.from[j] * 3 + c] * made.share[j])
+      for (let c = 0; c < 3; c++) P[i * 3 + c] += way[i * 3 + c] * (made.lift[i] + 0.002)
+    }
+    f.parts.push([f.index.length, 1])
+    for (let i = 0; i < all.length; i += 3) {
+      if ((made.piece.getX(all[i]) > 1 ? kit.fit : kit.cut) !== 'none') continue
+      for (const v of [all[i], all[i + 1], all[i + 2]]) {
+        if (!map.has(v)) {
+          map.set(v, from + map.size)
+          put(P, way, v, made.skin.array ?? made.skin, made.weight.array ?? made.weight, v, made.rim[v] ? trim : dipped)
+          rest.push(0, 0, 0), wear.push(0, 0)
+        }
+        f.index.push(map.get(v))
+      }
+    }
+    // The strings would get lost at that size. They are laid on as bands, a little wider than they are, to be seen from behind the skier.
+    const g = body.clothes.geometry, { position: at, normal: up, skinIndex, skinWeight } = g.attributes, mid = [], A = new T.Vector3(), B = new T.Vector3(), side = new T.Vector3()
+    for (const { name, samples } of g.userData.made.strings) {
+      if ((/^(back|front|hip)/.test(name) ? kit.fit : kit.cut) !== 'none') continue
+      const pins = samples.map(([pin]) => pin).filter(Boolean), base = start()
+      const middle = ({ vertices }, to) => to.copy(vertices.reduce((sum, v) => sum.add(o.fromBufferAttribute(at, v)), new T.Vector3())).divideScalar(vertices.length)
+      f.parts.push([f.index.length, 1])
+      pins.forEach((pin, j) => {
+        const out = new T.Vector3().fromBufferAttribute(up, pin.i)
+        middle(pins[max(0, j - 1)], A), middle(pins[min(pins.length - 1, j + 1)], B)
+        side.crossVectors(B.sub(A), out).normalize()
+        middle(pin, A)
+        // Its two edges, and its middle a little higher.
+        for (const [k, far, high] of [[0, -0.0055, 0.002], [1, 0, 0.0055], [2, 0.0055, 0.002]]) {
+          mid.length = 0
+          A.clone().addScaledVector(side, far).addScaledVector(out, high).toArray(mid)
+          put(mid, out.clone().addScaledVector(side, far * 90).normalize().toArray(), 0, skinIndex.array, skinWeight.array, pin.i, trim)
+          rest.push(0, 0, 0), wear.push(0, 0)
+          if (j && k) {
+            const n = base + j * 3 + k
+            f.index.push(n - 1, n - 4, n, n, n - 4, n - 3)
+          }
+        }
+      })
     }
   }
   // Hair, without the loose locks. It hangs from the head, and over the shoulders it stays with the chest.

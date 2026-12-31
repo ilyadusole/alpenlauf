@@ -95,7 +95,7 @@ const DRAW = {
   cut: jacket, pattern: jacket, cloth: (k) => fabric(k.cloth, k.jacket),
   fit: trousers, legs: trousers, weft: (k) => fabric(k.weft, k.trousers),
   planks: skis, sheet: skis, calves: (k) => svg(k.calves === 'warmers' ? WARMERS(k) : NOTHING),
-  sleeves: (k) => svg(UNDER[k.sleeves](k)), baseCloth: (k) => fabric({ knit: 'soft', satin: 'satin', twill: 'denim' }[k.baseCloth], k.base), hipTies: (k) => TIE(k.hipTies, k), backTies: (k) => TIE(k.backTies, k),
+  sleeves: (k) => svg(UNDER[k.sleeves](k)), baseCloth: (k) => fabric({ knit: 'soft', satin: 'satin', twill: 'denim' }[k.baseCloth], k.base), swimBack: (k) => svg(shape(k.swimBack === 'full' ? 'M10 18h44q1 14-16 28h-12Q9 32 10 18z' : 'M10 18h44l-20 6-2 24-2-24z', k.base)), hipTies: (k) => TIE(k.hipTies, k), backTies: (k) => TIE(k.backTies, k),
   // Drawn as what they are: slim, and as long as they go.
   tights: (k) => { const e = TIGHTS[k.tights]; return svg(shape(LEGS({ fit: 'loose', legRoom: -0.6, legLong: (e - 0.865) / 0.305 }), k.leggings)) },
 }

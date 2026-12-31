@@ -13,10 +13,10 @@ const HEMS = new Set(['front', 'under']), OVER = 0.0016 // how high the middle o
 // Include the turned edges in the same cross section as the face of the string.
 // Keep this plan with the cut. Many bodies can wear the same pattern.
 /** `join` is how far out the front panel ends, where the strings of the hips begin. */
-export function strings(made, topSize, bottomSize, join, below) {
+export function strings(made, topSize, bottomSize, join, below, full = false) {
   made.join = join
   const lines = new Map(), r = made.rest, around = (x, z) => atan2(abs(x), z - 0.02)
-  const end = Math.PI - 0.06
+  const end = full ? 1.75 : Math.PI - 0.06 // with a full back they end where that begins
   // Where a cord takes the place of cloth: see cords.js. `below` tells how far under the waist a point is.
   const gone = new Uint8Array(made.count)
   const add = (key, i, t, count, pinned = true) => {
@@ -60,10 +60,11 @@ export function strings(made, topSize, bottomSize, join, below) {
           add('band', i, (atan2(x, 0.035 - z) / end + 1) / 2, 46, y < 1.1437)
         }
       }
-    } else if (z < -0.025 && abs(x) < 0.004 && y < 0.956) {
+    } else if (!full && z < -0.025 && abs(x) < 0.004 && y < 0.956) {
       if (y > 0.822) gone[i] = 1
       add('back', i, (y - 0.82) / 0.136, 16)
     } else if (y > 0.89) {
+      if (full && z < 0.03) continue
       if (z < 0.03 || abs(x) > join + 0.007) gone[i] = 2
       else if (abs(x) > join + 0.004) gone[i] = 1
       if (z > 0.03 && (abs(x) > join - 0.03 || below(x, y, z) < 0.0065) && abs(x) < join + 0.012) corner.push(i)

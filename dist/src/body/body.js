@@ -429,8 +429,8 @@ const lean = (s) => ({ ...DEFAULTS, frame: s.frame, age: s.age, ...Object.fromEn
 // And with all muscle but as little fat as can be. Of thicker limbs a part is muscle, and most of a bust is fat.
 // Everything about clothes and hair that says where they are, and not what they look like.
 // `loosely` leaves out how firmly it holds.
-const shaping = ({ underwear, front, halter, topSize, bottomSize, lining, nippleSize, nippleProjection, fabricMannequin, ties, backTies, bow, weave, softness, stretch, tightness, top, bottom, hair }, loosely) =>
-  JSON.stringify([!!underwear, front, halter, topSize, bottomSize, lining, nippleSize, nippleProjection, fabricMannequin, ties, backTies, bow, weave, !loosely && [softness, stretch, tightness], top.sleeve, top.hem, bottom.leg, hair.style, hair.volume])
+const shaping = ({ underwear, front, back, halter, topSize, bottomSize, lining, nippleSize, nippleProjection, fabricMannequin, ties, backTies, bow, weave, softness, stretch, tightness, top, bottom, hair }, loosely) =>
+  JSON.stringify([!!underwear, front, back, halter, topSize, bottomSize, lining, nippleSize, nippleProjection, fabricMannequin, ties, backTies, bow, weave, !loosely && [softness, stretch, tightness], top.sleeve, top.hem, bottom.leg, hair.style, hair.volume])
 const firm = (s) => ({ ...s, fat: leanest(s.frame), fatAt: null, belly: min(0, s.belly), waist: min(0, s.waist), hips: s.hips * 0.4, seatWide: s.seatWide * 0.4, seatGel: 0, seatSkin: 0, bust: min(-1, bustOf(s)), bustWide: 0, bustGel: 0, bustSkin: 0, bustSet: 0, ...Object.fromEntries(['upperArm', 'foreArm', 'thigh', 'calf'].map((k) => [k, s[k] * 0.6])), ...Object.fromEntries(FATS.map((k) => [k, 0])) })
 
 /** One person. It is a Group, so place and turn it like any other object. */

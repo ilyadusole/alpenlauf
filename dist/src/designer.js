@@ -28,11 +28,11 @@ const ROOMS = {
 
 const LONG = { long: 1, short: 0.2, bare: 0 }, TIGHT = { long: 1, knee: 0.52, bare: 0.12 } // see `sleeves` and `tights` in look.js
 /** How the body in the changing room is dressed underneath. */
-const under = ({ face, kit }) => {
+export const under = ({ face, kit }) => {
   const skin = { skin: face.skin, eyes: face.eyes, lips: face.lips || null, brows: face.brows, freckles: face.freckles, stubble: face.stubble, hair: { colour: face.hair, style: face.style || null } }
   const is = (k) => meant(kit, k), stuff = { weave: kit.baseCloth, texture: is('baseWeave'), softness: is('baseSoft'), stretch: is('baseGive'), shine: is('baseShine') }
   return kit.under === 'swim'
-    ? { ...skin, ...stuff, underwear: kit.base, trim: kit.baseTrim, trimWidth: is('swimEdge'), topSize: is('swimTop'), bottomSize: is('swimLow'), lining: is('swimLining'), tightness: is('swimHold'), ties: kit.hipTies, backTies: kit.backTies, bow: is('swimBow'), nippleProjection: 0 }
+    ? { ...skin, ...stuff, underwear: kit.base, back: kit.swimBack === 'full' ? 1 : 0, trim: kit.baseTrim, trimWidth: is('swimEdge'), topSize: is('swimTop'), bottomSize: is('swimLow'), lining: is('swimLining'), tightness: is('swimHold'), ties: kit.hipTies, backTies: kit.backTies, bow: is('swimBow'), nippleProjection: 0 }
     : { ...skin, underwear: false, nippleProjection: 0, top: { ...stuff, colour: kit.base, sleeve: LONG[kit.sleeves], hem: 1 }, bottom: { ...stuff, colour: kit.leggings, leg: TIGHT[kit.tights] } }
 }
 const person = (kit, look) => kit.create({ ...DEFAULTS, ...look.body, clothes: under(look) })
@@ -199,7 +199,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   const WORN = { jacket: 'cut', panel: 'cut', trim: 'cut', trousers: 'fit', stripe: 'fit', warmers: 'calves', helmet: 'head', band: 'head', goggles: 'eyewear', scarf: 'neck', glove: 'hands', pack: 'back' }
   const dyed = (n) => look.kit[WORN[n]] !== 'none' && !(n === 'panel' && look.kit.pattern === 'plain') && !(n === 'stripe' && look.kit.legs === 'plain') && !(n === 'warmers' && !offers('calves', look.kit))
   const title = (text, ...more) => el('h3', {}, text, ...more)
-  const BASE = ['under', 'sleeves', 'tights', 'baseCloth', 'hipTies', 'backTies'] // choices that the body wears itself
+  const BASE = ['under', 'sleeves', 'tights', 'baseCloth', 'swimBack', 'hipTies', 'backTies'] // choices that the body wears itself
   const choose = (k) => {
     const [name, list] = CHOICES[k], row = el('div', { className: 'things', role: 'group', ariaLabel: name })
     for (const [n, text] of Object.entries(list)) {
@@ -333,7 +333,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
       const swim = look.kit.under === 'swim', all = secret || swim
       return [
         ...(all ? choose('under') : []),
-        ...(swim ? [title('Cut'), ...cuts(UNDERLAYER.swim), ...choose('hipTies'), ...choose('backTies')] : [...choose('sleeves'), ...choose('tights')]),
+        ...(swim ? [title('Cut'), ...cuts(UNDERLAYER.swim), ...choose('swimBack'), ...choose('hipTies'), ...choose('backTies')] : [...choose('sleeves'), ...choose('tights')]),
         ...(all ? [...choose('baseCloth'), ...cuts(UNDERLAYER.cloth)] : []),
         ...dyes('under', swim ? { base: 'Bikini', baseTrim: 'Trim' } : { base: 'Top', leggings: 'Leggings' }),
         el('p', { className: 'fine', textContent: 'What you wear below everything else. It shows wherever the clothes end.' }),

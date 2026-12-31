@@ -69,8 +69,9 @@ function bikiniEdge(x, y, z, a, l, p, q, room) {
   // Keep the lining between the legs and the side strings the same size.
   const width = panelWidth(q) * ease(0.81, 0.9, y)
   const front = min((width + 0.0115 + room * ease(0.79, 0.83, y) * (1 - ease(0.845, 0.905, y)) + 0.045 * t + 0.014 * t * t - x) * 0.93, y - 0.77)
-  // Behind it is a string.
-  const cut = mix(front, STRING_WIDTH * 0.5 - x, back), low = STRING_WIDTH - waist, k = (1 - back) * max(0, 0.007 - abs(cut - low))
+  // Behind it is a string, or with p a full back, which reaches from between the legs up to the hips.
+  const seat = (y - 0.783 - 0.62 * max(0, x - 0.02)) * 0.85
+  const cut = mix(front, mix(STRING_WIDTH * 0.5 - x, seat, p), back), low = STRING_WIDTH - waist, k = (1 - back) * max(0, 0.007 - abs(cut - low))
   return min(min(waist, max(cut, low) + k * k / 0.028), 0.02 - a)
 }
 /** How far out the front panel ends, where only the string goes on. */
@@ -133,7 +134,7 @@ export function outfit(d, kit, { pouch = false, top = true } = {}, laid = kit.he
   // Narrow both sides of the triangle below midpoint. The band and bridge
   // use the same pattern value, so their ends move with the cup corners.
   const cup = top || d.halter ? size(d.topSize) : 0
-  const set = d.underwear ? [cup < 0 ? 1.8 * cup : cup, size(d.bottomSize), 0, 0] : [0.07 + d.top.sleeve * (arm - 0.08), hip + up * (0.5 - 0.42 * d.top.hem), hip + up * 0.24, 0.09 + d.bottom.leg * (leg - 0.12)]
+  const set = d.underwear ? [cup < 0 ? 1.8 * cup : cup, size(d.bottomSize), d.back, 0] : [0.07 + d.top.sleeve * (arm - 0.08), hip + up * (0.5 - 0.42 * d.top.hem), hip + up * 0.24, 0.09 + d.bottom.leg * (leg - 0.12)]
   return { top: d.underwear ? (top || d.halter ? BRA : 0) : SHIRT, bottom: d.underwear ? ((d.front ? d.front === 'pouch' : pouch) ? POUCH : BRIEFS) : SHORTS, set, arm, leg, laid }
 }
 // The figure that a piece is cut on.
@@ -173,7 +174,7 @@ export function cut(kit, index, wear) {
   return kept(kit, keys.join('+'), () => {
     const [a, b] = [wear.bottom, wear.top].map((piece, i) => piece && kept(kit, keys[i], () => cutPiece(kit, index, wear, piece))).filter(Boolean)
     const made = b ? both(a, b) : { ...a }
-    if (wear.bottom !== SHORTS) made.strings = strings(made, wear.set[0], wear.set[1], panelEnd(wear.set[1]), (x, y, z) => briefWaist(abs(x), y, z, 0, 0, wear.set[2], wear.set[1])), made.bind = bindings(made, (piece) => piece === BRA)
+    if (wear.bottom !== SHORTS) made.strings = strings(made, wear.set[0], wear.set[1], panelEnd(wear.set[1]), (x, y, z) => briefWaist(abs(x), y, z, 0, 0, wear.set[2], wear.set[1]), wear.set[2] > 0.5), made.bind = bindings(made, (piece) => piece === BRA)
     return made
   })
 }
