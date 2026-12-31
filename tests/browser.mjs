@@ -68,9 +68,10 @@ async function visit(name, test, { save, expect, draw, designer, ...options } = 
   await context.close()
 }
 // The picture fades out and in again before you stand on the snow.
+// Looked at by the clock: a test beside it that draws can hold up the frames for a while.
 const dropIn = async (page, press = 'click') => {
   await page[press]('#go')
-  await page.waitForFunction(() => lauftal.mode === 'ski', null, { timeout: 10000 })
+  await page.waitForFunction(() => lauftal.mode === 'ski', null, { timeout: 60000, polling: 100 })
 }
 const run = (page, frames) => page.evaluate((n) => {
   for (let i = 0; i < n; i++) lauftal.tick(1 / 60, i === n - 1)
@@ -458,7 +459,7 @@ const tests = [
       lauftal.stage.renderer.getContext().getExtension('WEBGL_lose_context').loseContext()
     })
     await page.waitForSelector('#gone', { state: 'visible', timeout: 1000 })
-    await page.waitForFunction(() => !window.old, null, { timeout: 10000 })
+    await page.waitForFunction(() => !window.old, null, { timeout: 60000, polling: 100 })
     await ready()
     const after = await page.evaluate(() => [lauftal.mode, lauftal.p.x, lauftal.p.z, lauftal.session.points])
     assert.equal(after[0], 'ski')
@@ -474,7 +475,7 @@ const tests = [
     const before = await page.evaluate(() => [lauftal.p.x, lauftal.p.z])
     await page.keyboard.press('KeyP')
     await page.evaluate(() => document.querySelector('[data-tier=medium]').click())
-    await page.waitForFunction(() => !window.old, null, { timeout: 10000 })
+    await page.waitForFunction(() => !window.old, null, { timeout: 60000, polling: 100 })
     await ready()
     await page.evaluate(() => lauftal.tick(1 / 30, false))
     const after = await page.evaluate(() => [lauftal.mode, lauftal.p.x, lauftal.p.z])
