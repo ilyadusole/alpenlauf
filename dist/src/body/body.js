@@ -24,6 +24,7 @@ import { beneath, level } from './beneath.js'
 import { PIECES, OUTER, settingsOf, slots } from './pieces.js'
 import { Skirt } from './skirt.js'
 import { Drape } from './drape.js'
+import { Legs } from './legs.js'
 import { braFold, braInner, braOuter, braRound } from './bikini.js'
 import { PARTS, shoulders, softParts, strongest, Springs } from './soft.js'
 import { tie, hang, ground } from './ties.js'
@@ -945,7 +946,7 @@ export class Body extends T.Group {
     const how = garment.sewn?.(this.dress), end = set[slots(piece)[1]], to = garment.name + seam.toFixed(4) + end.toFixed(4) + JSON.stringify(how ?? ''), was = this.skirt, all = this.dress[settingsOf(garment)]
     if (was?.to !== to) {
       was?.rings.dispose()
-      const rings = new (garment.hangs ? Drape : Skirt)(this.kit, seam, end, garment.waistband && set[slots(piece)[0]], how).of(piece), mesh = was?.mesh ?? Object.assign(new T.Mesh(rings.geometry, fabric({ over: OUTER.indexOf(garment) + 1 })), { name: 'Skirt', castShadow: true, receiveShadow: true, frustumCulled: false })
+      const rings = new (garment.split ? Legs : garment.hangs ? Drape : Skirt)(this.kit, seam, end, garment.waistband && set[slots(piece)[0]], how).of(piece), mesh = was?.mesh ?? Object.assign(new T.Mesh(rings.geometry, fabric({ over: OUTER.indexOf(garment) + 1 })), { name: 'Skirt', castShadow: true, receiveShadow: true, frustumCulled: false })
       if (!was) this.add(mesh)
       mesh.geometry = rings.geometry
       mesh.boundingSphere = this.mesh.boundingSphere

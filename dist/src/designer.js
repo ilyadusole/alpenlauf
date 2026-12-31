@@ -11,7 +11,7 @@ import { sew, skier, standing, frame, sticks, tuck, measured, padding } from './
 import { scrollBar } from './scroll-bar.js'
 import { Stance, POSES } from './stance.js'
 import { suitMaterials, suitShadow, depths, receding } from './suit.js'
-import { AREAS, FEATURES, ENDS, range, HAIR, AMOUNTS, COMPLEXION, FIGURE, SWATCHES, CHOICES, STUFF, PLACES, COLOURS, OUTFITS, TAILORING, PRINT_SIZE, UNDERLAYER, meant, thermals, offers, ready, start, surprise, tidy, waistline, layers } from './look.js'
+import { AREAS, FEATURES, ENDS, range, HAIR, AMOUNTS, COMPLEXION, FIGURE, SWATCHES, CHOICES, STUFF, PLACES, COLOURS, OUTFITS, TAILORING, PRINT_SIZE, UNDERLAYER, hangs, meant, thermals, offers, ready, start, surprise, tidy, waistline, layers } from './look.js'
 import { sketch, outfit } from './sketch.js'
 import { clamp } from './math.js'
 
@@ -171,7 +171,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     }
     // The skirt really hangs.
     const old = hang
-    hang = k?.fit === 'skirt' ? new Hang(body, k, waistline(k), old, padding(body, k)) : null
+    hang = k && hangs(k) ? new Hang(body, k, waistline(k), old, padding(body, k)) : null
     if (hang) skirt.geometry = hang.geometry
     skirt.visible = !!hang
     old?.dispose()
@@ -399,7 +399,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   }
   for (const [k, [, choices, colours, , cut]] of Object.entries(PLACES)) pages[k] = () => {
     const [, shape, , stuff] = TAILORING[cut] || []
-    return [...choices.flatMap((c, i) => [...(offers(c, look.kit) ? choose(c) : []), ...(!cut ? [] : c === choices[0] ? cuts(shape) : c === 'cloth' || c === 'weft' || c === 'calves' || c === 'eyewear' ? cuts(stuff) : PRINT_SIZE[c] && look.kit[c] !== 'plain' ? cuts(PRINT_SIZE[c]) : [])]), ...dyes(k, colours), ...(k === 'socks' && !offers(k, look.kit) ? [el('p', { className: 'fine', textContent: 'Your trousers cover socks and leg warmers.' }), el('div', { className: 'row' }, ...['shorts', 'skirt', 'leggings'].map((fit) => press(`Wear ${fit === 'skirt' ? 'a skirt' : fit}`, false, () => (remember(), (look.kit.fit = fit), dress(), build()), { className: 'plain' })))] : [])]
+    return [...choices.flatMap((c, i) => [...(offers(c, look.kit) ? choose(c) : []), ...(!cut ? [] : c === (k === 'trousers' ? 'sewnAt' : choices[0]) ? cuts(shape) : c === 'cloth' || c === 'weft' || c === 'calves' || c === 'eyewear' ? cuts(stuff) : PRINT_SIZE[c] && look.kit[c] !== 'plain' ? cuts(PRINT_SIZE[c]) : [])]), ...dyes(k, colours), ...(k === 'socks' && !offers(k, look.kit) ? [el('p', { className: 'fine', textContent: 'Your trousers cover socks and leg warmers.' }), el('div', { className: 'row' }, ...['shorts', 'skirt', 'leggings'].map((fit) => press(`Wear ${fit === 'skirt' ? 'a skirt' : fit}`, false, () => (remember(), (look.kit.fit = fit), dress(), build()), { className: 'plain' })))] : [])]
   }
   for (const [k, [, list]] of Object.entries(AREAS)) pages[k] = () => sliders(list)
   for (const [k, list] of Object.entries(FEATURES)) pages[k] = () => sliders(list)

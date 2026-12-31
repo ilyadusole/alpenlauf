@@ -104,8 +104,14 @@ const UNDER = {
 const TIGHTS = { long: 0.87, knee: 0.52, bare: 0.16 }
 const TIE = (kind, k) => svg(kind === 'none' ? NOTHING : kind === 'ring' ? line('M4 32h16M44 32h16', k.base, 5) + '<circle cx="32" cy="32" r="11" fill="none" stroke="#9aa6b2" stroke-width="5"/>'
   : line('M4 30h56', k.base, 5) + line(kind === 'bow' ? 'M32 30q-18-16-20-2t20 2q18-16 20-2t-20 2M32 30l-8 18M32 30l8 18' : 'M32 30q-6 14-10 28M32 30q6 14 9 28', k.baseTrim, 4))
+// The upper edge of shorts from close by.
+const WAIST = (colour, sewn, at) => {
+  const places = sewn === 'gathered' ? [12, 17, 22, 27, 32, 37, 42, 47, 52] : at === 'front' ? [20, 27, 37, 44] : [11, 17, 24, 32, 40, 47, 53]
+  return svg(shape('M8 12h48l4 44H4z', colour) + line('M8 20h48', SHADE, 2) + line(places.map((x) => { const y = sewn === 'gathered' ? 30 + ((x * 7) % 12) : 52, w = x + (x - 32) * 0.12; return sewn === 'box' ? `M${x - 2} 21L${(w - 3).toFixed(1)} ${y}M${x + 2} 21L${(w + 3).toFixed(1)} ${y}` : `M${x} 21L${w.toFixed(1)} ${y}` }).join(''), SHADE, sewn === 'gathered' ? 2.4 : 2))
+}
 const DRAW = {
   cut: jacket, pattern: jacket, cloth: (k) => fabric(k.cloth, k.jacket), topPrint: (k) => fabric(k.topPrint, k.jacket, PRINT, k.topInk), legPrint: (k) => fabric(k.legPrint, k.trousers, PRINT, k.legInk),
+  sewn: (k) => WAIST(k.trousers, k.sewn, 'front'), sewnAt: (k) => WAIST(k.trousers, k.sewn, k.sewnAt),
   fit: trousers, legs: trousers, weft: (k) => fabric(k.weft, k.trousers),
   planks: skis, sheet: skis, socks: (k) => svg(k.socks === 'none' ? NOTHING : within('M22 8h20v34l10 8q4 8-6 8H30q-8 0-8-10z', `<path d="M0 0h64v64H0z" fill="${k.sock}"/>` + (k.socks === 'plain' ? '' : k.socks === 'tops' ? line('M20 17h24M20 25h24', k.hoops, 4) : line('M20 14h24M20 22h24M20 30h24M20 38h24M20 46h36M20 54h36', k.hoops, 4)))), calves: (k) => svg(k.calves === 'warmers' ? WARMERS(k) : NOTHING),
   sleeves: (k) => svg(UNDER[k.sleeves](k)), baseCloth: (k) => fabric({ knit: 'soft', twill: 'denim', swim: 'down' }[k.baseCloth] || k.baseCloth, k.base), basePrint: (k) => fabric(k.basePrint, k.base, PRINT, k.baseInk), swimBack: (k) => svg(shape(k.swimBack === 'full' ? 'M10 18h44q1 14-16 28h-12Q9 32 10 18z' : 'M10 18h44l-20 6-2 24-2-24z', k.base)), hipTies: (k) => TIE(k.hipTies, k), backTies: (k) => TIE(k.backTies, k),

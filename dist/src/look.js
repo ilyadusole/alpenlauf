@@ -1,6 +1,7 @@
 // What a player looks like, as plain data: { body, face, kit }. Only what differs from the usual is kept.
 // It is checked here before anything is made from it, because it may come from an older or a damaged save.
 import { clamp } from './math.js'
+import { loosen } from './body/cut.js'
 
 // The sliders of the body, one part at a time: [title, { setting: label }, where to look: how high (1 is the top of the head), how close, from which side].
 export const FIGURE = { frame: 'Frame', height: 'Height', age: 'Age' }
@@ -46,6 +47,8 @@ export const CHOICES = {
   cloth: ['Fabric', { shell: 'Hardshell', soft: 'Softshell', satin: 'Satin', silk: 'Silk', wool: 'Wool', denim: 'Denim', cord: 'Corduroy', mesh: 'Mesh', ripstop: 'Ripstop nylon' }],
   pattern: ['Pattern', { band: 'Chest band', plain: 'Plain', yoke: 'Shoulders', stripes: 'Stripes', sash: 'Sash', peaks: 'Peaks', halves: 'Halves', check: 'Tartan' }],
   fit: ['Bottoms', { loose: 'Loose', slim: 'Slim', shorts: 'Shorts', skirt: 'Skirt', leggings: 'Leggings', none: 'Nothing' }],
+  sewn: ['Waistband', { gathered: 'Gathered', pleats: 'Pleats', box: 'Box pleats' }],
+  sewnAt: ['Where the pleats are', { front: 'In front', around: 'All around' }],
   weft: ['Fabric', { shell: 'Hardshell', soft: 'Softshell', satin: 'Satin', silk: 'Silk', wool: 'Wool', denim: 'Denim', cord: 'Corduroy', mesh: 'Mesh', ripstop: 'Ripstop nylon' }],
   legs: ['Pattern', { plain: 'Plain', stripe: 'Side stripe', knees: 'Knee panels', check: 'Tartan' }],
   socks: ['Socks', { none: 'None', plain: 'Plain', tops: 'Striped tops', rings: 'Striped' }],
@@ -71,7 +74,7 @@ export const CHOICES = {
 // How a top and bottoms are cut and what their cloth is like: each from -1 to 1, and 0 is how that piece usually is.
 export const TAILORING = {
   top: ['Cut', { topRoom: ['Fit', 'tight', 'baggy'], topLong: ['Length', 'cropped', 'long'], topArms: ['Sleeves', 'short', 'long'] }, 'Cloth', { topSoft: ['Softness', 'stiff', 'soft'], topShine: ['Sheen', 'matt', 'glossy'], topFolds: ['Creases', 'smooth', 'crumpled'] }],
-  legs: ['Cut', { legRoom: ['Fit', 'tight', 'baggy'], legLong: ['Length', 'short', 'long'], legWaist: ['Waist', 'low', 'high'], legFlare: ['Hem', 'narrow', 'wide'] }, 'Cloth', { legSoft: ['Softness', 'stiff', 'soft'], legShine: ['Sheen', 'matt', 'glossy'], legFolds: ['Creases', 'smooth', 'crumpled'] }],
+  legs: ['Cut', { legRoom: ['Fit', 'tight', 'baggy'], legLong: ['Length', 'short', 'long'], legWaist: ['Waist', 'low', 'high'], legFlare: ['Hem', 'narrow', 'wide'], legCrotch: ['Crotch', 'high', 'low'], legGather: ['Gathering', 'little', 'a lot'], legPleats: ['Number of pleats', 'few', 'many'], legPress: ['Pressed', 'at the waist', 'all the way'] }, 'Cloth', { legSoft: ['Softness', 'stiff', 'soft'], legShine: ['Sheen', 'matt', 'glossy'], legFolds: ['Creases', 'smooth', 'crumpled'] }],
   lens: ['', {}, 'Lens', { lensSolid: ['Opacity', 'clear', 'solid'], lensMirror: ['Reflection', 'tinted', 'mirror'] }],
   calf: ['', { sockHigh: ['Height', 'ankle', 'thigh'] }, '', { warmHigh: ['Height', 'low', 'over the knee'], warmFluff: ['Fluff', 'smooth', 'very fluffy'] }],
 }
@@ -114,17 +117,34 @@ export function thermals(kit) {
 }
 /** How solid the lens of goggles or glasses is, and how much of a mirror: both from 0 to 1. */
 export const lens = ({ lensSolid: a = 0, lensMirror: b = 0 }) => [a < 0 ? 0.86 + 0.78 * a : 0.86 + 0.14 * a, b < 0 ? 0.6 + 0.57 * b : 0.6 + 0.4 * b]
+/** Bottoms that hang from the waist: see hang.js. */
+export const hangs = (kit) => kit.fit === 'skirt' || kit.fit === 'shorts'
+const loose = loosen('kit'), between = (v = 0, low, usual, high) => (v < 0 ? usual + (usual - low) * v : usual + (high - usual) * v)
+/** How shorts are cut, as body/legs.js wants it: `to` is where they end on the outside on the average body (m), and `spread` how much wider they get. */
+export function shorts(kit) {
+  const { legLong, legCrotch, legRoom, legGather, legPleats, legPress, sewn = 'gathered', sewnAt = 'front' } = kit, d = { kit: {
+    inseam: between(legLong, 0, 0.16, 0.86), crotch: between(legCrotch, 0, 0.4, 1), flare: between(legRoom, 0, sewn === 'gathered' ? 0.27 : 0.2, 1), waist: 0,
+    ...(sewn === 'gathered' ? { gather: between(legGather, 0, 0.5, 1) } : { many: 2 * Math.round(between(legPleats, 1, 3, 12)), press: between(legPress, 0, 0.35, 1), style: sewn, place: sewnAt }),
+  } }
+  return { to: loose.lengths(d, { leg: 0, hip: 0 })[1], spread: loose.spread(d), how: loose.sewn(d) }
+}
+const HIP = 0.875, KNEE = 0.486, FOOT = 0.068 // how high those joints are on the average body (m)
 /** How far down the leg bottoms go: 0 is the hip, 0.5 the knee, 1 the ankle. */
-export function reach({ fit, legLong = 0 }) {
+export function reach(kit) {
+  const { fit, legLong = 0 } = kit
+  if (fit === 'shorts') {
+    const { to } = shorts(kit)
+    return to > KNEE ? (0.5 * (HIP - to)) / (HIP - KNEE) : 0.5 + (0.5 * (KNEE - to)) / (KNEE - FOOT)
+  }
   const by = (short, usual, long) => (legLong < 0 ? usual + (usual - short) * legLong : usual + (long - usual) * legLong)
-  return fit === 'none' ? 0 : fit === 'shorts' ? by(0.07, 0.38, 0.56) : fit === 'skirt' ? by(0.13, 0.34, 0.7) : fit === 'leggings' ? by(0.15, 0.93, 0.95) : by(0.4, 0.865, 0.9)
+  return fit === 'none' ? 0 : fit === 'skirt' ? by(0.13, 0.34, 0.7) : fit === 'leggings' ? by(0.15, 0.93, 0.95) : by(0.4, 0.865, 0.9)
 }
 /** Where socks and leg warmers begin, just as `reach`. Usually socks go up to the knee. */
 const from = (by, low, usual, high) => (by < 0 ? usual + (usual - low) * by : usual + (high - usual) * by)
 export const sockTop = ({ sockHigh = 0 }) => from(sockHigh, 0.76, 0.53, 0.19)
 export const warmTop = (kit) => Math.max(from(kit.warmHigh || 0, 0.72, 0.57, 0.3), kit.fit === 'leggings' ? 0 : reach(kit) + 0.03)
 /** Whether socks and leg warmers show with these bottoms. */
-export const bare = (kit) => kit.fit === 'skirt' || kit.fit === 'leggings' || reach(kit) < 0.62
+export const bare = (kit) => hangs(kit) || kit.fit === 'leggings' || reach(kit) < 0.62
 /** How far down the arm a top goes: 0 is the shoulder, 0.5 the elbow, 1 the wrist. */
 export function sleeve({ cut, topArms = 0, topRoom = 0 }) {
   if (cut === 'none') return 0
@@ -157,16 +177,14 @@ export function layers(kit) {
 export const waistline = (kit) => {
   const short = cropped(kit), { legWaist: v = 0 } = kit, usual = short ? BELT : 1.035
   if (kit.cut !== 'none' && !short) return Math.min(1.035, Math.max(0.93, hemline(kit) + 0.06 + 0.05 * Math.max(0, kit.topRoom || 0)))
-  // Very short ones still have a side seam.
-  const low = kit.fit === 'shorts' ? Math.max(0.905, 0.99 - 0.8 * reach(kit)) : 0.905
-  return v < 0 ? usual + (usual - low) * v : usual + (Math.max(usual, short ? Math.min(1.1, hemline(kit) - 0.008) : 1.1) - usual) * v
+  return v < 0 ? usual + (usual - 0.905) * v : usual + (Math.max(usual, short ? Math.min(1.1, hemline(kit) - 0.008) : 1.1) - usual) * v
 }
 /** Whether there is a shirt in the bottoms. */
 export const tucked = (kit) => (kit.cut === 'none' || cropped(kit)) && kit.under === 'thermals' && thermals(kit).hem < waistline(kit) - 0.02
 /** Whether choice `n` of `k` can be seen with the rest of what is worn. */
 export function offers(k, kit, n) {
   const down = kit.cut === 'puffer' || kit.cut === 'vest', end = reach(kit)
-  if (n === 'knees') return end > 0.6 && kit.fit !== 'skirt'
+  if (n === 'knees') return end > 0.6 && !hangs(kit)
   if (kit.fit === 'leggings' && /^(weft|legRoom|legFlare|legSoft|legFolds)$/.test(k)) return false
   if (k === 'cloth') return kit.cut !== 'none' && !down
   if (k === 'pattern') return kit.cut !== 'none'
@@ -175,6 +193,10 @@ export function offers(k, kit, n) {
   if (k === 'sockHigh') return bare(kit) && kit.socks !== 'none'
   if (k.startsWith('warm')) return bare(kit) && kit.calves === 'warmers'
   if (k.startsWith('lens')) return kit.eyewear !== 'none' || kit.head === 'visor'
+  if (k === 'sewn' || k === 'legCrotch') return kit.fit === 'shorts'
+  if (k === 'legGather') return kit.fit === 'shorts' && kit.sewn === 'gathered'
+  if (k === 'sewnAt' || k === 'legPleats' || k === 'legPress') return kit.fit === 'shorts' && kit.sewn !== 'gathered'
+  if (k === 'legFlare' && kit.fit === 'shorts') return false
   if (k === 'legWaist') return kit.fit !== 'none' && (kit.cut === 'none' || cropped(kit))
   if (k === 'topArms') return kit.cut !== 'vest' && kit.cut !== 'tank' && kit.cut !== 'none'
   if (k.startsWith('top')) return kit.cut !== 'none' && !(down && (k === 'topSoft' || k === 'topFolds'))
@@ -184,7 +206,7 @@ export function offers(k, kit, n) {
 // The places of the wardrobe: [title, choices, colours, where to look].
 export const PLACES = {
   jacket: ['Top', ['cut', 'cloth', 'pattern', 'topPrint'], { jacket: 'Main', panel: 'Pattern', topInk: 'Print', trim: 'Edges' }, { at: 0.72, zoom: 1.75 }, 'top'],
-  trousers: ['Bottoms', ['fit', 'weft', 'legs', 'legPrint'], { trousers: 'Main', stripe: 'Pattern', legInk: 'Print' }, { at: 0.36, zoom: 1.6, yaw: 0.9 }, 'legs'],
+  trousers: ['Bottoms', ['fit', 'sewn', 'sewnAt', 'weft', 'legs', 'legPrint'], { trousers: 'Main', stripe: 'Pattern', legInk: 'Print' }, { at: 0.36, zoom: 1.6, yaw: 0.9 }, 'legs'],
   socks: ['Socks', ['socks', 'calves'], { sock: 'Socks', hoops: 'Stripes', warmers: 'Leg warmers' }, { at: 0.27, zoom: 1.9, yaw: 0.6 }, 'calf'],
   head: ['Head', ['head', 'eyewear', 'neck'], { helmet: 'Headwear', band: 'Band', goggles: 'Lens', scarf: 'Neck' }, { at: 0.9, zoom: 4 }, 'lens'],
   gear: ['Gear', ['hands', 'back'], { glove: 'Hands', boots: 'Boots', buckle: 'Buckles', pack: 'Pack' }, { at: 0.5, zoom: 1.1, yaw: 2.4 }],
@@ -226,9 +248,9 @@ export const start = (outfit) => ({ body: {}, face: { ...FRESH_FACE, skin: OUTFI
 /** Another outfit by chance, with colours that go together: it takes those of two that somebody chose. */
 export function surprise(rnd = Math.random) {
   const any = (list) => list[Math.floor(rnd() * list.length)], names = Object.keys(OUTFITS), out = ready(any(names)), other = ready(any(names))
-  for (const k of ['cut', 'cloth', 'pattern', 'fit', 'socks', 'calves', 'weft', 'legs', 'head', 'eyewear', 'neck', 'hands', 'planks', 'sheet']) out[k] = any(Object.keys(CHOICES[k][1]).filter((n) => n !== 'none'))
+  for (const k of ['cut', 'cloth', 'pattern', 'fit', 'sewn', 'sewnAt', 'socks', 'calves', 'weft', 'legs', 'head', 'eyewear', 'neck', 'hands', 'planks', 'sheet']) out[k] = any(Object.keys(CHOICES[k][1]).filter((n) => n !== 'none'))
   // Bare legs and arms go with shorts and a skirt, now and then.
-  const warm = out.fit === 'shorts' || out.fit === 'skirt' || out.cut === 'tee' || out.cut === 'tank'
+  const warm = hangs(out) || out.cut === 'tee' || out.cut === 'tank'
   Object.assign(out, { tights: warm && rnd() < 0.6 ? 'bare' : 'long', sleeves: out.cut === 'tee' || out.cut === 'tank' ? 'bare' : 'long', topRoom: rnd() - 0.4, legRoom: rnd() - 0.4, sockHigh: rnd() * 2 - 1, warmFluff: rnd(), lensMirror: rnd() * 2 - 1 })
   // Now and then something is printed, and then there is no other pattern.
   const print = () => any(Object.keys(PRINTS).slice(1))

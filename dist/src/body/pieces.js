@@ -26,6 +26,7 @@
 //   whole      is top and bottom in one, so all four lengths are its own: its edge gets (…, p, q, s, t).
 //   bands      the setting that says how many stripes it has along its upper edge.
 //   hangs      its skirt is wider than the body and hangs down, see drape.js. Its settings have a `flare`.
+//   split      it hangs around each leg, see legs.js.
 // Clothes have, for the studio and for DRESS in paint.js:
 //   label      what it is called.
 //   settings   where its settings are, if that is not under its own name; `usual` are those to begin with.
@@ -42,6 +43,8 @@ import { tank } from './tank.js'
 import { longsleeve } from './longsleeve.js'
 import { dress } from './dress.js'
 import { flared } from './flared.js'
+import { gathered } from './gathered.js'
+import { tucked } from './tucked.js'
 import { loose } from './loose.js'
 import { socks } from './socks.js'
 import { warmers } from './warmers.js'
@@ -54,9 +57,9 @@ import { scarf } from './scarf.js'
 import { glsl } from './pattern.js'
 
 /** Points of cloth hold the number of their garment, which is its place here. 0 is none. */
-export const PIECES = [null, triangle, string, pouch, shirt, shorts, leggings, tank, longsleeve, dress, socks, warmers, flared, loose, hat, scarf, pleated, wrapped, puffer, bodysuit]
+export const PIECES = [null, triangle, string, pouch, shirt, shorts, leggings, tank, longsleeve, dress, socks, warmers, flared, loose, hat, scarf, pleated, wrapped, puffer, bodysuit, gathered, tucked]
 /** What can be worn over the underwear, from the inside to the outside. */
-export const OUTER = [socks, leggings, shorts, tank, longsleeve, shirt, flared, pleated, wrapped, puffer, dress, loose, warmers, scarf, hat]
+export const OUTER = [socks, leggings, shorts, tank, longsleeve, shirt, gathered, tucked, flared, pleated, wrapped, puffer, dress, loose, warmers, scarf, hat]
 /** Where the settings of a garment are in DRESS. */
 export const settingsOf = (g) => g.settings ?? g.name
 export const SUIT = PIECES.indexOf(bodysuit), BRA = PIECES.indexOf(triangle), BRIEFS = PIECES.indexOf(string), POUCH = PIECES.indexOf(pouch), SHIRT = PIECES.indexOf(shirt), SHORTS = PIECES.indexOf(shorts)

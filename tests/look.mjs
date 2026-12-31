@@ -1,6 +1,6 @@
 // The design of a skier: only what is safe gets through, everything on offer exists, and cloth stays on the body.
 import assert from 'node:assert/strict'
-import { tidy, start, ready, surprise, range, offers, meant, reach, sleeve, hemline, thermals, sockTop, warmTop, lens, COVER, AMOUNT, UNDERLAYER, SLIDERS, STUFF, CHOICES, PLACES, OUTFITS, waistline, cropped, tucked, layers } from '../dist/src/look.js'
+import { shorts, tidy, start, ready, surprise, range, offers, meant, reach, sleeve, hemline, thermals, sockTop, warmTop, lens, COVER, AMOUNT, UNDERLAYER, SLIDERS, STUFF, CHOICES, PLACES, OUTFITS, waistline, cropped, tucked, layers } from '../dist/src/look.js'
 import { settle, stuffs, FABRICS } from '../dist/src/fabric.js'
 import { sketch, outfit } from '../dist/src/sketch.js'
 
@@ -55,7 +55,16 @@ for (const cut of Object.keys(CHOICES.cut[1])) for (const topLong of [-1, 0, 1])
   assert.equal(offers('legWaist', { ...usual, cut, topLong }), seen, cut)
 }
 assert.ok(waistline({ ...usual, cut: 'none', legWaist: 1 }) - waistline({ ...usual, cut: 'none', legWaist: -1 }) > 0.16, 'a low waist is much lower than a high one')
-assert.ok(reach({ ...usual, fit: 'shorts', legLong: -1 }) < 0.08)
+// Shorts: from very short to below the knee, wider and lower as wanted, and always with a leg, however they are set.
+assert.ok(reach({ ...usual, fit: 'shorts', legLong: -1 }) < 0.12 && reach({ ...usual, fit: 'shorts', legLong: 1 }) > 0.55)
+for (const sewn of Object.keys(CHOICES.sewn[1])) for (const legLong of [-1, 0, 1]) for (const legCrotch of [-1, 0, 1]) {
+  const at = [-1, 0, 1].map((legRoom) => shorts({ ...usual, fit: 'shorts', sewn, legLong, legCrotch, legRoom })), { to, how } = at[1]
+  assert.ok(at[0].spread < at[1].spread && at[1].spread < at[2].spread && at[2].spread > 2 * at[0].spread, 'the width of shorts')
+  assert.ok(to < 0.83 && to > 0.2 && how.inseam >= 0.02 && how.drop >= 0 && (how.tight > 0) === (legCrotch < 0), 'the cut of shorts')
+}
+for (const [k, sewn] of [['legGather', 'gathered'], ['legPleats', 'pleats'], ['legPress', 'box'], ['sewnAt', 'box']]) {
+  assert.ok(offers(k, { ...usual, fit: 'shorts', sewn }) && !offers(k, { ...usual, fit: 'shorts', sewn: sewn === 'gathered' ? 'box' : 'gathered' }) && !offers(k, { ...usual, fit: 'skirt', sewn }), k)
+}
 // The wider a T-shirt, the longer it is and its sleeves, up to something to throw over. Shorts and trousers still reach well up under it.
 for (const topLong of [0, 1]) {
   const worn = [-1, 0, 1].map((topRoom) => ({ ...usual, cut: 'tee', topLong, topRoom }))

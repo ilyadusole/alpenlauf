@@ -54,7 +54,7 @@ A gamepad works too. Touch devices get on-screen buttons, and you drag to steer.
 | `wardrobe.js` | Gear, and the body and clothes of the simple skier and the crowd, fitted to those bones. A new piece of gear is one function in `PIECES`. |
 | `look.js` | A design as plain data: sliders, choices, colours, the ready-made outfits, and the check that a stored one is safe. |
 | `folds.js` | What makes cut cloth look like cloth: finer surfaces, the creases of legs and tops, the chambers of a down jacket, and leg warmers that slouch. |
-| `hang.js` | The skirt: cloth that really hangs in the changing room. On the mountain it keeps its shape, is a blend of recorded movements, or hangs there too, as the graphics settings say. |
+| `hang.js` | The skirt and shorts: cloth that really hangs in the changing room. On the mountain it keeps its shape, is a blend of recorded movements, or hangs there too, as the graphics settings say. |
 | `net.js` | How all other clothes move: a coarse net of threads for each skier that goes along with the body, sags, swings and creases, and never goes into the skin. The end of a top stays over the bottoms. |
 | `loose.js` | Puts that net to use: what is seen hangs on it in the shaders. Live, or as a blend of recorded movements. |
 | `designer.js`, `stance.js`, `sketch.js`, `scroll-bar.js` | The changing room, where you design the skier; the skiing poses in it; the small drawings on its buttons; and a scroll bar for phones. Fetched once the game has loaded and there is nothing else to do. It is closed for now: `<meta name="designer" content="on">` in `index.html` opens it. |

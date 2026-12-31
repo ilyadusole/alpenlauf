@@ -1459,35 +1459,39 @@ const tests = [
         if ((sock.position[v * 3] - skin.position.getX(best)) * skin.normal.getX(best) + (sock.position[v * 3 + 1] - skin.position.getY(best)) * skin.normal.getY(best) + (sock.position[v * 3 + 2] - skin.position.getZ(best)) * skin.normal.getZ(best) < 0) below++
       }
       const socks = [all, below]
-      // A skirt hangs from the waist, also in a tuck, and there is one for the mountain.
+      // A skirt and shorts hang from the waist, also in a tuck, and there is one for the mountain.
       room.go('outfit', 'trousers')
-      tap('.things button', 'Skirt')
-      room.wear()
-      const skirts = ['Stand', 'Tuck'].map((pose) => {
-        tap('[data-is=poses] button', pose)
-        for (let i = 0; i < 30; i++) room.stance.update(1 / 30, room.up), room.hang.follow(1 / 30)
-        const { array } = room.hang.geometry.attributes.position, ys = array.filter((_, i) => i % 3 === 1)
-        return array.every(Number.isFinite) && Math.max(...ys) - Math.min(...ys) > 0.15 && Math.min(...ys) > 0.1
-      })
-      tap('[data-is=poses] button', 'Stand')
-      const made = skier(room.body, room.look), of = made.aWear.filter((k, i) => i % 4 === 0 && k === 7).length
-      skirts.push(of > 300 && of < 3000, made.position.every(Number.isFinite))
-      // On the mountain it is a blend of what was recorded, or really hangs. Either way it goes along with the skier.
-      const people = lauftal.skier, shown = people.mesh.visible, { quality } = lauftal.stage, kept = quality.sway, { base, moves } = made.skirt.few.shapes
-      skirts.push(moves.length === 11 && [base, ...moves].every((m) => m.length === base.length && m.every(Number.isFinite)))
-      for (const sway of ['', 'recorded', 'live']) {
-        quality.sway = sway
-        people.become(made, room.look.kit)
-        people.show(true)
-        const low = [0, 1].map((tuck) => {
-          for (let i = 0; i < 40; i++) people.pose({ ...lauftal.p, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: -15, speed: 15, edge: 0.5, tuck, air: false, crash: 0, rail: null, normal: [0, 1, 0], yaw: 0, time: i / 60 }, { sharp: false }, 1 / 60, { x: 0, z: 0 })
-          return sway ? people.skirt.geometry.attributes.position.array.reduce((m, v, i) => (i % 3 === 1 ? Math.min(m, v) : m), 9) : 0.3
-        })
-        skirts.push(people.skirt.visible === !!sway && low.every((y) => y > 0.1 && y < 0.7) && (!sway || low[0] !== low[1]))
+      const skirts = []
+      for (const [name, sewn] of [['Skirt'], ['Shorts', 'Gathered'], ['Shorts', 'Box pleats']]) {
+        tap('.things button', name)
+        if (sewn) tap('.things button', sewn)
+        room.wear()
+        skirts.push(...['Stand', 'Tuck'].map((pose) => {
+          tap('[data-is=poses] button', pose)
+          for (let i = 0; i < 30; i++) room.stance.update(1 / 30, room.up), room.hang.follow(1 / 30)
+          const { array } = room.hang.geometry.attributes.position, ys = array.filter((_, i) => i % 3 === 1)
+          return array.every(Number.isFinite) && Math.max(...ys) - Math.min(...ys) > 0.15 && Math.min(...ys) > 0.1
+        }))
+        tap('[data-is=poses] button', 'Stand')
+        const made = skier(room.body, room.look), of = made.aWear.filter((k, i) => i % 4 === 0 && k === 7).length
+        skirts.push(of > 300 && of < 4500, made.position.every(Number.isFinite))
+        // On the mountain it is a blend of what was recorded, or really hangs. Either way it goes along with the skier.
+        const people = lauftal.skier, shown = people.mesh.visible, { quality } = lauftal.stage, kept = quality.sway, { base, moves } = made.skirt.few.shapes
+        skirts.push(moves.length === 11 && [base, ...moves].every((m) => m.length === base.length && m.every(Number.isFinite)))
+        for (const sway of ['', 'recorded', 'live']) {
+          quality.sway = sway
+          people.become(made, room.look.kit)
+          people.show(true)
+          const low = [0, 1].map((tuck) => {
+            for (let i = 0; i < 40; i++) people.pose({ ...lauftal.p, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: -15, speed: 15, edge: 0.5, tuck, air: false, crash: 0, rail: null, normal: [0, 1, 0], yaw: 0, time: i / 60 }, { sharp: false }, 1 / 60, { x: 0, z: 0 })
+            return sway ? people.skirt.geometry.attributes.position.array.reduce((m, v, i) => (i % 3 === 1 ? Math.min(m, v) : m), 9) : 0.3
+          })
+          skirts.push(people.skirt.visible === !!sway && low.every((y) => y > 0.1 && y < 0.7) && (!sway || low[0] !== low[1]))
+        }
+        people.show(shown)
+        quality.sway = kept
       }
-      people.show(shown)
-      quality.sway = kept
-      tap('.things button', 'Shorts')
+      tap('.things button', 'Loose')
       room.wear()
       skirts.push(!room.hang && !room.skirt.visible)
       // What clothes cover of the cords and bows of a bikini is left out.
@@ -1556,7 +1560,7 @@ const tests = [
     assert.equal(Object.keys(seen.by).length, 24)
     assert.deepEqual([seen.legs, seen.covers], [true, [true, true, true]], 'socks, leg warmers, and tops that cover')
     assert.ok(seen.socks[0] > 500 && seen.socks[1] < seen.socks[0] * 0.01, `${seen.socks[1]} of ${seen.socks[0]} points of the socks are under the skin`)
-    assert.deepEqual(seen.skirts, Array(9).fill(true), 'skirts')
+    assert.deepEqual(seen.skirts, Array(25).fill(true), 'skirts')
     assert.deepEqual(seen.covered, [0, false, false, false], 'a bikini under a T-shirt')
     assert.ok(seen.retro !== seen.back)
     assert.ok(seen.plain.includes('Sleeveless') && !seen.plain.includes('Bikini'))

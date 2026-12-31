@@ -13,7 +13,7 @@ function shortsBand(x, y, z, a, l, p, q) {
 export const shorts = {
   name: 'shorts', layer: 2, place: 'bottom', edge: shortsEdge, band: shortsBand,
   limbs: true, elastic: true, legs: true, looseness: 0.0016, room: { ahead: 0.024 }, covers: ['hips'],
-  sheer: true, label: 'Shorts', settings: 'bottom', sliders: { leg: 'Leg length' },
+  sheer: true, label: 'Fitted shorts', settings: 'bottom', sliders: { leg: 'Leg length' },
   lengths: (d, { leg, hip, up }) => [hip + up * 0.24, 0.09 + d.bottom.leg * (leg - 0.12)],
   stands: (d) => 0.0018 + 0.0018 * ease(0, 0.05, d),
 }

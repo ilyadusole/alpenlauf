@@ -24,7 +24,7 @@ export const DRESS = {
   brows: 0.5, // from thin to thick
   hair: { colour: '#2e1f17', style: null, volume: 0.35 }, // one of STYLES in hair.js; null is long on a feminine frame, short on a masculine one
   underwear: '#090a0e', // a triangle top and a G-string: their colour. false is without them, in T-shirt and shorts
-  over: [], // what goes over the underwear, any of OUTER in pieces.js: 'socks', 'leggings', 'shorts', 'tank', 'longsleeve', 'shirt', 'skirt', 'pleated', 'wrapped', 'puffer', 'dress', 'loose', 'warmers', 'scarf' and 'hat'.
+  over: [], // what goes over the underwear, any of OUTER in pieces.js: 'socks', 'leggings', 'shorts', 'tank', 'longsleeve', 'shirt', 'gathered', 'tucked', 'skirt', 'pleated', 'wrapped', 'puffer', 'dress', 'loose', 'warmers', 'scarf' and 'hat'.
   // The settings of each are under its name, but for the shirt, which has `top`, and the shorts, which have `bottom`.
   front: null, // of the bikini bottoms: 'flat' or 'pouch'; null is what goes with the frame
   back: 0, // of the bikini bottoms: 0 is a string, 1 covers the seat
@@ -130,7 +130,7 @@ export function paint(dress, kit) {
       const { piece, garment, set, cloth } = over[i]
       to.set(piece, ...slots(piece).map((k) => set[k]), trimmed(cloth, false))
       // The cloth of a skirt is painted on the hips, where it folds, and only from far away on the legs.
-      u.uOverCut.value[i] = garment.skirt ? 0.77 : -9
+      u.uOverCut.value[i] = garment.split ? Math.max(0.77, set[3] + 0.055) : garment.skirt ? 0.77 : -9
       u.uOverOpacity.value[i] = max(0, min(1, cloth.opacity))
       u.uOverDye.value[i].set(seen(cloth))
       u.uOverTrim.value[i].set(cloth.trim)

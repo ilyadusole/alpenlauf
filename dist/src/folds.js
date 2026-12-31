@@ -113,14 +113,6 @@ export function legFolds([x, y, z], t, { end, boots, much, room = 0 }) {
   h += 0.0055 * wide * smooth(0.02, 0.2, t) * (pulls(down * 4, (around + down * 0.09) / 0.075, k + 12) - 0.25)
   return h * much
 }
-/** Wide shorts fall into folds like a flared skirt: from nothing at the hips to all around the hem. Where that moves a point, away from the
- * middle of the leg (m). `wide`: from 0 to 1. */
-export function flutes([x, , z], t, { end, wide }) {
-  const turn = atan2(abs(x) - mix(0.1, 0.179, t), z - 0.012), k = x < 0 ? 2.1 : 0, s = 0.5 + 0.5 * cos(turn * 7 + k + 0.7 * sin(turn * 2 + k) + 0.5 * sin(turn * 3 - 1)), low = smooth(-0.35, 1, t / end)
-  // Between the legs there is no room for them.
-  const far = wide * (0.044 * low * (s ** 1.3 - 0.4) + 0.034 * smooth(0.3, 1.05, t / end)) * smooth(-0.95, -0.1, sin(turn)) * smooth(0.015, 0.085, abs(x))
-  return [far * sin(turn) * (x < 0 ? -1 : 1), 0, far * cos(turn)]
-}
 /** The same for a top: `arm` above 0 is a sleeve and `t` how far down it, `hem` and `cuff` are where both end. */
 export function topFolds([x, y, z], t, arm, { hem, cuff, much, free, room = 0 }) {
   const k = x < 0 ? 70 : 100, wide = 1 + 0.5 * max(0, room)
