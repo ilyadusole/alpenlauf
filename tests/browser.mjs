@@ -1597,8 +1597,17 @@ const tests = [
     const top = page.locator('#designer [data-is=places] button', { hasText: 'Top' }), tank = page.locator('#designer .things button', { hasText: 'Tank top' })
     await top.click()
     assert.equal(await tank.count(), 0)
-    await top.click({ delay: 5200 })
+    // It goes by the clock: on a busy phone timers come too late, and nobody holds on for longer than it takes.
+    await page.evaluate(() => {
+      const { setTimeout: soon } = window
+      window.setTimeout = (f, ms, ...more) => soon(f, ms + 4000, ...more)
+      window.inTime = () => (window.setTimeout = soon)
+    })
+    await top.click({ delay: 3500 })
+    assert.equal(await tank.count(), 0)
+    await top.click({ delay: 5000 })
     assert.equal(await tank.count(), 1)
+    await page.evaluate(() => inTime())
     assert.deepEqual(seen.hidden, [false, false, false, false, false, 'worn', true, false, true, true], 'unusual clothes')
     for (const [name, [controls, nameless, triangles]] of Object.entries(seen.by)) assert.ok((controls > 0 || name === 'Outfit Socks') && nameless === 0 && triangles > 5000, `${name}: ${controls}, ${nameless}, ${triangles}`)
     assert.equal(Object.keys(seen.by).length, 24)

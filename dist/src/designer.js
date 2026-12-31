@@ -424,37 +424,42 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   // Held for five seconds, the button of a place opens what is hidden there, and fills up meanwhile. A finger is never quite
   // still, and the row of buttons takes that for the start of a swipe, which ends the pointer events. So a finger is followed by its
   // touches, and may move by about its own width.
-  let holding = 0, held = null, touched = null
+  // A phone that is busy with the clothes may be late with a timer. So the clock counts, also when they let go as soon as it looks full.
+  const LONG = 5000, FULL = 4700
+  let holding = 0, held = null, touched = null, since = 0
   const letGo = () => {
     clearTimeout(holding)
     held?.classList.remove('held')
     held = null
   }
-  const grip = (button) => {
+  const reveal = () => {
+    const to = held.dataset.place
     letGo()
-    const to = button.dataset.place
-    held = button
-    button.classList.add('held')
-    holding = setTimeout(() => {
-      letGo()
-      open.add(to)
-      click()
-      navigator.vibrate?.(40)
-      go('outfit', to)
-    }, 5000)
+    open.add(to)
+    click()
+    navigator.vibrate?.(40)
+    go('outfit', to)
   }
-  const mouse = (f) => (e) => e.pointerType !== 'touch' && f(e.currentTarget)
+  const grip = (button, e) => {
+    letGo()
+    held = button
+    since = e.timeStamp
+    button.classList.add('held')
+    holding = setTimeout(reveal, LONG)
+  }
+  const release = (e) => (held && e.timeStamp - since >= FULL ? reveal() : letGo())
+  const mouse = (f) => (e) => e.pointerType !== 'touch' && f(e)
   const hold = {
     ontouchstart(e) {
       const [t] = e.touches
       touched = [t.clientX, t.clientY]
-      e.touches.length > 1 ? letGo() : grip(e.currentTarget)
+      e.touches.length > 1 ? letGo() : grip(e.currentTarget, e)
     },
     ontouchmove: (e) => Math.hypot(e.touches[0].clientX - touched[0], e.touches[0].clientY - touched[1]) > 44 && letGo(),
-    ontouchend: letGo, ontouchcancel: letGo,
-    onpointerdown: mouse(grip), onpointerup: mouse(letGo), onpointerleave: mouse(letGo),
+    ontouchend: release, ontouchcancel: release,
+    onpointerdown: mouse((e) => grip(e.currentTarget, e)), onpointerup: mouse(release), onpointerleave: mouse(letGo),
     oncontextmenu: (e) => e.preventDefault(),
-    onkeydown: (e) => /^( |Enter)$/.test(e.key) && !e.repeat && grip(e.currentTarget), onkeyup: letGo, onblur: letGo,
+    onkeydown: (e) => /^( |Enter)$/.test(e.key) && !e.repeat && grip(e.currentTarget, e), onkeyup: release, onblur: letGo,
   }
   // ---- Skiing on the spot ----
   const strike = (name) => {
@@ -530,6 +535,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   // How high the top of the head is now.
   const crown = new T.Vector3(), tallest = () => body.bone.Head.getWorldPosition(crown).y - body.position.y + 0.2
   function draw(dt) {
+    if (held && performance.now() - since >= LONG) reveal()
     const { clientWidth: w, clientHeight: h } = canvas
     if (!w || !h) return
     if (w !== wide || h !== high) {
