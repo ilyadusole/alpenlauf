@@ -5,7 +5,7 @@ import { Skeleton, boneIndex } from './skeleton.js'
 import { dress, LENS } from './wardrobe.js'
 import { rebuild } from './tailor.js'
 import { Swaying, Recorded } from './hang.js'
-import { Felt, Moving, Replayed } from './loose.js'
+import { Felt, Moving, Replayed, Still } from './loose.js'
 import { suitUniforms, dye } from './suit.js'
 import { clamp, mix, ease, sin, cos, abs, min, max, PI, TAU, atan2, turnTo, hypot, random } from './math.js'
 
@@ -83,7 +83,7 @@ export class Skier {
     this.sway = live && new (sway === 'live' ? Swaying : Recorded)(live, this.skeleton)
     // The other clothes.
     this.loose?.dispose()
-    this.loose = made?.net.n && sway ? (sway === 'live' ? new Moving(made.net, suit) : new Replayed(made.net, suit, made.joints)) : null
+    this.loose = made?.net.n && sway ? (sway === 'live' ? new Moving(made.net, suit, made.taut) : new Replayed(made.net, suit, made.joints, made.taut)) : made?.taut ? new Still(made.net, suit, made.taut) : null
     this.skirt.visible = !!live && this.mesh.visible
     if (live) this.skirt.geometry = this.sway.geometry
   }

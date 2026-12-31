@@ -3,6 +3,7 @@
 // like the skirt in hang.js: the setting for both is in graphics.js.
 import * as T from 'three'
 import { Net } from './net.js'
+import { Taut } from './taut.js'
 import { Skeleton } from './skeleton.js'
 import { glide, move } from './stance.js'
 import { clamp, min, abs, sin } from './math.js'
@@ -23,10 +24,12 @@ void loosen(out vec3 way, out vec3 turn) {
   }
 }`
 
-// The picture for `n` points. The first one is for what hangs on nothing.
+// The picture for `n` points of a net, and for elastic straps if there are any: see taut.js. The first one is for what hangs on nothing.
 class Picture {
-  constructor(n, uniforms) {
-    const high = Math.ceil((2 * (n + 1)) / WIDE)
+  constructor(n, uniforms, taut) {
+    this.taut = taut && new Taut(taut)
+    this.n = n
+    const high = Math.ceil((2 * (n + (taut ? taut.edges : 0) + 1)) / WIDE)
     this.uniforms = uniforms
     this.dots = new Float32Array(WIDE * high * 4)
     this.texture = new T.DataTexture(this.dots, WIDE, high, T.RGBAFormat, T.FloatType)
@@ -34,10 +37,15 @@ class Picture {
     uniforms.uNet.value = this.texture
     uniforms.uLoose.value = 1
   }
-  show(way) {
-    const { dots } = this
-    for (let i = 0, o = 8; i < way.length; i += 3, o += 4) (dots[o] = way[i]), (dots[o + 1] = way[i + 1]), (dots[o + 2] = way[i + 2])
+  // `way`: how far the net moves, if it does. `bones`: the matrices of the bones, one after the other.
+  show(way, bones) {
+    if (way) this.#put(way, 8)
+    if (this.taut) this.taut.step(bones), this.#put(this.taut.way, (this.n + 1) * 8)
     this.texture.needsUpdate = true
+  }
+  #put(way, o) {
+    const { dots } = this
+    for (let i = 0; i < way.length; i += 3, o += 4) (dots[o] = way[i]), (dots[o + 1] = way[i + 1]), (dots[o + 2] = way[i + 2])
   }
   dispose() {
     this.texture.dispose()
@@ -47,10 +55,10 @@ class Picture {
 
 /** The clothes in the changing room. `net` is from `sewn`, and `body` has the skeleton that they are on. */
 export class Worn {
-  constructor(net, body, uniforms) {
+  constructor(net, body, uniforms, taut) {
     this.body = body
     this.net = new Net(net)
-    this.picture = new Picture(net.n, uniforms)
+    this.picture = new Picture(net.n, uniforms, taut)
   }
   follow(dt, air = {}) {
     const { skeleton } = this.body
@@ -58,8 +66,8 @@ export class Worn {
     skeleton.update()
     // As if there were wind from the front, as fast as they ski.
     const { speed = 0, edge = 0 } = air, gust = min(1, speed / 24)
-    this.net.step(dt, skeleton.boneMatrices, [0, -1, 0], [-edge * SWING * 0.6, 0, -min(PUSH, speed * 0.25)], 11 * gust, [0, 0, -speed])
-    this.picture.show(this.net.way)
+    if (this.net.n) this.net.step(dt, skeleton.boneMatrices, [0, -1, 0], [-edge * SWING * 0.6, 0, -min(PUSH, speed * 0.25)], 11 * gust, [0, 0, -speed])
+    this.picture.show(this.net.way, skeleton.boneMatrices)
   }
   dispose() {
     this.picture.dispose()
@@ -92,13 +100,26 @@ export class Felt {
 
 /** Clothes that really hang on the mountain. */
 export class Moving {
-  constructor(net, uniforms) {
+  constructor(net, uniforms, taut) {
     this.net = new Net(net)
-    this.picture = new Picture(net.n, uniforms)
+    this.picture = new Picture(net.n, uniforms, taut)
   }
   follow(dt, felt) {
     this.net.step(min(dt, 0.05), felt.list, felt.below.toArray(), felt.force.toArray(), 11 * felt.gust, felt.air)
-    this.picture.show(this.net.way)
+    this.picture.show(this.net.way, felt.list)
+  }
+  dispose() {
+    this.picture.dispose()
+  }
+}
+
+/** Clothes that only go with the body, but for the elastic straps. */
+export class Still {
+  constructor(net, uniforms, taut) {
+    this.picture = new Picture(net.n, uniforms, taut)
+  }
+  follow(dt, felt) {
+    this.picture.show(null, felt.list)
   }
   dispose() {
     this.picture.dispose()
@@ -171,7 +192,7 @@ export class Mix {
 }
 /** Clothes as a blend of what is recorded here, on `joints` like those of the skier. */
 export class Replayed {
-  constructor(net, uniforms, joints) {
+  constructor(net, uniforms, joints, taut) {
     const skeleton = new Skeleton(), cloth = (this.cloth = new Net(net))
     cloth.gusts = false // `Mix` has them
     skeleton.fit(joints)
@@ -179,10 +200,10 @@ export class Replayed {
     this.shapes = record(skeleton, (dt, ...air) => (felt.follow(dt, ...air), cloth.step(dt, felt.list, felt.below.toArray(), felt.force.toArray(), 11 * felt.gust, felt.air)), () => cloth.way.slice())
     this.mix = new Mix(this.shapes)
     this.now = new Float32Array(net.n * 6)
-    this.picture = new Picture(net.n, uniforms)
+    this.picture = new Picture(net.n, uniforms, taut)
   }
   follow(dt, felt, vy, p, speed) {
-    this.picture.show(this.cloth.within(this.mix.blend(this.shapes.base, this.now, dt, vy, p, speed)))
+    this.picture.show(this.cloth.within(this.mix.blend(this.shapes.base, this.now, dt, vy, p, speed)), felt.list)
   }
   dispose() {
     this.picture.dispose()

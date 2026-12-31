@@ -165,8 +165,8 @@ export async function design(room, { look: from, outfit: name = 'classic', click
       // While skiing the poles are held in another way: see stance.js.
       cloth.geometry = sew(body, k, (name) => (name === 'skis' ? skis : name === 'poles' ? skis && !stance.skiing : true))
       loose?.dispose()
-      const { net } = cloth.geometry.userData
-      loose = net.n ? new Worn(net, body, cloth.material[0].userData.uniforms) : null
+      const { net, taut } = cloth.geometry.userData
+      loose = net.n || taut ? new Worn(net, body, cloth.material[0].userData.uniforms, taut) : null
       dye(k)
       if (stance.skiing) stance.hold(sticks(body, k), metal)
     }

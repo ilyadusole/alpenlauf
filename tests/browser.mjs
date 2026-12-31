@@ -1701,6 +1701,23 @@ const tests = [
       return out
     })
     for (const [changed, whole, triangles] of worn) assert.ok(changed > 300 && whole && triangles < 46000, JSON.stringify(worn))
+    // The straps are elastic: with bent legs none is longer than if it went with the skin, and the ones in front are shorter. They are there on the slope too.
+    const taut = await page.evaluate(async () => {
+      const { room } = lauftal, { kit } = room.look, before = { ...kit }, pose = room.stance.name, long = (p, rows, from) => { let sum = 0; for (let i = from + 1; i < rows; i++) sum += Math.hypot(...[0, 1, 2].map((c) => p(i, c) - p(i - 1, c))); return sum }
+      Object.assign(kit, { under: 'thermals', cut: 'tee', fit: 'leggings', socks: 'plain', calves: 'none', sockHigh: 0.7, sockHold: 'straps', beltCut: 'arched', strapCut: 'three' })
+      room.go('outfit', 'socks')
+      room.strike('tuck')
+      room.wear()
+      for (let i = 0; i < 40; i++) room.stance.update(1 / 30, room.up), room.loose.follow(1 / 30, room.stance.air)
+      const { bands, lines, now, way } = room.loose.picture.taut, out = bands.map(({ at, rows, from }, b) => long((i, c) => lines[b].p[i * 3 + c], rows, from) / long((i, c) => (now[(at + i * 2) * 3 + c] + now[(at + i * 2 + 1) * 3 + c]) / 2, rows, from))
+      const { skier } = await import('./src/tailor.js'), made = skier(room.stance.body, room.look)
+      Object.assign(kit, before)
+      room.strike(pose)
+      room.wear()
+      return [out, way.every(Number.isFinite), made.taut?.bands.length, structuredClone(made).taut.position.every(Number.isFinite)]
+    })
+    assert.ok(taut[0].length === 6 && taut[0].every((v, i) => v < (i < 2 ? 0.985 : 1.004) && v > 0.6), `straps: ${taut[0]}`)
+    assert.deepEqual(taut.slice(1), [true, 6, true])
     // The belts can be chosen under any clothes, and one tap uncovers the belt.
     const belts = await page.evaluate(() => {
       const { room } = lauftal, before = { ...room.look.kit }, wear = () => [...document.querySelectorAll('#designer button')].find((b) => /^Wear leggings and/.test(b.textContent))

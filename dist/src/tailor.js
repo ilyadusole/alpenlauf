@@ -8,6 +8,7 @@ import { cut, inside } from './body/cloth.js'
 import { BONES, boneIndex } from './skeleton.js'
 import { Fitting, PIECES, LENS } from './wardrobe.js'
 import { sewn } from './net.js'
+import { COLS, strung } from './taut.js'
 import { settle, stuffs } from './fabric.js'
 import { baked } from './hang.js'
 import { beneath } from './body/beneath.js'
@@ -782,20 +783,23 @@ function garter(s, body, kit, sock, close, pieces) {
     return four(all)
   }
   // `far(i)` is how far the point is from the clip (m).
-  const tips = []
-  const band = (list, half, far, turn) => {
+  const tips = [], edges = [], strips = [], bands = []
+  // `sewn(turn)`: how far down it is sewn on there (m). `strip`: the body under it, for each point of `list`. `fork`: the band at whose end this one begins.
+  const band = (list, half, far, turn, sewn, strip, fork) => {
     even(list)
     // It runs through the point of the belt that is closest to it.
     for (const tip of tips) {
       const at = list.reduce((a, l) => (abs(l.p[1] - tip[1]) < abs(a.p[1] - tip[1]) ? l : a)).p, off = [tip[0] - at[0], 0, tip[2] - at[2]]
       if (hypot(...off) < 0.02 && abs(at[1] - tip[1]) < 0.02) for (const l of list) l.p = l.p.map((v, c) => v + off[c] * (1 - smooth(0.01, 0.07, abs(l.p[1] - tip[1]))))
     }
-    const m = list.length, get = (i) => list[clamp(i, 0, m - 1)]
+    const m = list.length, get = (i) => list[clamp(i, 0, m - 1)], wide = [], at = edges.length
     const base = out.position.length / 3, a = new T.Vector3(), b = new T.Vector3(), o = new T.Vector3(), w = new T.Vector3(), shape = [[-1, -0.0008, -1], [-0.9, 0.0005, -0.35], [0, 0.0008, 0], [0.9, 0.0005, 0.35], [1, -0.0008, 1]]
     for (let i = 0; i < m; i++) {
       const { p, n, gap } = get(i), d = far(i)
       a.set(...get(i - 1).p), b.set(...get(i + 1).p), o.set(...n).normalize(), w.subVectors(b, a).cross(o).normalize()
       const goes = goesWith((close ? [-6, -4, -2, 0, 2, 4, 6] : [-2, -1, 0, 1, 2]).map((k) => get(i + k)), open ? sits(p[1], turn) : 0), high = gap + 0.001, broad = half * (d < 0.019 ? 1.2 : 1)
+      wide.push(broad)
+      edges.push(out.wear.length / 4, out.wear.length / 4 + 4)
       for (const [x, more, lean] of shape) {
         b.set(...p).addScaledVector(w, x * broad).addScaledVector(o, high + more)
         out.position.push(b.x, b.y, b.z)
@@ -809,17 +813,30 @@ function garter(s, body, kit, sock, close, pieces) {
       const u = base + (i - 1) * n + j, v = base + i * n + j
       out.index.push(u, u + 1, v, v, u + 1, v + 1)
     }
+    bands.push({ at, strip: strips.length, rows: m, from: fork < 0 ? max(0, list.findLastIndex((l) => waist - l.p[1] <= sewn(Math.atan2(l.p[0], l.p[2] - hip.z)))) : 0, half: wide, fork })
+    for (const row of strip) for (const l of row) strips.push([l, goesWith([l])])
   }
   // Straight down, from the waist to just outside of the middle of the leg.
   const many = close ? 56 : 22, end = hip.y - (top * 2 + 0.05) * (hip.y - knee.y), leg = mix(hip.x, knee.x, top * 2)
   // How far a strap is from the middle of the body, and how far down the points of a belt come (m).
   const beside = (turn, t) => mix(hip.x * 0.95, leg + (turn % Math.PI ? 0 : 0.018), t), TIP = 0.055
   // From `from` to `to`, as shares of the way down, and at the end turned by `more`.
-  const strap = (turn, from = 0, to = 1, more = 0) => {
+  // `trunk`: how many bands ago the one was made that it branches off, or -1.
+  const AROUND = 1.25, strap = (turn, from = 0, to = 1, more = 0, trunk = -1) => {
     const n = max(6, Math.round(many * (to - from)))
     for (const side of [1, -1]) {
       const line = Array.from({ length: n }, (_, i, u = i / (n - 1), t = mix(from, to, u)) => at(mix(waist, end, t), side * beside(turn, t), side * (turn + more * smooth(0, 0.75, u)))).filter(Boolean)
-      band(line, 0.0052, (i) => ((line.length - 1 - clamp(i, 0, line.length - 1)) / (n - 1)) * (to - from) * (waist - end) + (1 - to) * (waist - end), turn)
+      // The strip goes round to both sides, as long as that is the same leg.
+      const strip = line.map((l, i) => {
+        const t = mix(from, to, i / (n - 1)), row = [l], y = l.p[1], x = side * beside(turn, t), mid = side * (turn + more * smooth(0, 0.75, i / (n - 1)))
+        for (const way of [-1, 1]) for (let c = 1, last = l; c <= (COLS - 1) / 2; c++) {
+          const next = at(y, x, mid + (way * c * AROUND * 2) / (COLS - 1))
+          if (next && next.p[0] * side > -0.004 && hypot(next.p[0] - last.p[0], next.p[2] - last.p[2]) < 0.04) last = next
+          way < 0 ? row.unshift(last) : row.push(last)
+        }
+        return row
+      })
+      band(line, 0.0052, (i) => ((line.length - 1 - clamp(i, 0, line.length - 1)) / (n - 1)) * (to - from) * (waist - end) + (1 - to) * (waist - end), turn, sewn, strip, trunk < 0 ? -1 : bands.length - trunk)
     }
   }
   const fork = 1 - min(0.13 / (waist - end), 0.7)
@@ -874,12 +891,32 @@ function garter(s, body, kit, sock, close, pieces) {
     scallop: [() => [0.013, -0.023]],
     alpine: [() => [0.02, -0.02]],
   }
-  if (open) for (const edges of BELTS[kit.beltCut] || BELTS.plain) sash(edges)
+  const cuts = BELTS[kit.beltCut] || BELTS.plain, sewn = (turn) => (open ? max(...cuts.map((edges) => -edges(turn)[1])) - 0.001 : 0)
+  if (open) for (const edges of cuts) sash(edges)
   for (const turn of turns) {
     if (kit.strapCut !== 'forked') strap(turn)
-    else strap(turn, 0, fork), strap(turn, fork, 1, -0.24), strap(turn, fork, 1, 0.24)
+    else strap(turn, 0, fork), strap(turn, fork, 1, -0.24, 2), strap(turn, fork, 1, 0.24, 4)
   }
-  return [1, 2].reduce((g) => clear(body, (v) => least[v], g, close, 1e-4), out)
+  const over = (g, lift) => [1, 2].reduce((g) => clear(body, lift, g, close, 1e-4), g), made = over(out, (v) => least[v]), quad = (list, k, i) => list[k].slice(i * 4, i * 4 + 4)
+  // What makes the straps take the shortest way: their edges, and the body under them.
+  const under = over({
+    position: strips.flatMap(([{ p, n, gap }]) => { const l = hypot(...n); return p.map((v, c) => v + (n[c] / l) * (gap + 0.001)) }), normal: strips.flatMap(([{ n }]) => n.map((v) => v / hypot(...n))), wear: strips.flatMap(() => [0, 0, 0, 1]),
+  }, (v) => strips[v][0].gap + 0.001)
+  const three = (k) => edges.flatMap((v) => made[k].slice(v * 3, v * 3 + 3))
+  made.taut = {
+    edges: edges.length, bands: bands.map((b) => ({ ...b, strip: b.strip + edges.length })), position: [...three('position'), ...under.position], normal: [...three('normal'), ...under.normal],
+    bone: [...edges.flatMap((v) => quad(made, 'bone', v)), ...strips.flatMap(([, goes]) => goes.bone)], hold: [...edges.flatMap((v) => quad(made, 'hold', v)), ...strips.flatMap(([, goes]) => goes.hold)],
+  }
+  // Each row of points hangs between its two edges.
+  const on = [], much = [], row = new Map(edges.map((v, i) => [v, i]))
+  for (let v = 0, k = -1; v < made.wear.length / 4; v++) {
+    if (row.has(v) && made.wear[v * 4 + 2] === -1) k = row.get(v)
+    const share = (made.wear[v * 4 + 2] + 1) / 2
+    if (k < 0) on.push(0, 0, 0), much.push(0, 0, 0)
+    else on.push(k, k + 1, k), much.push(1 - share, share, 0)
+  }
+  made.strung = { on, much }
+  return made
 }
 function nearest(P, x, y, z) {
   let best = 0, far = Infinity
@@ -961,15 +998,17 @@ function nets(pieces) {
   for (const g of pieces) if (g.net) begin.set(g, n), (n += g.net.free.length)
   return begin
 }
+const total = (pieces) => pieces.reduce((n, g) => n + (g.net ? g.net.free.length : 0), 0)
 
 // ---- For the designer: on the skeleton of the body itself ----
 /** Clothes and gear as one mesh for `body.skeleton`: `aRest` and `aWear` tell suit.js what to paint. `only(name)` leaves things out. */
 export function sew(body, kit, only) {
   const stand = standing(body), joint = joints(body, stand), pieces = cloth(body, kit, only), f = gear(body, kit, joint, stand, only)
-  const position = [], normal = [], colour = [], rest = [], wear = [], bone = [], hold = [], index = [], hung = [], begin = nets(pieces)
+  const position = [], normal = [], colour = [], rest = [], wear = [], bone = [], hold = [], index = [], hung = [], begin = nets(pieces), ends = total(pieces), taut = pieces.find((g) => g.taut)?.taut
   for (const g of pieces) {
     const base = position.length / 3
-    hooks(hung, g.hung, g.position.length / 3, begin.get(g))
+    // The straps come after all of the nets.
+    hooks(hung, g.strung ?? g.hung, g.position.length / 3, g.strung ? ends : begin.get(g))
     for (const v of g.index) index.push(base + v)
     const more = (a, b) => { for (const v of b) a.push(v) }
     more(position, g.position), more(normal, g.normal), more(rest, g.rest), more(wear, g.wear), more(bone, g.bone), more(hold, g.hold)
@@ -1006,6 +1045,7 @@ export function sew(body, kit, only) {
   g.setAttribute('aWear', new T.Float32BufferAttribute(wear, 4))
   g.setAttribute('aHung', new T.Uint16BufferAttribute(hung, 4))
   g.userData.net = sewn(pieces.filter((p) => p.net).map((p) => p.net), 4, ['Left', 'Right'].map((k) => [body.kit.boneAt[k + 'UpLeg'], ...['UpLeg', 'Leg'].map((n) => body.joints[body.kit.boneAt[k + n]].toArray())]), girth(body, kit))
+  g.userData.taut = strung(taut, 4)
   g.setAttribute('skinIndex', new T.Uint8BufferAttribute(bone, 4))
   g.setAttribute('skinWeight', new T.Uint8BufferAttribute(hold, 4, true))
   // Lenses come last, because one can see through them.
@@ -1051,10 +1091,11 @@ export function skier(body, look) {
   }
   const start = () => f.kind.length
   let skirt = null
-  const hung = new Array(f.kind.length * 4).fill(0), begin = nets(pieces)
+  const hung = new Array(f.kind.length * 4).fill(0), begin = nets(pieces), ends = total(pieces), taut = pieces.find((g) => g.taut)?.taut
   for (const g of pieces) {
     const base = start()
-    hooks(hung, g.hung, g.position.length / 3, begin.get(g))
+    // The straps come after all of the nets.
+    hooks(hung, g.strung ?? g.hung, g.position.length / 3, g.strung ? ends : begin.get(g))
     f.parts.push([f.index.length, 1])
     for (const v of g.index) f.index.push(base + v)
     for (let i = 0; i < g.position.length / 3; i++) put(g.position, g.normal, i, g.bone, g.hold, i, Array(3).fill(min(1, g.shade?.[i] ?? 1))), rest.push(g.rest[i * 3], g.rest[i * 3 + 1], g.rest[i * 3 + 2]), wear.push(...g.wear.slice(i * 4, i * 4 + 4))
@@ -1203,16 +1244,17 @@ export function skier(body, look) {
     }
   }
   // The net stands as the skier does, and goes with two bones too.
-  const net = sewn(pieces.filter((p) => p.net).map(({ net }) => {
-    const n = net.free.length, from = start(), down = net.down.flatMap((_, k) => (k % 3 ? [] : [0, -1, 0]))
-    for (let i = 0; i < n; i++) put(net.position, net.normal, i, net.bone, net.hold, i, [0, 0, 0])
+  const stood = (g) => {
+    const from = start()
+    for (let i = 0; i < g.position.length / 3; i++) put(g.position, g.normal, i, g.bone, g.hold, i, [0, 0, 0])
     const weight = f.weight.splice(from)
     f.kind.length = from, f.col.length = from * 3
-    return { ...net, down, position: f.pos.splice(from * 3), normal: f.nor.splice(from * 3), bone: f.bones.splice(from * 2), hold: weight.flatMap((w) => [(1 - w) * 255, w * 255]) }
-  }), 2, ['L', 'R'].map((k) => [boneIndex['thigh' + k], joint['thigh' + k], joint['shin' + k]]), girth(body, kit))
+    return { ...g, position: f.pos.splice(from * 3), normal: f.nor.splice(from * 3), bone: f.bones.splice(from * 2), hold: weight.flatMap((w) => [(1 - w) * 255, w * 255]) }
+  }
+  const net = sewn(pieces.filter((p) => p.net).map(({ net }) => ({ ...stood(net), down: net.down.flatMap((_, k) => (k % 3 ? [] : [0, -1, 0])) })), 2, ['L', 'R'].map((k) => [boneIndex['thigh' + k], joint['thigh' + k], joint['shin' + k]]), girth(body, kit))
   while (hung.length < f.kind.length * 4) hung.push(0)
   const g = f.geometry(), n = f.kind.length, list = (name) => g.attributes[name].array
-  return { cover: kit.cover, skirt: f.skirt, net, aHung: Uint16Array.from(hung), joints: joint, tall: body.tall + stand.up, position: list('position'), normal: list('normal'), aPaint: list('aPaint'), aBones: Uint8Array.from(f.bones), aWeight: Uint8Array.from(f.weight, (w) => Math.round(w * 255)), aRest: Float32Array.from(rest), aWear: Float32Array.from(wear), index: n > 65535 ? Uint32Array.from(f.index) : Uint16Array.from(f.index) }
+  return { cover: kit.cover, skirt: f.skirt, net, taut: taut && strung(stood(taut), 2), aHung: Uint16Array.from(hung), joints: joint, tall: body.tall + stand.up, position: list('position'), normal: list('normal'), aPaint: list('aPaint'), aBones: Uint8Array.from(f.bones), aWeight: Uint8Array.from(f.weight, (w) => Math.round(w * 255)), aRest: Float32Array.from(rest), aWear: Float32Array.from(wear), index: n > 65535 ? Uint32Array.from(f.index) : Uint16Array.from(f.index) }
 }
 /** Whether a point of the hair is under the helmet or the hat, which leave no room for it. */
 export function capped(body, kit) {
