@@ -19,6 +19,11 @@ export const POSES = {
 }
 const ROUND = new T.Matrix4().makeRotationY(PI) // the game's skier faces the other way
 
+/** Puts a skeleton into the pose of gliding. */
+export function glide(skeleton) {
+  for (let i = 0; i < 120; i++) skeleton.pose({ ...EVEN, time: i / 60, ...POSES.glide[1](0) }, { sharp: false }, 1 / 60, null)
+}
+
 export class Stance {
   /** `frame(body)` tells how it stands: see tailor.js. */
   constructor(body, frame) {

@@ -43,7 +43,7 @@ for (const v of [-1, -0.5, 0, 1]) for (const cover of [undefined, 1.06]) {
   for (const cut of Object.keys(CHOICES.cut[1])) assert.ok(hemline({ ...usual, cut, topLong: v, cover }) <= (cover ?? COVER) + 1e-9, cut + ' ends too high')
   assert.ok(thermals({ ...usual, baseLong: v, cover }).hem <= (cover ?? COVER) + 1e-9, 'thermals end too high')
 }
-assert.ok(sockTop({ sockHigh: 1 }) < 0.15 && sockTop({ sockHigh: -1 }) > 0.7 && sockTop({}) > 0.5, 'socks go from the ankle to the thigh')
+assert.ok(sockTop({ sockHigh: 1 }) < 0.2 && sockTop({ sockHigh: -1 }) > 0.7 && sockTop({}) > 0.5, 'socks go from the ankle to the thigh')
 assert.ok(warmTop({ ...usual, fit: 'shorts', warmHigh: 1 }) < warmTop({ ...usual, fit: 'shorts', warmHigh: -1 }), 'leg warmers have a height')
 assert.ok(warmTop({ ...usual, fit: 'shorts', legLong: 1, warmHigh: 1 }) > reach({ fit: 'shorts', legLong: 1 }), 'leg warmers begin below the shorts')
 assert.ok(lens({ lensSolid: -1 })[0] < 0.1 && lens({ lensSolid: 1 })[0] === 1 && lens({ lensMirror: 1 })[1] === 1, 'lenses can be clear, solid and mirrors')

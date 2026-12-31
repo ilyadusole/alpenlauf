@@ -5,7 +5,8 @@ import { readBodies, DEFAULTS } from './body/body.js'
 import { FIGURES } from './body/figures.js'
 import { FACES } from './body/face.js'
 import { bustOf } from './body/bust.js'
-import { sew, skier, standing, frame, sticks, tuck, measured } from './tailor.js'
+import { Hang } from './hang.js'
+import { sew, skier, standing, frame, sticks, tuck, measured, waistline } from './tailor.js'
 import { scrollBar } from './scroll-bar.js'
 import { Stance, POSES } from './stance.js'
 import { suitMaterials } from './suit.js'
@@ -134,7 +135,11 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   // ---- Dressing ----
   const shown = () => (part === 'body' || place === 'under' ? null : part === 'face' ? { ...look.kit, ...BARE } : look.kit)
   const beneath = () => under({ ...look, kit: measured(body, look.kit) })
-  let worn = ''
+  let worn = '', hang = null
+  const skirt = new T.Mesh(new T.BufferGeometry(), cloth.material[0])
+  skirt.frustumCulled = false
+  skirt.castShadow = skirt.receiveShadow = true
+  body.add(skirt)
   light('day')
   const metal = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.2 }), stance = new Stance(body, frame)
   scene.add(stance.poles)
@@ -152,6 +157,12 @@ export async function design(room, { look: from, outfit: name = 'classic', click
       dye(k)
       if (stance.skiing) stance.hold(sticks(body, k), metal)
     }
+    // The skirt really hangs.
+    const old = hang
+    hang = k?.fit === 'skirt' ? new Hang(body, k, waistline(k), old) : null
+    if (hang) skirt.geometry = hang.geometry
+    skirt.visible = !!hang
+    old?.dispose()
     tuck(body, k)
     up = k ? standing(body).up + (skis ? 0.02 : 0) : 0
   }
@@ -515,6 +526,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     camera.lookAt(X, y, Z)
     camera.updateProjectionMatrix()
     stance.update(still.matches ? 0 : dt, up)
+    hang?.follow(still.matches ? 0 : dt)
     renderer.render(scene, camera)
   }
   let last = 0
@@ -576,5 +588,5 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   requestAnimationFrame((t) => loop((last = t)))
   // For the tests: shows what was changed from outside.
   const wear = () => (undress(), build())
-  return { finish, go, draw, wear, ready, strike, stance, get up() { return up }, get sewn() { return cloth }, body, scene, camera, renderer, get look() { return look }, get view() { return view } }
+  return { finish, go, draw, wear, ready, strike, stance, get up() { return up }, get sewn() { return cloth }, get hang() { return hang }, skirt, body, scene, camera, renderer, get look() { return look }, get view() { return view } }
 }

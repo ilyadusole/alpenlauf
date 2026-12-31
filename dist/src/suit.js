@@ -42,9 +42,9 @@ vec3 tartan(vec3 a, vec3 b, vec2 p) {
 vec3 suitColour(out float high) {
   vec3 r = vRest; float far = vWear.y, x = abs(r.x), end = uEnds.z; high = 0.0;
   if (vWear.x > 7.5) {
-    // Socks: two broad stripes with a thin one below the elastic, or hoops all the way down.
+    // Socks: three stripes below the elastic, or hoops all the way down.
     float d = (far - uSock.y) * 0.8; vec3 c = uDye[9];
-    if (uSock.x > 1.5 && uSock.x < 2.5) c = mix(c, uDye[10], within(0.026, 0.044, d) + within(0.054, 0.072, d) + within(0.082, 0.086, d));
+    if (uSock.x > 1.5 && uSock.x < 2.5) c = mix(c, uDye[10], within(0.026, 0.044, d) + within(0.054, 0.072, d) + within(0.082, 0.1, d));
     if (uSock.x > 2.5) { float w = fwidth(d) / 0.044, t = abs(fract(d / 0.044 - 0.25) - 0.5); c = mix(c, uDye[10], smoothstep(0.25 + w, 0.25 - w, t)); }
     float rib = 0.5 + 0.5 * cos(atan(r.z - 0.01, x - mix(0.1, 0.179, far)) * 64.0), top = 1.0 - smoothstep(0.018, 0.022, d);
     high = 0.0006 * rib * (0.35 + 0.65 * top);
@@ -54,10 +54,11 @@ vec3 suitColour(out float high) {
     vec3 c = uDye[3];
     if (uCut.y > 0.5 && uCut.y < 1.5) c = mix(c, uDye[4], within(-0.021, 0.021, x - 0.251));
     if (uCut.y > 2.5) c = tartan(c, uDye[4], r.xy);
-    float f = suitFolds(vec2(r.x * 26.0, r.y * 5.0), 4.0) * uStuff[1].w;
-    high = 0.004 * f * smoothstep(0.1, 0.7, far);
+    // It really hangs in folds: see hang.js.
+    float f = suitFolds(vec2(r.x * 44.0, r.y * 38.0), 4.0) * uStuff[1].w;
+    high = 0.0008 * f;
     c *= 1.0 - 0.5 * smoothstep(uEnds.x - 0.075, uEnds.x - 0.005, r.y) * step(0.5, uCut.w);
-    return c * mix(1.0, 0.72 + 0.4 * f, 0.6 * smoothstep(0.1, 0.8, far)) * (1.0 - 0.35 * within(0.075, 0.09, far) - 0.25 * within(0.955, 0.965, far));
+    return c * (1.0 - 0.35 * within(0.075, 0.09, far) - 0.25 * within(0.955, 0.965, far));
   }
   if (vWear.x > 5.5) {
     float turn = atan(r.z - 0.01, x - mix(0.1, 0.179, far)), rib = abs(sin(turn * 17.0));

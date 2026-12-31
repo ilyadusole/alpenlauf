@@ -98,7 +98,7 @@ export function reach({ fit, legLong = 0 }) {
 }
 /** Where socks and leg warmers begin, just as `reach`. Usually socks go up to the knee. */
 const from = (by, low, usual, high) => (by < 0 ? usual + (usual - low) * by : usual + (high - usual) * by)
-export const sockTop = ({ sockHigh = 0 }) => from(sockHigh, 0.72, 0.53, 0.12)
+export const sockTop = ({ sockHigh = 0 }) => from(sockHigh, 0.72, 0.53, 0.19)
 export const warmTop = (kit) => Math.max(from(kit.warmHigh || 0, 0.68, 0.57, 0.3), kit.fit === 'leggings' ? 0 : reach(kit) + 0.03)
 /** Whether socks and leg warmers show with these bottoms. */
 export const bare = (kit) => kit.fit === 'skirt' || kit.fit === 'leggings' || reach(kit) < 0.62

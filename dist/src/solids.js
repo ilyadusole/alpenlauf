@@ -161,17 +161,19 @@ export class SolidCells {
   }
 }
 
+// A point goes with two bones. Only one of a skirt, see hang.js, goes with the hips and both thighs.
+const BONE = '(abs(aWear.x - 7.0) < 0.5 ? uBones[0] * (1.0 - aWeight) + (uBones[int(aBones.x + 0.5)] * (1.0 - aWear.z) + uBones[int(aBones.y + 0.5)] * aWear.z) * aWeight : uBones[int(aBones.x + 0.5)] * (1.0 - aWeight) + uBones[int(aBones.y + 0.5)] * aWeight)'
 const VERTEX = COMMON + /* glsl */ `
 attribute vec4 aPaint;
 #ifdef TINTED
 attribute vec3 iTint;
 #endif
 #ifdef BONES
-uniform mat4 uBones[BONES]; attribute vec2 aBones; attribute float aWeight;
+uniform mat4 uBones[BONES]; attribute vec2 aBones; attribute float aWeight; attribute vec4 aWear;
 #endif
 varying vec3 vPos, vN, vColor, vLocal; varying float vKind;
 #ifdef SUITED
-attribute vec3 aRest; attribute vec4 aWear; varying vec3 vRest; varying vec4 vWear;
+attribute vec3 aRest; varying vec3 vRest; varying vec4 vWear;
 #endif
 void main() {
   vec4 p = vec4(position, 1.0); vec3 n = normal;
@@ -179,7 +181,7 @@ void main() {
     p = instanceMatrix * p; n = mat3(instanceMatrix) * n;
   #endif
   #ifdef BONES
-    mat4 bone = uBones[int(aBones.x + 0.5)] * (1.0 - aWeight) + uBones[int(aBones.y + 0.5)] * aWeight;
+    mat4 bone = ${BONE};
     p = bone * p; n = mat3(bone) * n;
   #endif
   p = modelMatrix * p; vN = normalize(mat3(modelMatrix) * n); vPos = p.xyz; vLocal = position;
@@ -243,7 +245,7 @@ export function solidMaterial({ cap = 1, shine = 0.12, opacity = 1, tinted = fal
 }
 export const depthMaterial = (bones) => new T.ShaderMaterial({
   uniforms: bones ? { uBones: bones } : {}, defines: bones ? { BONES: bones.value.length } : {},
-  vertexShader: '#ifdef BONES\nuniform mat4 uBones[BONES]; attribute vec2 aBones; attribute float aWeight;\n#endif\nvoid main() { vec4 p = vec4(position, 1.0);\n#ifdef BONES\n p = (uBones[int(aBones.x + 0.5)] * (1.0 - aWeight) + uBones[int(aBones.y + 0.5)] * aWeight) * p;\n#endif\n#ifdef USE_INSTANCING\n p = instanceMatrix * p;\n#endif\n gl_Position = projectionMatrix * modelViewMatrix * p; }',
+  vertexShader: '#ifdef BONES\nuniform mat4 uBones[BONES]; attribute vec2 aBones; attribute float aWeight; attribute vec4 aWear;\n#endif\nvoid main() { vec4 p = vec4(position, 1.0);\n#ifdef BONES\n p = ' + BONE + ' * p;\n#endif\n#ifdef USE_INSTANCING\n p = instanceMatrix * p;\n#endif\n gl_Position = projectionMatrix * modelViewMatrix * p; }',
   fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }', side: T.DoubleSide,
 })
 

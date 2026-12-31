@@ -1445,6 +1445,36 @@ const tests = [
       tap('.things button', 'Striped tops')
       tap('.things button', 'Leg warmers')
       const legs = [8, 6].every((k) => kinds().has(k)) && room.sewn.geometry.groups.length === 2
+      // The highest socks stay on top of the skin that is seen, which is finer than what they are cut from.
+      const { cloth, skier } = await import('./src/tailor.js'), skin = room.body.mesh.geometry.attributes, sock = cloth(room.body, { ...room.look.kit, fit: 'skirt', sockHigh: 1 }, (name) => name === 'socks')[0]
+      let below = 0, all = 0
+      for (let v = 0; v < sock.position.length / 3; v += 5) {
+        if (sock.wear[v * 4 + 3] < 0.001 || sock.wear[v * 4 + 1] > 0.6) continue
+        let far = 9, best = 0
+        for (let i = 0; i < skin.position.count; i++) {
+          const d = (skin.position.getX(i) - sock.position[v * 3]) ** 2 + (skin.position.getY(i) - sock.position[v * 3 + 1]) ** 2 + (skin.position.getZ(i) - sock.position[v * 3 + 2]) ** 2
+          if (d < far) (far = d), (best = i)
+        }
+        all++
+        if ((sock.position[v * 3] - skin.position.getX(best)) * skin.normal.getX(best) + (sock.position[v * 3 + 1] - skin.position.getY(best)) * skin.normal.getY(best) + (sock.position[v * 3 + 2] - skin.position.getZ(best)) * skin.normal.getZ(best) < 0) below++
+      }
+      const socks = [all, below]
+      // A skirt hangs from the waist, also in a tuck, and there is one for the mountain.
+      room.go('outfit', 'trousers')
+      tap('.things button', 'Skirt')
+      room.wear()
+      const skirts = ['Stand', 'Tuck'].map((pose) => {
+        tap('[data-is=poses] button', pose)
+        for (let i = 0; i < 30; i++) room.stance.update(1 / 30, room.up), room.hang.follow(1 / 30)
+        const { array } = room.hang.geometry.attributes.position, ys = array.filter((_, i) => i % 3 === 1)
+        return array.every(Number.isFinite) && Math.max(...ys) - Math.min(...ys) > 0.15 && Math.min(...ys) > 0.1
+      })
+      tap('[data-is=poses] button', 'Stand')
+      const made = skier(room.body, room.look), of = made.aWear.filter((k, i) => i % 4 === 0 && k === 7).length
+      skirts.push(of > 300 && of < 3000, made.position.every(Number.isFinite))
+      tap('.things button', 'Shorts')
+      room.wear()
+      skirts.push(!room.hang && !room.skirt.visible)
       // The shortest top and thermals still cover the chest, whatever the body.
       const { surface, measured } = await import('./src/tailor.js'), { hemline, thermals } = await import('./src/look.js'), { DEFAULTS } = await import('./src/body/body.js'), covers = []
       for (const set of [{}, { bust: 2.4, bustGel: -1.2, bustSkin: -1.2, age: 80 }, { fat: 54, age: 80 }]) {
@@ -1471,7 +1501,7 @@ const tests = [
         poses[b] = [room.stance.much, ...room.stance.body.bone.Hips.position.toArray(), ...room.stance.body.bone.LeftLeg.quaternion.toArray()].every(Number.isFinite)
       }
       tap('[data-is=poses] button', 'Stand')
-      return { by, retro, back, plain, usual, baggy, poses, legs, covers, under: room.look.kit.under, gl: room.renderer.getContext().getError() }
+      return { by, retro, back, plain, usual, baggy, poses, legs, covers, socks, skirts, under: room.look.kit.under, gl: room.renderer.getContext().getError() }
     })
     // Held for five seconds, the button of the underlayers shows the rest of them; a short press does not.
     const under = page.locator('#designer [data-is=places] button', { hasText: 'Underlayers' }), offered = () => page.evaluate(() => [...document.querySelectorAll('#designer .things button')].some((b) => b.textContent.trim() === 'Bikini'))
@@ -1493,6 +1523,8 @@ const tests = [
     for (const [name, [controls, nameless, triangles]] of Object.entries(seen.by)) assert.ok(controls > 0 && nameless === 0 && triangles > 5000, `${name}: ${controls}, ${nameless}, ${triangles}`)
     assert.equal(Object.keys(seen.by).length, 24)
     assert.deepEqual([seen.legs, seen.covers], [true, [true, true, true]], 'socks, leg warmers, and tops that cover')
+    assert.ok(seen.socks[0] > 500 && seen.socks[1] < seen.socks[0] * 0.01, `${seen.socks[1]} of ${seen.socks[0]} points of the socks are under the skin`)
+    assert.deepEqual(seen.skirts, [true, true, true, true, true], 'skirts')
     assert.ok(seen.retro !== seen.back)
     assert.ok(seen.plain.includes('Sleeveless') && !seen.plain.includes('Bikini'))
     assert.deepEqual([seen.under, seen.gl], ['thermals', 0])
