@@ -56,7 +56,7 @@ export const CHOICES = {
   socks: ['Socks', { none: 'None', plain: 'Plain', tops: 'Striped tops', rings: 'Striped' }],
   sockHold: ['Held up by', { none: 'Themselves', straps: 'Belt and straps' }],
   strapCut: ['Straps on each leg', { two: 'Two', three: 'Three', forked: 'Forked' }],
-  beltCut: ['Belt', { plain: 'Simple', wide: 'Panelled', pointed: 'Pointed', double: 'Double', scallop: 'Scalloped', alpine: 'Embroidered' }],
+  beltCut: ['Belt', { plain: 'Simple', wide: 'Panelled', pointed: 'Pointed', arched: 'Arched', double: 'Double', scallop: 'Scalloped', alpine: 'Embroidered' }],
   calves: ['Over them', { none: 'Nothing', warmers: 'Leg warmers' }],
   head: ['Headwear', { helmet: 'Helmet', visor: 'Visor helmet', beanie: 'Bobble hat', headband: 'Headband', none: 'Bare head' }],
   eyewear: ['Eyes', { goggles: 'Goggles', wide: 'Wide lens', shades: 'Sunglasses', none: 'Nothing' }],
@@ -159,6 +159,13 @@ export const strapped = (kit) => kit.sockHold === 'straps' && offers('sockHold',
 /** How high the middle of that belt is (m), and whether it can be seen: not under shorts, a skirt or a longer top. */
 export const beltLine = (kit) => Math.min(waistline(kit), 1) - 0.03
 export const belted = (kit) => strapped(kit) && !hangs(kit) && (kit.cut === 'none' || hemline(kit) > beltLine(kit) + 0.012)
+/** The same clothes, changed as little as it takes for that belt to be seen. */
+export function bareBelt(kit) {
+  const now = { ...kit, fit: 'leggings' }
+  if (!belted(now)) now.topLong = Math.min(now.topLong || 0, -0.8)
+  if (!belted(now)) now.legWaist = 0
+  return belted(now) ? now : { ...now, cut: 'tee' }
+}
 /** Whether socks and leg warmers show with these bottoms. */
 export const bare = (kit) => hangs(kit) || kit.fit === 'leggings' || reach(kit) < 0.62
 /** How far down the arm a top goes: 0 is the shoulder, 0.5 the elbow, 1 the wrist. */
@@ -212,8 +219,7 @@ export function offers(k, kit, n) {
   if (k === 'weft' || k === 'legs') return kit.fit !== 'none'
   if (k === 'calves' || k === 'socks') return bare(kit)
   if (k === 'sockHold') return bare(kit) && kit.socks !== 'none' && (kit.fit !== 'none' || kit.under === 'thermals')
-  if (k === 'strapCut') return strapped(kit)
-  if (k === 'beltCut') return belted(kit)
+  if (k === 'strapCut' || k === 'beltCut') return strapped(kit)
   if (k === 'sockHigh') return bare(kit) && kit.socks !== 'none'
   if (k.startsWith('warm')) return bare(kit) && kit.calves === 'warmers'
   if (k.startsWith('lens')) return kit.eyewear !== 'none' || kit.head === 'visor'

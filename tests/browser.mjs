@@ -1472,7 +1472,7 @@ const tests = [
       // The straps on them end on the sock, two to four on each leg, and lie, as every belt does, on the skin and not in it, on any body.
       const straps = await (async () => {
         const { cloth, measured } = await import('./src/tailor.js'), { DEFAULTS } = await import('./src/body/body.js'), out = []
-        for (const [set, strapCut, ...belts] of [[{}, 'two', 'plain', 'alpine'], [{ fat: 54 }, 'three', 'wide', 'scallop'], [{ fat: 14, legLength: 1 }, 'forked', 'pointed', 'double']]) for (const [fit, beltCut] of [['shorts', 'plain'], ...belts.map((b) => ['leggings', b])]) {
+        for (const [set, strapCut, ...belts] of [[{}, 'two', 'plain', 'alpine'], [{ fat: 54 }, 'three', 'wide', 'scallop'], [{ fat: 14, legLength: 1 }, 'forked', 'pointed', 'double', 'arched']]) for (const [fit, beltCut] of [['shorts', 'plain'], ...belts.map((b) => ['leggings', b])]) {
           room.body.set({ ...DEFAULTS, ...set })
           room.body.cutOut = null
           const kit = measured(room.body, { ...room.look.kit, fit, cut: 'none', socks: 'plain', sockHigh: 0.7, sockHold: 'straps', strapCut, beltCut, under: 'thermals', tights: 'bare' }), { position: { array: P }, normal: { array: N } } = room.body.mesh.geometry.attributes
@@ -1645,7 +1645,7 @@ const tests = [
     for (const [name, [controls, nameless, triangles]] of Object.entries(seen.by)) assert.ok((controls > 0 || name === 'Outfit Socks') && nameless === 0 && triangles > 5000, `${name}: ${controls}, ${nameless}, ${triangles}`)
     assert.equal(Object.keys(seen.by).length, 24)
     assert.deepEqual([seen.legs, seen.covers], [true, Array(30).fill(true)], 'socks, leg warmers, and tops that cover')
-    assert.deepEqual(seen.straps, [4, 6, 8].flatMap((n) => [`${n},true,true,false,true,true,0`, ...Array(2).fill(`${n},true,true,true,true,true,0`)]), 'straps')
+    assert.deepEqual(seen.straps, [4, 6, 8].flatMap((n) => [`${n},true,true,false,true,true,0`, ...Array(n === 8 ? 3 : 2).fill(`${n},true,true,true,true,true,0`)]), 'straps')
     assert.ok(seen.socks[0] > 500 && seen.socks[1] < seen.socks[0] * 0.01, `${seen.socks[1]} of ${seen.socks[0]} points of the socks are under the skin`)
     assert.deepEqual(seen.skirts, Array(26).fill(true), 'skirts and hems')
     assert.deepEqual(seen.covered, [0, false, false, false], 'a bikini under a T-shirt')
@@ -1690,6 +1690,19 @@ const tests = [
       return out
     })
     for (const [changed, whole, triangles] of worn) assert.ok(changed > 300 && whole && triangles < 46000, JSON.stringify(worn))
+    // The belts can be chosen under any clothes, and one tap uncovers the belt.
+    const belts = await page.evaluate(() => {
+      const { room } = lauftal, before = { ...room.look.kit }, wear = () => [...document.querySelectorAll('#designer button')].find((b) => /^Wear leggings and/.test(b.textContent))
+      Object.assign(room.look.kit, { fit: 'shorts', socks: 'plain', sockHigh: 0.7, sockHold: 'straps' })
+      room.go('outfit', 'socks')
+      const out = [document.querySelectorAll('#designer .things[aria-label="Belt"] button').length, room.look.kit.fit]
+      wear().click()
+      out.push(room.look.kit.fit, !wear())
+      Object.assign(room.look.kit, before)
+      room.wear()
+      return out
+    })
+    assert.deepEqual(belts, [7, 'shorts', 'leggings', true], 'belts to choose from')
     // The keys of the game do nothing in here.
     await page.keyboard.press('m')
     assert.equal(await page.evaluate(() => document.getElementById('map').open), false)

@@ -117,14 +117,14 @@ vec3 suitColour(out float high) {
       float back = 0.4398 - abs(s), hook = 1.0 - smoothstep(0.0012, 0.0016, length(vec2(back - 0.004, (fract(r.y / 0.008) - 0.5) * 0.008)));
       c *= 1.0 - 0.4 * within(-1.0, 0.0008, back);
       if (hook * step(side, 0.8) > 0.5) { suitMetal = 1.0; high += 0.0006; return vec3(0.95, 0.95, 0.96); }
-      if (uBelt < 0.5 || (uBelt > 2.5 && uBelt < 3.5)) return c * (1.0 - 0.22 * within(0.74, 0.84, side));
+      if (uBelt < 0.5 || (uBelt > 3.5 && uBelt < 4.5)) return c * (1.0 - 0.22 * within(0.74, 0.84, side));
       if (uBelt < 1.5) {
         // Shaped panels with seams between them, and an elastic edge.
         float seam = abs(fract(s / 0.10996 + 0.5) - 0.5) * 0.10996; high -= 0.0006 * exp(-pow(seam / 0.0018, 2.0));
         return c * (1.0 - 0.4 * (1.0 - smoothstep(0.0006, 0.0012, seam)) * step(side, 0.84)) * (1.0 - 0.3 * within(0.83, 0.87, side));
       }
-      if (uBelt < 2.5) return mix(c, ink, within(0.86, 0.95, side));
-      if (uBelt < 4.5) {
+      if (uBelt < 3.5) return mix(c, ink, within(0.86, 0.95, side));
+      if (uBelt < 5.5) {
         float down = (1.0 - up) * 0.018, edge = 0.0275 + 0.0075 * abs(cos(s / 0.01833 * 3.14159));
         if (down > edge) discard;
         return mix(mix(c, ink, within(edge - 0.0026, edge - 0.0008, down)), ink, within(0.86, 0.94, up));

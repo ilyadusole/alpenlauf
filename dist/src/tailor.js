@@ -786,7 +786,7 @@ function garter(s, body, kit, sock, close, pieces) {
     for (let i = 0; i < m; i++) {
       const { p, n, gap } = get(i), d = far(i)
       a.set(...get(i - 1).p), b.set(...get(i + 1).p), o.set(...n).normalize(), w.subVectors(b, a).cross(o).normalize()
-      const goes = goesWith((close ? [-6, -4, -2, 0, 2, 4, 6] : [-2, -1, 0, 1, 2]).map((k) => get(i + k)), open ? 1 - smooth(0.03, 0.12, waist - p[1]) : 0), high = gap + 0.001, broad = half * (d < 0.019 ? 1.2 : 1)
+      const goes = goesWith((close ? [-6, -4, -2, 0, 2, 4, 6] : [-2, -1, 0, 1, 2]).map((k) => get(i + k)), open ? 1 - smooth(0.055, 0.14, waist - p[1]) : 0), high = gap + 0.001, broad = half * (d < 0.019 ? 1.2 : 1)
       for (const [x, more, lean] of shape) {
         b.set(...p).addScaledVector(w, x * broad).addScaledVector(o, high + more)
         out.position.push(b.x, b.y, b.z)
@@ -812,13 +812,14 @@ function garter(s, body, kit, sock, close, pieces) {
     }
   }
   const fork = 1 - min(0.13 / (waist - end), 0.7)
-  for (const turn of [0, Math.PI, ...(kit.strapCut === 'three' ? [Math.PI / 2] : [])]) {
+  const turns = [0, Math.PI, ...(kit.strapCut === 'three' ? [Math.PI / 2] : [])]
+  for (const turn of turns) {
     if (kit.strapCut !== 'forked') strap(turn)
     else strap(turn, 0, fork), strap(turn, fork, 1, -0.24), strap(turn, fork, 1, 0.24)
   }
   // The belt lies on the skin all over, as it can be wide. `edges(turn)`: how far up and down it goes from its middle (m).
   const sash = (edges) => {
-    const ROWS = close ? 9 : 5, m = close ? 84 : 36, base = out.position.length / 3, rows = Array.from({ length: ROWS }, () => []), cap = kit.cut === 'none' ? 9 : hemline(kit) + 0.02 - belt
+    const ROWS = close ? 9 : 5, m = (close ? 84 : 36) * (kit.beltCut === 'arched' ? 2 : 1), base = out.position.length / 3, rows = Array.from({ length: ROWS }, () => []), cap = kit.cut === 'none' ? 9 : hemline(kit) + 0.02 - belt
     for (let r = 0; r < ROWS; r++) for (let i = 0; i < m; i++) {
       const turn = (i / m) * 2 * Math.PI, [up, down] = edges(turn > Math.PI ? turn - 2 * Math.PI : turn)
       rows[r].push(at(waist + mix(min(up, cap), down, r / (ROWS - 1)), 0, turn) || rows[r][i - 1] || rows[r - 1][i])
@@ -837,12 +838,23 @@ function garter(s, body, kit, sock, close, pieces) {
       }
     })
   }
+  // Where around the hips the straps begin, and how near to the closest one it is: 1 where it hangs, 0 halfway to the next.
+  const places = [1, -1].flatMap((side) => turns.map((turn) => {
+    const l = at(waist - 0.03, side * hip.x * 0.95, side * turn)
+    return l ? Math.atan2(l.p[0], l.p[2] - hip.z) : side * turn
+  })).sort((a, b) => a - b)
+  const tab = (turn) => {
+    const next = places.findIndex((a) => a >= turn), b = next < 0 ? places[0] + 2 * Math.PI : places[next], a = next < 1 ? places[places.length - 1] - (next < 0 ? 0 : 2 * Math.PI) : places[next - 1]
+    return min(1, (abs((turn - a) / (b - a) - 0.5) * 2) / (1 - 0.12 / (b - a))) ** 3.2
+  }
   const point = (turn, wide) => max(0, 1 - abs(turn) / wide), BELTS = {
     plain: [() => [0.0115, -0.0115]],
     // Deep in front and over the hips, and narrower behind.
     wide: [(turn) => [mix(0.018, 0.031, smooth(-0.9, 0.1, cos(turn))), -mix(0.016, 0.034, smooth(-0.9, 0.1, cos(turn)))]],
     // It comes to a point in front, and to a smaller one behind.
     pointed: [(turn) => [0.013 + 0.009 * point(turn, 1), -0.013 - 0.04 * point(turn, 1.15) - 0.018 * point(Math.PI - abs(turn), 0.8)]],
+    // It comes down to every strap, and arches up in between.
+    arched: [(turn) => [0.013, -0.009 - 0.041 * tab(turn)]],
     double: [() => [0.021, 0.009], () => [-0.007, -0.019]],
     scallop: [() => [0.013, -0.023]],
     alpine: [() => [0.02, -0.02]],
