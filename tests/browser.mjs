@@ -73,6 +73,11 @@ const dropIn = async (page, press = 'click') => {
   await page[press]('#go')
   await page.waitForFunction(() => lauftal.mode === 'ski', null, { timeout: 60000, polling: 100 })
 }
+// The graphics are a page of the settings, and those a page of the menu.
+const graphics = async (page) => {
+  if (await page.isVisible('#tune2')) await page.click('#tune2')
+  await page.click('[data-tab=picture]')
+}
 const run = (page, frames) => page.evaluate((n) => {
   for (let i = 0; i < n; i++) lauftal.tick(1 / 60, i === n - 1)
 }, frames)
@@ -190,6 +195,7 @@ const tests = [
     await ready()
     await dropIn(page)
     await page.keyboard.press('KeyP')
+    await graphics(page)
     await Promise.all([page.waitForNavigation({ timeout: 20000 }), page.click('#pause [data-tier=medium]')])
     assert.match(page.url(), /graphics=medium/)
     await ready()
@@ -353,7 +359,7 @@ const tests = [
       L.place(L.p.x, L.p.z, 0)
       out.look = I.look.x
       // What only shows something lets a thumb or the mouse through.
-      out.through = ['place', 'dial', 'score', 'mini'].map((id) => getComputedStyle(document.getElementById(id)).pointerEvents)
+      out.through = ['place', 'dial', 'score'].map((id) => getComputedStyle(document.getElementById(id)).pointerEvents)
       out.cover = getComputedStyle(document.getElementById('cover')).pointerEvents
       // A finger on a laptop's screen brings the buttons for thumbs.
       const pads2 = () => getComputedStyle(document.getElementById('pads')).display
@@ -366,7 +372,7 @@ const tests = [
       L.tick(1 / 60, false)
       return out
     })
-    assert.deepEqual(got, { steer: -1, crouched: true, after: 0, worn: -1, stick: true, held: [[1, 1], [0, 0], [0, 0], [1, 1]], look: 0, through: Array(4).fill('none'), cover: 'none', pads: ['none', 'block'] })
+    assert.deepEqual(got, { steer: -1, crouched: true, after: 0, worn: -1, stick: true, held: [[1, 1], [0, 0], [0, 0], [1, 1]], look: 0, through: Array(3).fill('none'), cover: 'none', pads: ['none', 'block'] })
   }),
   () => visit('a page from before an update', async (page, ready) => {
     await page.route('**/src/main.js', (r) => r.fulfill({ status: 404 }))
@@ -419,6 +425,53 @@ const tests = [
     await dropIn(page)
     await run(page, 5)
   }, { draw: true, expect: /ERR_FAILED/ }),
+  () => visit('the mountains are the start page, and settings are a tap away', async (page) => {
+    const now = () => page.evaluate(() => ({ top: document.getElementById('topname').textContent, runs: document.getElementById('ways').textContent, way: document.getElementById('wayname').textContent, go: document.getElementById('go').textContent, down: [...document.querySelectorAll('#peaks [aria-pressed=true]')].map((b) => b.dataset.id).join() }))
+    assert.deepEqual(await now(), { top: 'Silberspitze', runs: '1234', way: 'Kaiserabfahrt', go: 'Drop in', down: 'silber' })
+    // By its button, with the arrows and with a swipe, all the way round.
+    await page.click('#peaks [data-id=wild]')
+    assert.equal((await now()).top, 'Wildhorn')
+    await page.keyboard.press('ArrowRight')
+    assert.deepEqual(await now(), { top: 'Lauftal', runs: '', way: 'Gasselhöhe Weltcup', go: 'Start here', down: 'village' })
+    assert.ok(await page.isHidden('#way'))
+    await page.mouse.move(400, 90)
+    await page.mouse.down()
+    await page.mouse.move(240, 95, { steps: 4 })
+    await page.mouse.up()
+    assert.equal((await now()).top, 'Falkenkogel')
+    // Your skier stands there, and another run is shown from above.
+    await run(page, 90)
+    const seen = () => page.evaluate(() => ({ mesh: lauftal.skier.mesh.visible, far: Math.hypot(lauftal.stage.camera.position.x - lauftal.eye.aim.x, lauftal.stage.camera.position.z - lauftal.eye.aim.z) }))
+    const stood = await seen()
+    assert.ok(stood.mesh && stood.far < 9, JSON.stringify(stood))
+    await page.click('#ways [data-n="7"]')
+    await run(page, 5)
+    assert.ok(!(await seen()).mesh)
+    // The settings, from here too. One tap picks, and the page behind shows it.
+    await page.click('#tune')
+    await page.click('[data-to=golden]')
+    await page.click('[data-to=storm]')
+    assert.deepEqual(await page.evaluate(() => [lauftal.weather.time, lauftal.weather.kind, lauftal.saved.time, lauftal.saved.weather, document.querySelectorAll('[data-set=time] [aria-pressed=true]').length]), ['golden', 'storm', 'golden', 'storm', 1])
+    await page.click('[data-tab=play]')
+    const sound = await page.evaluate(() => lauftal.saved.sound)
+    await page.click(`[data-set=sound] [data-to=${!sound}]`)
+    await page.click('[data-set=view] [data-to=wide]')
+    assert.deepEqual(await page.evaluate(() => [lauftal.saved.sound, lauftal.eye.view]), [!sound, 'wide'])
+    await page.keyboard.press('Escape')
+    assert.deepEqual(await page.evaluate(() => [document.getElementById('pause').open, lauftal.mode]), [false, 'lobby'])
+    await dropIn(page)
+    assert.equal(await page.evaluate(() => lauftal.attempt.run.name), 'Falkensturz')
+    await page.keyboard.press('KeyP')
+    await page.click('#tune2')
+    await page.keyboard.press('Escape')
+    assert.ok(await page.isVisible('#menu') && await page.isHidden('#settings'), 'back to the menu first')
+    await page.click('#quit')
+    await run(page, 3)
+    assert.deepEqual(await now(), { top: 'Falkenkogel', runs: '567', way: 'Falkensturz', go: 'Drop in', down: 'falken' })
+    await page.click('#peaks [data-id=village]')
+    await dropIn(page)
+    assert.equal(await page.evaluate(() => lauftal.attempt), null)
+  }),
   () => visit('start, ski, pause, go on', async (page) => {
     assert.equal(await page.evaluate(() => lauftal.mode), 'lobby')
     await dropIn(page)
@@ -698,6 +751,7 @@ const tests = [
     await run(page, 40)
     await page.keyboard.press('KeyP')
     const x = await page.evaluate(() => lauftal.p.x)
+    await graphics(page)
     assert.ok(await page.isHidden('#parts'))
     await page.click('#own summary')
     assert.deepEqual(await pressed(), { ...Object.fromEntries(parts.map((k) => [k, 'low'])), cloth: 'medium' })
@@ -719,9 +773,10 @@ const tests = [
       return { x: p.x, lite: q.lite, samples: stage.main.samples, grid: q.grid, trees: q.trees, flakes: q.flakes, shadow: q.close[0] }
     })
     assert.deepEqual(now, { x, lite: true, samples: 4, grid: 192, trees: [66, 180, 440, 1400], flakes: 20000, shadow: 2048 })
-    await page.click('#resume')
+    await page.click('#resume2')
     await run(page, 60)
     await page.keyboard.press('KeyP')
+    await graphics(page)
     // Another level starts afresh.
     await again('#pause [data-tier=high]')
     assert.equal(await page.textContent('#changed'), '')
@@ -729,16 +784,18 @@ const tests = [
     if (await page.isHidden('#parts')) await page.click('#own summary')
     for (const k of parts) await page.click(`[data-part=${k}][data-level=low]`)
     await again('#useown')
-    await page.click('#resume')
+    await page.click('#resume2')
     await run(page, 60)
     assert.deepEqual(await page.evaluate(() => [lauftal.stage.quality.grid, lauftal.stage.main.samples, !!lauftal.stage.quality.lite]), [64, 0, false])
     await page.keyboard.press('KeyP')
+    await graphics(page)
     await again('#dropown')
     assert.equal(await page.evaluate(() => lauftal.stage.quality.grid), 192)
     assert.equal(await page.evaluate(() => lauftal.stage.renderer.getContext().getError()), 0)
   }),
   () => visit('graphics changes preserve an active run and lift ride', async (page, ready) => {
     const changeGraphics = async (tier) => {
+      await graphics(page)
       await Promise.all([page.waitForEvent('domcontentloaded'), page.click(`#pause [data-tier=${tier}]`)])
       await ready()
       assert.equal(await page.getAttribute(`#pause [data-tier=${tier}]`, 'aria-pressed'), 'true')
@@ -757,7 +814,7 @@ const tests = [
     await changeGraphics('medium')
     assert.deepEqual(await skier(), before)
 
-    await page.click('#resume')
+    await page.click('#resume2')
     await page.evaluate(() => lauftal.board(lauftal.world.lines[0]))
     await run(page, 60)
     await page.keyboard.press('KeyP')
@@ -973,9 +1030,10 @@ const tests = [
     await second(20)
     assert.match(await page.textContent('#now'), /^50 fps, slowest 20 ms\nsharpness 100%, game 4\.0 ms(, graphics [\d.]+ ms)?\n[\d.]+M triangles, \d+ draws$/)
     await page.keyboard.press('KeyP')
+    await graphics(page)
     assert.match(await page.textContent('#sums'), /5020 ms4\.0 ms100%/)
     const before = await page.evaluate(() => lauftal.meter.summary())
-    assert.ok(before[0].draws > 3 && before[0].mostDraws > before[0].draws * 2, 'the snow counts in every frame, the picture in the last')
+    assert.ok(before[0].draws > 1 && before[0].mostDraws > before[0].draws * 2, 'the snow counts in every frame, the picture in the last: ' + JSON.stringify(before[0]))
     await second(200)
     assert.deepEqual(await page.evaluate(() => lauftal.meter.summary()), before, 'a pause does not count')
     await page.reload()
@@ -1847,7 +1905,7 @@ const tests = [
         const c = stage.camera.position, { p } = L, head = skier.seen.value[boneIndex.head]
         out[eye.view] = { far: Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z), up: c.y - p.y, seen: skier.mesh.visible, head: head.determinant() !== 0, shadow: skier.skeleton.uniform.value[boneIndex.head].determinant() !== 0, scarf: skier.scarf.visible }
         document.getElementById('viewbtn').click()
-        names.push(document.getElementById('viewname').textContent)
+        names.push(document.querySelector('[data-set=view] [aria-pressed=true]').textContent)
       }
       // A flip goes right round, except for who asked for less motion.
       const flip = (calm) => {

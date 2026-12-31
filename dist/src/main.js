@@ -21,6 +21,7 @@ import { Input } from './input.js'
 import { advanceAttempt, courseOf, projectRun } from './run-progress.js'
 import { readSave, keepKnown, merge, PROGRESS } from './save.js'
 import { Passages } from './passage.js'
+import { Lobby } from './lobby.js'
 import { Meter } from './meter.js'
 import { drawMap, toMap, MAP_W, MAP_H, COLOURS } from './map.js'
 import { Pace, limits } from './pace.js'
@@ -151,13 +152,11 @@ async function start() {
   // ---- State ----
   let lost = false // the picture: see below
   const since = cameBack() || {}
-  let mode = 'lobby', paused = false, mapOpen = false, dressing = false, p = spawn(world, HOME.x, HOME.z - 40, 0), left = 0, clock = 0, was = null
+  let mode = 'lobby', paused = false, mapOpen = false, dressing = false, tuning = '', tab = 'sky', p = spawn(world, HOME.x, HOME.z - 40, 0), left = 0, clock = 0, was = null
   let attempt = null, atHome = false, ride = null, filled = 0, onPiste = null, near = null, banked = 0
   const idle = { steer: 0, tuck: 0, brake: 0, jump: false, sharp: false }
   const session = { points: 0, runs: 0 }
-  const tour = { run: world.runs[0], s: 300 }
   let ready = 0 // s, how long it took to load
-  let peak = world.peaks.find((q) => q.id === 'silber')
 
   let needsDraw = true // a paused game is drawn only when something has changed
   const meter = new Meter()
@@ -412,23 +411,22 @@ async function start() {
   const hide = (dialog) => (dialog.close ? dialog.close() : dialog.removeAttribute('open'))
   function refresh() {
     needsDraw = true
-    const dialog = lost ? $('gone') : dressing ? $('designer') : mapOpen ? $('map') : paused ? $('pause') : null
+    const dialog = lost ? $('gone') : dressing ? $('designer') : mapOpen ? $('map') : paused || tuning ? $('pause') : null
     for (const d of [$('designer'), $('map'), $('pause')]) if (d.open && d !== dialog) hide(d)
     if (dialog && !dialog.open) show(dialog)
     $('again').hidden = mode !== 'ski'
     document.body.classList.toggle('paused', paused)
     document.body.classList.toggle('mapping', mapOpen)
-    $('sound').textContent = sound.on ? 'Sound on' : 'Sound off'
-    $('sound').setAttribute('aria-pressed', sound.on)
-    for (const id of ['when', 'when2']) $(id).textContent = TIMES[weather.time].name
-    for (const id of ['sky', 'sky2']) $(id).textContent = weather.fixed ? WEATHERS[weather.kind].name : 'Changing weather'
-    $('meter').textContent = saved.meter ? 'Shown' : 'Hidden'
-    $('meter').setAttribute('aria-pressed', saved.meter)
+    $('menu').hidden = !!tuning
+    document.body.classList.toggle('tuning', !!tuning)
+    $('settings').hidden = !tuning
+    $('resume2').hidden = mode === 'lobby'
+    for (const b of $('tabs').children) b.setAttribute('aria-pressed', b.dataset.tab === tab)
+    for (const e of document.querySelectorAll('[data-page]')) e.hidden = e.dataset.page !== tab
+    for (const [k, { now }] of Object.entries(CHOICES)) for (const b of document.querySelectorAll(`[data-set=${k}] button`)) b.setAttribute('aria-pressed', b.dataset.to === String(now()))
     $('frames').hidden = !saved.meter
-    $('spare').textContent = saved.spare ? '30 a second, saves battery' : 'As many as run well'
-    $('spare').setAttribute('aria-pressed', saved.spare)
-    if (paused) report()
-    $('viewname').textContent = VIEW_NAMES[eye.view]
+    if (paused) $('pausenote').textContent = mode === 'ride' ? ride.line.name : attempt ? `${attempt.run.name}, ${Math.round(100 * clamp(attempt.s / attempt.run.length))}% of the way down` : p.y < 25 ? 'In the village' : `${metres(max(0, p.y))} above the village`
+    if (tuning) report()
     const changed = Object.keys(own).length
     for (const b of document.querySelectorAll('[data-tier]')) b.setAttribute('aria-pressed', b.dataset.tier === tier)
     for (const b of document.querySelectorAll('[data-part]')) b.setAttribute('aria-pressed', b.dataset.level === (draft[b.dataset.part] || usual(b.dataset.part, tier, touch)))
@@ -436,7 +434,33 @@ async function start() {
     $('useown').hidden = write(tidy(draft, tier, touch)) === write(own)
     $('dropown').hidden = !changed
     $('outfit').textContent = designer && saved.look ? 'Change your design' : OUTFITS[saved.outfit].name
-    for (const b of document.querySelectorAll('#peaks button')) b.setAttribute('aria-pressed', b.dataset.id === peak.id)
+    lobby.show()
+  }
+  const setTime = (time) => {
+    saved.time = weather.time = time
+    // A new day: the pistes have been groomed.
+    if (!TIMES[time].skied) deform.groom((x, z) => world.sample(world.edge, x, z) < 0)
+    if (mode === 'lobby' || backdrop) weather.light(1e3) // the panorama can't keep up with a quick change
+    save()
+    refresh()
+  }
+  const setWeather = (kind) => {
+    saved.weather = kind
+    if (kind) weather.set(kind)
+    else weather.set(weather.kind, false)
+    if (mode === 'lobby') weather.hurry()
+    save()
+    refresh()
+  }
+  // Settings of which one can be picked: what there is, which it is now, and what a tap does.
+  const names = (list) => Object.fromEntries(Object.entries(list).map(([k, v]) => [k, v.name]))
+  const CHOICES = {
+    time: { of: names(TIMES), now: () => weather.time, set: setTime },
+    weather: { of: { '': 'Changing', ...names(WEATHERS) }, now: () => (weather.fixed ? weather.kind : ''), set: setWeather },
+    spare: { of: { false: 'As many as run well', true: '30, saves battery' }, now: () => saved.spare, set: (v) => ((saved.spare = v === 'true'), pace.spare(saved.spare), save(), refresh()) },
+    meter: { of: { false: 'Hidden', true: 'Shown' }, now: () => saved.meter, set: (v) => v !== String(saved.meter) && act.meter() },
+    view: { of: VIEW_NAMES, now: () => eye.view, set: (v) => ((saved.view = eye.view = v), eye.cut(), save(), refresh()) },
+    sound: { of: { true: 'On', false: 'Off' }, now: () => sound.on, set: (v) => v !== String(sound.on) && ((saved.sound = sound.toggle()), save(), refresh()) },
   }
   const cycle = (list, now) => list[(list.indexOf(now) + 1) % list.length]
   const resting = () => mode === 'ski' && !p.crash && !p.air && p.speed < 0.6 && skier.next !== null
@@ -444,6 +468,7 @@ async function start() {
     pause(opener = document.activeElement) {
       if (dressing) return room?.finish()
       if (mapOpen) return act.map()
+      if (tuning) return act.tune()
       if (mode === 'lobby') return
       paused = !paused
       if (paused) pauseOpener = opener
@@ -461,6 +486,12 @@ async function start() {
       refresh()
       // The arrow keys scroll whatever has the focus.
       focus(mapOpen ? [$('map'), document.querySelector('.split'), $('list')].find((e, i) => i > 1 || e.scrollHeight > e.clientHeight + 1) : mapOpener)
+    },
+    // The settings are a page of the menu, and one by themselves at the start.
+    tune() {
+      tuning = tuning ? '' : 'on'
+      refresh()
+      focus(tuning ? $('back') : $(mode === 'lobby' ? 'tune' : 'tune2'))
     },
     // Only for someone who stands still: it is too cold otherwise.
     layer() {
@@ -485,21 +516,10 @@ async function start() {
       refresh()
     },
     time() {
-      saved.time = weather.time = cycle(Object.keys(TIMES), weather.time)
-      // A new day: the pistes have been groomed.
-      if (!TIMES[weather.time].skied) deform.groom((x, z) => world.sample(world.edge, x, z) < 0)
-      if (mode === 'lobby' || backdrop) weather.light(1e3) // the panorama can't keep up with a quick change
-      save()
-      refresh()
+      setTime(cycle(Object.keys(TIMES), weather.time))
     },
     weather() {
-      const list = ['', ...Object.keys(WEATHERS)]
-      saved.weather = cycle(list, weather.fixed ? weather.kind : '')
-      if (saved.weather) weather.set(saved.weather)
-      else weather.set(weather.kind, false)
-      if (mode === 'lobby') weather.hurry()
-      save()
-      refresh()
+      setWeather(cycle(['', ...Object.keys(WEATHERS)], weather.fixed ? weather.kind : ''))
     },
     lift() {
       if (paused || mapOpen) return
@@ -527,14 +547,14 @@ async function start() {
   }
   // While the picture is dark nothing new opens: you are already on your way somewhere else.
   const fading = (name) => blackout && !mapOpen && !paused && /^(map|pause|view)$/.test(name)
-  const input = new Input($('view'), (name) => lost || (dressing && name !== 'pause') || fading(name) || (mapOpen && /^(time|weather|meter)$/.test(name)) || act[name]?.(), () => mode !== 'lobby' && !paused && !mapOpen && !dressing)
+  const input = new Input($('view'), (name) => lost || (dressing && name !== 'pause') || fading(name) || (mapOpen && /^(time|weather|meter)$/.test(name)) || act[name]?.(), () => mode !== 'lobby' && !paused && !mapOpen && !dressing && !tuning)
   for (const id of ['map', 'pause']) {
     $(id).addEventListener('cancel', (e) => {
       e.preventDefault()
       act[id]()
     })
     // A phone's back gesture can close it without asking.
-    $(id).addEventListener('close', () => !$(id).open && !lost && !dressing && (id === 'map' ? mapOpen : paused && !mapOpen) && act[id]())
+    $(id).addEventListener('close', () => !$(id).open && !lost && !dressing && (id === 'map' ? mapOpen : (paused || tuning) && !mapOpen) && act[id]())
   }
 
   // The piste map, with every top as a button.
@@ -616,21 +636,11 @@ async function start() {
     arrow(mini, n / 2, n / 2, heading(p), n * 0.055)
   }
 
-  for (const q of world.peaks.slice().sort((a, b) => a.x - b.x)) {
-    const b = document.createElement('button')
-    b.dataset.id = q.id
-    b.innerHTML = `${escape(q.name)}<small>${Math.round(VILLAGE_ALTITUDE + q.y).toLocaleString('en')} m</small>`
-    b.onclick = () => {
-      peak = q
-      sound.wake()
-      sound.click()
-      tour.run = world.runs.find((r) => r.from === q.id)
-      tour.s = 60
-      eye.cut()
-      refresh()
-    }
-    $('peaks').append(b)
-  }
+  const lobby = new Lobby({
+    world, eye, skier, saved, home: { x: HOME.x, z: HOME.z - 55, name: 'Lauftal', note: 'The village. Ski up to a lift and ride to any top.' },
+    texts: { metres, minutes, medal, height: (y) => Math.round(VILLAGE_ALTITUDE + y).toLocaleString('en') + ' m' },
+    click: () => (sound.wake(), sound.click()), still: () => lessMotion.matches,
+  })
   const click = (id, f) => ($(id).onclick = () => {
     sound.wake()
     sound.click()
@@ -643,17 +653,41 @@ async function start() {
     if (!fading(name)) act[name](e.detail && mode !== 'lobby' && !paused ? null : $(id))
   })
   click('go', () => cut(() => {
-    dropIn(world.runs.find((r) => r.from === peak.id))
-    focus($('view'))
-  }))
-  click('village', () => cut(() => {
-    home()
+    if (lobby.run) dropIn(lobby.run)
+    else home()
     focus($('view'))
   }))
   opens('openmap', 'map')
   opens('openmap2', 'map')
   click('closemap', () => act.map())
   click('resume', () => act.pause())
+  click('resume2', () => {
+    tuning = ''
+    act.pause()
+  })
+  click('tune', () => act.tune())
+  click('tune2', () => act.tune())
+  click('back', () => act.tune())
+  $('tabs').addEventListener('click', ({ target: { dataset: d } }) => {
+    if (!d.tab) return
+    sound.click()
+    tab = d.tab
+    document.querySelector('#settings .pages').scrollTop = 0
+    refresh()
+  })
+  for (const [k, { of, set }] of Object.entries(CHOICES)) {
+    const e = document.querySelector(`[data-set=${k}]`)
+    e.className = 'words'
+    e.setAttribute('role', 'group')
+    e.setAttribute('aria-label', e.previousElementSibling.textContent)
+    e.innerHTML = Object.entries(of).map(([to, word]) => `<button data-to="${to}">${word}</button>`).join('')
+    e.addEventListener('click', ({ target: { dataset: d } }) => {
+      if (d.to === undefined) return
+      sound.wake()
+      set(d.to)
+      sound.click()
+    })
+  }
   click('again', () => {
     act.pause()
     act.reset()
@@ -662,21 +696,10 @@ async function start() {
     paused = false
     ride = null
     setMode('lobby')
-    tour.s = 60
-    eye.cut()
+    lobby.stand()
     refresh()
     focus($('go'))
   }))
-  click('when', act.time)
-  click('when2', act.time)
-  click('sky', act.weather)
-  click('sky2', act.weather)
-  click('viewname', () => {
-    saved.view = eye.view = cycle(VIEWS, eye.view)
-    eye.cut()
-    save()
-    refresh()
-  })
   // ---- The changing room ----
   let room = null
   async function changing(opener) {
@@ -726,8 +749,8 @@ async function start() {
   $('dressing').hidden = !designer
   if (designer) $('outfit-label').textContent = 'Your skier'
   click('dressing', () => changing($('dressing')))
-  click('outfit', () => {
-    if (designer) return changing($('outfit'))
+  click('wear', () => {
+    if (designer) return changing($('wear'))
     saved.outfit = cycle(Object.keys(OUTFITS), saved.outfit)
     skier.dress(OUTFITS[saved.outfit])
     save()
@@ -738,19 +761,6 @@ async function start() {
     room?.finish()
   })
   $('designer').addEventListener('close', () => dressing && !$('designer').open && !lost && (room ? room.finish() : show($('designer'))))
-  click('sound', () => {
-    saved.sound = sound.toggle()
-    sound.click() // heard only if it is on now
-    save()
-    refresh()
-  })
-  click('meter', act.meter)
-  click('spare', () => {
-    saved.spare = !saved.spare
-    pace.spare(saved.spare)
-    save()
-    refresh()
-  })
   click('copy', async () => {
     const lines = meter.summary().map((r) => `${r.name}: ${[...words(r), ...load(r)].join(', ')} (${Math.round(r.seconds)} s)`)
     const text = [`Alpenlauf ${$('build').textContent}, ${tier}${Object.keys(own).length ? ` (${write(own)})` : ''}, ${innerWidth}x${innerHeight} at ${devicePixelRatio}, drawn at ${stage.drawn.join('x')}`, about(), ...lines].join('\n')
@@ -764,14 +774,15 @@ async function start() {
   })
   const whereabouts = (why) => ({
     why, points: session.points, runs: session.runs, kind: weather.kind,
-    peak: peak.id, mode, atHome, banked, attempt: attempt && { ...attempt, run: attempt.run.name },
+    peak: lobby.top.id, run: lobby.run?.n, mode, atHome, banked, attempt: attempt && { ...attempt, run: attempt.run.name },
     ...(mode === 'ski' && { at: [p.safe.x, p.safe.z, p.safe.yaw] }),
     ...(mode === 'ride' && { ride: { ...ride, line: ride.line.name }, liftTime: lifts.time }),
     // Paused, everything stays exactly as it is. Otherwise you start again from a safe spot.
     ...(paused && mode !== 'lobby' && { player: { ...p, snow: undefined }, left }),
   })
   function comeBack({ why, points, runs, kind, at, attempt: a, ride: r, liftTime, player, ...more }) {
-    peak = world.peaks.find((q) => q.id === more.peak) || peak
+    if (more.peak) lobby.pick(more.peak)
+    if (lobby.runs.some((q) => q.n === more.run)) lobby.run = lobby.runs.find((q) => q.n === more.run)
     if (Object.hasOwn(WEATHERS, kind) && !weather.fixed) {
       weather.set(kind, false)
       weather.hurry()
@@ -829,7 +840,7 @@ async function start() {
     // Where nothing can be stored, the address has to say it.
     for (const k of ['graphics', 'own']) if (kept || !says[k]) url.searchParams.delete(k)
     else url.searchParams.set(k, says[k])
-    leave({ ...whereabouts(why), settings: $('own').open }, url)
+    leave({ ...whereabouts(why), settings: tuning && { tab, own: $('own').open } }, url)
   }
   for (const b of document.querySelectorAll('[data-tier]')) b.addEventListener('click', () => b.dataset.tier !== tier && redraw(b.dataset.tier, {}, `Graphics: ${b.dataset.tier}`))
   // The settings one by one. They are picked first and then used all at once, as the game has to start again.
@@ -885,6 +896,8 @@ async function start() {
     if (frame % 3 === 0) {
       text('speed', Math.round(mode === 'ride' ? ride.line.timing && ({ gondola: 7, chair_lift: 5 }[ride.line.kind] || 3.4) * 3.6 : p.speed * 3.6) + '')
       text('height', Math.round(VILLAGE_ALTITUDE + p.y).toLocaleString('en') + ' m')
+      $('rush').style.setProperty('--much', clamp(p.speed / 33).toFixed(2))
+      $('done').style.setProperty('--much', mode === 'ski' && attempt ? clamp(attempt.s / attempt.run.length).toFixed(3) : 0)
       const s = p.snow, run = s.trail || (s.edge < 3 ? courseOf(attempt, s).run : null), name = mode === 'ride' ? ride.line.name : run ? run.name : 'Off piste'
       text('where', name)
       text('disc', mode === 'ski' && run?.n ? run.n + '' : '')
@@ -1038,15 +1051,7 @@ async function start() {
       if (mode === 'ski') who = skiing(dt)
       else if (mode === 'ride') who = riding(dt)
       else {
-        tour.s += dt * 17
-        if (tour.s > tour.run.length - 180) {
-          tour.run = world.runs[floor(Math.random() * world.runs.length)]
-          tour.s = 60
-          eye.cut()
-        }
-        skier.show(false)
-        eye.fly(tour.run, tour.s, dt)
-        who = world.onRun(tour.run, tour.s)
+        who = lobby.tick(dt, U.uWind.value)
       }
     }
     const e = stage.camera.position, fallen = still ? 0 : weather.update(move)
@@ -1078,7 +1083,7 @@ async function start() {
       terrain.look(stage.camera)
       if (backdrop) stage.panorama = () => backdrop.update(move, stage.camera)
       // The torch on the helmet.
-      const night = mode === 'ski' ? 1 : 0, facing = mode === 'ski' ? heading(p) : who.yaw || 0
+      const night = mode === 'ski' || (mode === 'lobby' && lobby.flight === null) ? 1 : 0, facing = mode === 'ski' ? heading(p) : who.yaw || 0
       U.uHead.value.set(who.x, (who.y ?? 0) + 1.75, who.z, night)
       U.uHeadDir.value.set(sin(facing), -0.2 + clamp((p.vy || 0) / 24, -0.4, 0.2), -cos(facing)).normalize()
     }
@@ -1107,7 +1112,6 @@ async function start() {
     }
   }
   setMode('lobby')
-  tour.run = world.runs.find((r) => r.from === peak.id)
   refresh()
   tick(0.016)
   await wait(0.96, 'Waxing the skis')
@@ -1126,8 +1130,11 @@ async function start() {
   ready = performance.now() / 1000
   comeBack(since)
   if (since.settings) {
-    $('own').open = true
-    if (paused) $('own').firstElementChild.focus()
+    tab = since.settings.tab || 'picture'
+    $('own').open = !!since.settings.own
+    tuning = 'on'
+    refresh()
+    focus($('back'))
   }
   // Handles for the tests and for tinkering in the console.
   window.lauftal = { get room() { return room }, changing, emit, deform, forest, crowd, pace, terrain, backdrop, meter, measure, skier, powder, world, stage, weather, eye, input, sound, saved, session, tick, place, dropIn, board, home, act, lifts, get p() { return p }, get mode() { return mode }, get attempt() { return attempt }, get ride() { return ride }, fall: () => fall(p, emit, 9) }

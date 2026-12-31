@@ -128,6 +128,21 @@ export class Eye {
     this.#put(dt, 62)
   }
 
+  // Around someone who stands there, `t` seconds after it came: it swoops in, and then goes slowly round from the front to the back.
+  // Beside words on a wide screen, above them on a tall one.
+  meet(p, t, dt) {
+    const near = 1 - (1 - clamp(t / 2.6)) ** 3, wide = this.camera.aspect > 1, r = mix(17, wide ? 4.7 : 6.2, near), a = p.yaw + mix(1.7, 0.72, near) + t * 0.1
+    const x = sin(a), z = -cos(a), side = wide ? r * 0.2 : 0
+    this.pos.set(p.x + x * r, p.y + mix(7, 1.35, near), p.z + z * r)
+    this.#clear(this.pos, 0.9)
+    this.#outside(p)
+    this.#clear(this.pos, 0.6)
+    this.aim.set(p.x - z * side, p.y + (wide ? 0.95 : 0.95 - r * 0.27), p.z + x * side)
+    this.roll = 0
+    this.fresh = true
+    this.#put(dt, 50)
+  }
+
   // A flight down a piste, low over the snow.
   fly(run, s, dt) {
     const p = this.world.onRun(run, s), q = this.world.onRun(run, s + 75), y = this.world.ground(p.x, p.z), side = 0.4 * sin(s / 190) * p.w, l = hypot(p.dx, p.dz) || 1

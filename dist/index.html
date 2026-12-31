@@ -15,6 +15,7 @@
   </head>
   <body data-mode="lobby">
     <canvas id="view" tabindex="-1" aria-label="The ski area"></canvas>
+    <div id="veil"></div>
     <div id="fade"></div>
 
     <div id="cover">
@@ -33,29 +34,28 @@
 
     <main id="lobby">
       <h1>Alpenlauf</h1>
-      <p>Four mountains, one village. Pick a top and ski down.</p>
+      <div id="tools">
+        <button id="dressing" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4l4 2.5L16 4l5 4-2.5 4L16 10.5V20H8v-9.5L5.5 12 3 8z" /></svg><span>Your skier</span></button>
+        <button id="openmap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14" /></svg><span>Piste map</span></button>
+        <button id="tune"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2.2" /><circle cx="9" cy="17" r="2.2" /></svg><span>Settings</span></button>
+      </div>
+      <div id="choice" aria-live="polite">
+        <h2 id="topname"></h2>
+        <p id="topnote"></p>
+        <div id="ways" role="group" aria-label="Run"></div>
+        <p id="way"><b id="wayname"></b><span id="waynote"></span><span id="waybest"></span></p>
+      </div>
+      <button id="go" class="sign">Drop in</button>
       <div id="peaks" role="group" aria-label="Start from"></div>
-      <div class="row">
-        <button id="go" class="sign">Drop in</button>
-        <button id="openmap" class="plain">Piste map</button>
-        <button id="village" class="plain">Start in the village</button>
-        <button id="dressing" class="plain" hidden>Your skier</button>
-      </div>
-      <div class="row small">
-        <button id="when" class="quiet" aria-label="Time of day"></button>
-        <button id="sky" class="quiet" aria-label="Weather"></button>
-        <span class="pick">Graphics<div class="tiers" role="group" aria-label="Graphics"><button data-tier="low">Low</button><button data-tier="medium">Medium</button><button data-tier="high">High</button></div></span>
-      </div>
     </main>
 
     <section id="hud" aria-label="Your run">
-      <div id="place"><i id="disc" class="disc none"></i><div><b id="where"></b><span><span id="snow"></span><em id="note"></em></span></div></div>
-      <div id="dial"><b id="speed">0</b><span>km/h</span><small id="height"></small></div>
+      <div id="place"><i id="disc" class="disc none"></i><div><b id="where"></b><span><span id="snow"></span><em id="note"></em></span></div><i id="done"></i></div>
+      <div id="dial"><b id="speed">0</b><span>km/h</span><i id="rush"></i><small id="height"></small></div>
       <div id="score"><b id="clock"></b><span id="points"></span></div>
-      <canvas id="mini" aria-hidden="true"></canvas>
+      <button id="mapbtn" aria-label="Piste map"><canvas id="mini" aria-hidden="true"></canvas></button>
       <div id="now" aria-hidden="true"></div>
       <div id="keys">
-        <button id="mapbtn" aria-label="Piste map"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14" /></svg></button>
         <button id="viewbtn" aria-label="Change view"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg></button>
         <button id="pausebtn" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" /></svg></button>
         <button id="layerbtn" hidden><svg viewBox="0 0 24 24"><path d="M8 4l4 2.5L16 4l5 4-2.5 4L16 10.5V20H8v-9.5L5.5 12 3 8z" /></svg><span id="layername"></span></button>
@@ -76,62 +76,77 @@
 
     <dialog id="pause" class="panel" aria-labelledby="pauseheading">
       <div class="card">
-        <h2 id="pauseheading">Paused</h2>
-        <div class="row">
+        <div id="menu">
+          <h2 id="pauseheading">Paused</h2>
+          <p id="pausenote"></p>
           <button id="resume" class="sign">Keep skiing</button>
-          <button id="again" class="plain">Back to last safe spot</button>
-          <button id="openmap2" class="plain">Piste map</button>
-          <button id="quit" class="plain">Main menu</button>
+          <button id="again">Back to last safe spot</button>
+          <button id="openmap2">Piste map</button>
+          <button id="wear"><span id="outfit-label">Outfit</span><small id="outfit"></small></button>
+          <button id="tune2">Settings</button>
+          <button id="quit">Main menu</button>
         </div>
-        <dl class="options">
-          <div><dt>Time of day</dt><dd><button id="when2" class="quiet"></button></dd></div>
-          <div><dt>Weather</dt><dd><button id="sky2" class="quiet"></button></dd></div>
-          <div><dt>Camera</dt><dd><button id="viewname" class="quiet"></button></dd></div>
-          <div><dt id="outfit-label">Outfit</dt><dd><button id="outfit" class="quiet"></button></dd></div>
-          <div><dt>Sound</dt><dd><button id="sound" class="quiet"></button></dd></div>
-          <div><dt id="meter-label">Frame times</dt><dd><button id="meter" class="quiet" aria-labelledby="meter-label meter"></button></dd></div>
-          <div><dt>Frames</dt><dd><button id="spare" class="quiet"></button></dd></div>
-          <div class="broad"><dt>Graphics (lower runs smoother)</dt><dd><div class="tiers" role="group" aria-label="Graphics"><button data-tier="low">Low</button><button data-tier="medium">Medium</button><button data-tier="high">High</button></div></dd></div>
-        </dl>
-        <details id="own">
-          <summary>Graphics settings one by one <span id="changed"></span></summary>
-          <div id="parts"></div>
-          <div class="row"><button id="useown" class="sign" hidden>Use these settings</button><button id="dropown" class="plain" hidden>Undo my changes</button></div>
-          <p class="fine">The game loads again and brings you back to where you were.</p>
-        </details>
-        <div id="frames" hidden>
-          <table><caption>How smoothly it runs</caption><thead><tr><td></td><td>fps</td><td>Slowest</td><td>Game</td><td>Sharp</td></tr></thead><tbody id="sums"></tbody></table>
-          <p id="nosums">Ski for a few seconds, then pause again to see the numbers here.</p>
-          <p class="fine">60 fps is smooth. Slowest: 99 of 100 frames were quicker than this. Game: the time our own code takes in each frame. Sharp: the picture is made coarser by itself when frames take too long.</p>
-          <button id="copy" class="plain">Copy the numbers</button>
+        <div id="settings" hidden>
+          <header><button id="back" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5l-7 7 7 7M7 12h13" /></svg></button><h2>Settings</h2><button id="resume2" class="sign">Ski</button></header>
+          <nav id="tabs" aria-label="Settings"><button data-tab="sky">Weather</button><button data-tab="picture">Graphics</button><button data-tab="play">Play</button><button data-tab="help">Help</button></nav>
+          <div class="pages">
+            <section data-page="sky">
+              <h3>Time of day</h3><div data-set="time"></div>
+              <h3>Weather</h3><div data-set="weather"></div>
+            </section>
+            <section data-page="picture" hidden>
+              <h3>Graphics</h3>
+              <div class="tiers" role="group" aria-label="Graphics"><button data-tier="low">Low</button><button data-tier="medium">Medium</button><button data-tier="high">High</button></div>
+              <p class="fine">Lower runs smoother. The game loads again and brings you back to where you were.</p>
+              <details id="own">
+                <summary>One by one <span id="changed"></span></summary>
+                <div id="parts"></div>
+                <div class="row"><button id="useown" class="sign" hidden>Use these settings</button><button id="dropown" class="plain" hidden>Undo my changes</button></div>
+              </details>
+              <h3>Frames a second</h3><div data-set="spare"></div>
+              <h3>Frame times</h3><div data-set="meter"></div>
+            <div id="frames" hidden>
+              <table><caption>How smoothly it runs</caption><thead><tr><td></td><td>fps</td><td>Slowest</td><td>Game</td><td>Sharp</td></tr></thead><tbody id="sums"></tbody></table>
+              <p id="nosums">Ski for a few seconds, then pause again to see the numbers here.</p>
+              <p class="fine">60 fps is smooth. Slowest: 99 of 100 frames were quicker than this. Game: the time our own code takes in each frame. Sharp: the picture is made coarser by itself when frames take too long.</p>
+              <button id="copy" class="plain">Copy the numbers</button>
+            </div>
+              <button id="full" class="plain">Full screen</button>
+            </section>
+            <section data-page="play" hidden>
+              <h3>Camera</h3><div data-set="view"></div>
+              <h3>Sound</h3><div data-set="sound"></div>
+            </section>
+            <section data-page="help" hidden>
+            <table>
+              <caption>Controls</caption>
+              <tr><th>Steer, or spin in the air</th><td><kbd>A</kbd> <kbd>D</kbd></td></tr>
+              <tr><th>Tuck, push off, front flip</th><td><kbd>W</kbd></td></tr>
+              <tr><th>Brake, backflip</th><td><kbd>S</kbd></td></tr>
+              <tr><th>Hold to crouch, let go to jump</th><td><kbd>Space</kbd></td></tr>
+              <tr><th>Sharper carve, or grab in the air</th><td><kbd>Shift</kbd></td></tr>
+              <tr><th>Ride a lift, skip the ride</th><td><kbd>E</kbd></td></tr>
+              <tr><th>Map, view, back on your feet</th><td><kbd>M</kbd> <kbd>V</kbd> <kbd>R</kbd></td></tr>
+              <tr><th>Standing still: take off a layer</th><td><kbd>L</kbd></td></tr>
+              <tr><th>Time of day, weather</th><td><kbd>T</kbd> <kbd>N</kbd></td></tr>
+              <tr><th>Frame times</th><td><kbd>F</kbd></td></tr>
+            </table>
+            <details id="scoring">
+              <summary>How tricks score</summary>
+              <table>
+                <tr><th>Time in the air</th><td>60 a second</td></tr>
+                <tr><th>Half turn, full turn, one and a half</th><td>120, 310, 530</td></tr>
+                <tr><th>One flip, two flips</th><td>450, 1,270</td></tr>
+                <tr><th>Grab</th><td>220 a second, up to 440</td></tr>
+                <tr><th>Rail</th><td>32 a metre</td></tr>
+                <tr><th>Drop of more than 7 m</th><td>26 a metre</td></tr>
+              </table>
+              <p class="fine">Everything in one jump adds up, and landing a big drop in powder gives a fifth more. The points count once you have stayed on your feet for 4.5 seconds. Another trick before then starts that time again. If you fall, you lose the points still waiting.</p>
+            </details>
+              <p class="fine">A gamepad works too. The resort of Lauftal is invented. <a href="credits.html" target="_blank" rel="noopener">Credits</a>. Build <span id="build"></span></p>
+            </section>
+          </div>
         </div>
-        <button id="full" class="plain">Full screen</button>
-        <table>
-          <caption>Controls</caption>
-          <tr><th>Steer, or spin in the air</th><td><kbd>A</kbd> <kbd>D</kbd></td></tr>
-          <tr><th>Tuck, push off, front flip</th><td><kbd>W</kbd></td></tr>
-          <tr><th>Brake, backflip</th><td><kbd>S</kbd></td></tr>
-          <tr><th>Hold to crouch, let go to jump</th><td><kbd>Space</kbd></td></tr>
-          <tr><th>Sharper carve, or grab in the air</th><td><kbd>Shift</kbd></td></tr>
-          <tr><th>Ride a lift, skip the ride</th><td><kbd>E</kbd></td></tr>
-          <tr><th>Map, view, back on your feet</th><td><kbd>M</kbd> <kbd>V</kbd> <kbd>R</kbd></td></tr>
-          <tr><th>Standing still: take off a layer</th><td><kbd>L</kbd></td></tr>
-          <tr><th>Time of day, weather</th><td><kbd>T</kbd> <kbd>N</kbd></td></tr>
-          <tr><th>Frame times</th><td><kbd>F</kbd></td></tr>
-        </table>
-        <details id="scoring">
-          <summary>How tricks score</summary>
-          <table>
-            <tr><th>Time in the air</th><td>60 a second</td></tr>
-            <tr><th>Half turn, full turn, one and a half</th><td>120, 310, 530</td></tr>
-            <tr><th>One flip, two flips</th><td>450, 1,270</td></tr>
-            <tr><th>Grab</th><td>220 a second, up to 440</td></tr>
-            <tr><th>Rail</th><td>32 a metre</td></tr>
-            <tr><th>Drop of more than 7 m</th><td>26 a metre</td></tr>
-          </table>
-          <p class="fine">Everything in one jump adds up, and landing a big drop in powder gives a fifth more. The points count once you have stayed on your feet for 4.5 seconds. Another trick before then starts that time again. If you fall, you lose the points still waiting.</p>
-        </details>
-        <p class="fine">A gamepad works too. The resort of Lauftal is invented. <a href="credits.html" target="_blank" rel="noopener">Credits</a>. Build <span id="build"></span></p>
       </div>
     </dialog>
 

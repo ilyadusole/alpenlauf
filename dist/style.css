@@ -43,40 +43,66 @@ kbd { font: inherit; font-size: 14px; display: inline-block; min-width: 26px; pa
 .medal { font-style: normal; font-size: 13px; padding: 2px 8px; margin-left: 8px; background: #f3c23b; color: #3d2a00 }
 .medal.silver { background: #cfdae2; color: #22313c } .medal.bronze { background: #dc9a63; color: #3a1d05 }
 
-/* Start screen */
-#lobby { position: fixed; left: var(--l); right: var(--r); bottom: calc(var(--b) + 6px); display: none; gap: 13px; max-width: 760px; z-index: 2 }
-[data-mode=lobby] #lobby { display: grid }
-#version { position: fixed; top: calc(env(safe-area-inset-top) + 10px); right: var(--r); z-index: 10; font-size: 14px; color: #fff; text-shadow: 0 1px 6px #0f2a43; pointer-events: none; user-select: text } [data-mode]:not([data-mode=lobby]) #version { display: none }
-[data-mode=lobby]::after { content: ""; position: fixed; inset: 45% 0 0; background: linear-gradient(#0f2a4300, #0f2a43b8); pointer-events: none }
-#lobby h1 { font-size: clamp(64px, 12.5vw, 138px); color: #fff; margin-left: -.03em; text-shadow: 0 3px 34px #0f2a4366 }
-#lobby p { color: #fff; font-size: 19px; text-shadow: 0 1px 10px #0f2a43b0 }
-#peaks { display: flex; flex-wrap: wrap; gap: 6px }
-#peaks button { background: #ffffffd9; padding: 8px 15px 7px; min-height: 50px; text-align: left; line-height: 1.15 }
-#peaks button:hover { background: #fff }
-#peaks button[aria-pressed=true] { background: var(--ink); color: #fff }
-#peaks small { display: block; font-size: 13px; opacity: .78 }
+/* Start screen: the mountain fills it, the words are on the left, and the skyline at the bottom is the menu. */
+#veil { position: fixed; inset: 0; background: #f4f9fc; opacity: 0; pointer-events: none; z-index: 1 } #veil.on { animation: veil .9s ease-out } @keyframes veil { from { opacity: 1 } }
+#lobby { position: fixed; inset: 0; display: none; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto; gap: 0 16px; padding-top: var(--t); z-index: 2; color: #fff; pointer-events: none }
+[data-mode=lobby] #lobby { display: grid } #lobby button { pointer-events: auto }
+[data-mode=lobby]::after { content: ""; position: fixed; inset: 0; background: linear-gradient(#0f2a4300 45%, #0f2a43b0), linear-gradient(90deg, #0f2a4394, #0f2a4300 58%); pointer-events: none; z-index: 1 }
+#version { position: fixed; top: calc(var(--t) + 38px); left: var(--l); z-index: 10; font-size: 13px; color: #ffffffd0; text-shadow: 0 1px 6px #0f2a43; pointer-events: none; user-select: text } [data-mode]:not([data-mode=lobby]) #version, body:not(.ready) #version { display: none }
+#lobby h1 { font-size: 38px; margin-left: var(--l); text-shadow: 0 2px 14px #0f2a4380 }
+#tools { display: flex; gap: 4px; margin-right: calc(var(--r) - 8px); height: 54px }
+#tools button { display: grid; justify-items: center; align-content: center; gap: 1px; min-width: 66px; padding: 0 8px; font-size: 13px; text-shadow: 0 1px 6px #0f2a43 } #tools button[hidden] { display: none }
+#tools button:hover { background: #ffffff2e } #tools button:active { transform: translateY(1px) }
+#tools svg, #back svg { width: 28px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linejoin: round; stroke-linecap: round } #tools svg { filter: drop-shadow(0 1px 4px #0f2a43a0) }
+#choice { grid-column: 1; align-self: end; padding: 0 0 12px var(--l); text-shadow: 0 1px 12px #0f2a43c0 }
+#topname { font-size: clamp(54px, min(11vw, 23vh), 150px); margin-left: -.03em; white-space: nowrap; width: max-content; max-width: 100% }
+#topname.in { animation: rushin .55s cubic-bezier(.12, .9, .25, 1) } @keyframes rushin { from { opacity: 0; transform: translateX(-70px) skewX(-14deg) } }
+#topnote { font-size: 18px; margin-top: 2px; max-width: 30em }
+#ways { display: flex; gap: 2px; margin: 8px 0 4px -7px } #ways:empty { display: none }
+#ways button { width: 50px; height: 50px; display: grid; place-items: center }
+#ways .disc { transition: transform .22s cubic-bezier(.2, 1.7, .4, 1), box-shadow .2s; box-shadow: inset 0 0 0 2.5px #fff } #ways button:hover .disc { transform: scale(1.12) }
+#ways [aria-pressed=true] .disc { transform: scale(1.24); box-shadow: inset 0 0 0 2.5px #fff, 0 0 0 3.5px var(--signal) }
+#way { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: baseline; font-size: 16px } #way[hidden] { display: none } #way b { font-size: 21px }
+#go { align-self: end; margin: 0 var(--r) 16px 0; font: italic 800 34px/1 Peak, Arial, sans-serif; padding: 16px 52px 17px 28px; min-height: 68px; clip-path: polygon(0 0, calc(100% - 28px) 0, 100% 50%, calc(100% - 28px) 100%, 0 100%) }
+#peaks { grid-column: 1 / -1; display: flex; padding: 0 var(--r) 0 var(--l); position: relative }
+#peaks::before { content: ""; position: absolute; inset: auto 0 0; height: calc(env(safe-area-inset-bottom) + 38px); background: var(--ink) }
+#peaks button { flex: 1; position: relative; display: grid; align-content: end; justify-items: center; padding: 0 0 calc(env(safe-area-inset-bottom) + 9px); height: calc(env(safe-area-inset-bottom) + 38px + min(17vh, 92px)); font-size: 16px; line-height: 20px }
+#peaks span { position: relative; z-index: 2; opacity: .8; transition: opacity .2s }
+#peaks svg { position: absolute; z-index: 0; left: -22%; width: 144%; bottom: calc(env(safe-area-inset-bottom) + 37px); height: calc(min(17vh, 92px) * var(--tall) * .82); transform-origin: bottom; transition: transform .35s cubic-bezier(.2, 1.5, .4, 1); pointer-events: none }
+#peaks .rock { fill: var(--ink) } #peaks .snow { fill: #7fa3bf; transition: fill .2s }
+#peaks button:hover .snow { fill: #cfe2ef }
+#peaks [aria-pressed=true] svg { transform: scaleY(1.22); z-index: 1 } #peaks [aria-pressed=true] .rock { fill: var(--signal) } #peaks [aria-pressed=true] .snow { fill: #fff } #peaks [aria-pressed=true] span { opacity: 1 }
+#peaks button:focus-visible { outline-offset: -4px; outline-color: #fff }
+@media (orientation: portrait) {
+  #topname { font-size: clamp(54px, 19vw, 130px) } [data-mode=lobby]::after { background: linear-gradient(#0f2a4370, #0f2a4300 18%, #0f2a4300 48%, #0f2a43d0 82%) }
+  #tools button { min-width: 60px; padding: 0 3px } #choice { grid-column: 1 / -1; padding-right: var(--r) } #go { grid-column: 1 / -1; justify-self: start; margin: 4px 0 22px var(--l) } #lobby { grid-template-rows: auto minmax(0, 1fr) auto auto }
+}
 
 /* While skiing */
 #hud, #pads { display: none }
 [data-mode=ski] #hud, [data-mode=ride] #hud { display: block }
 [data-mode=ride] #viewbtn { display: none }
 #hud > * { position: fixed; z-index: 2 }
-#place, #dial, #score, #mini { pointer-events: none } /* a thumb or mouse goes through to the view */
-#place { left: var(--l); top: var(--t); display: flex; align-items: center; gap: 10px; background: #ffffffe6; padding: 7px 16px 7px 9px; min-height: 48px; max-width: min(60vw, 420px) }
+#place, #dial, #score { pointer-events: none } /* a thumb or mouse goes through to the view */
+#place { left: var(--l); top: var(--t); display: flex; align-items: center; gap: 10px; color: #fff; padding: 7px 34px 11px 10px; min-height: 48px; max-width: min(60vw, 420px); background: linear-gradient(var(--ink), var(--ink)) 0 0 / 100% 100%; clip-path: polygon(0 0, 100% 0, calc(100% - 18px) 100%, 0 100%); animation: fromleft .5s cubic-bezier(.12, .9, .25, 1) }
+@keyframes fromleft { from { transform: translateX(-110%) } }
+#place #done { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: #ffffff2e } #done::before { content: ""; position: absolute; inset: 0; background: var(--signal); transform: scaleX(var(--much, 0)); transform-origin: left; transition: transform .3s linear }
 #place b { display: block; font-size: 19px; line-height: 1.15 }
-#place span { font-size: 14px; color: var(--soft); line-height: 1.2 }
+#place span { font-size: 14px; color: #c6d9e8; line-height: 1.2 }
 #place em { font-style: normal } #place em::before { content: ". " }
 #dial { left: var(--l); bottom: var(--b); color: #fff; text-shadow: 0 1px 14px #0f2a43a0, 0 0 3px #0f2a4366; line-height: 1 }
 #speed { font-size: 92px; letter-spacing: -.02em; font-variant-numeric: tabular-nums }
-#dial span { font-size: 20px; margin-left: 8px } #dial small { display: block; font-size: 17px; margin-top: 2px }
+#dial span { font-size: 20px; margin-left: 8px }
+#rush { display: block; width: 150px; height: 9px; margin: 3px 0 7px; background: #ffffff4d; clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%) } #rush::before { content: ""; display: block; height: 100%; background: linear-gradient(90deg, #fff 30%, #ffb52e 65%, var(--signal)) 0 0 / 150px; clip-path: inset(0 calc(100% - 100% * var(--much, 0)) 0 0); transition: clip-path .1s linear }
+#dial small { display: block; font-size: 17px; margin-top: 2px }
 #score { right: var(--r); bottom: calc(var(--b) + 146px); text-align: right; color: #fff; text-shadow: 0 1px 10px #0f2a43c0, 0 0 3px #0f2a4366; font-size: 17px }
 #clock { display: block; font-size: 32px; line-height: 1; font-variant-numeric: tabular-nums }
-#mini { right: var(--r); bottom: var(--b); width: 136px; height: 136px; border-radius: 50%; box-shadow: 0 0 0 3px #fff, 0 4px 20px #0f2a4350 }
+#mapbtn { right: var(--r); bottom: var(--b); width: 136px; height: 136px; border-radius: 50%; box-shadow: 0 0 0 3px #fff, 0 4px 20px #0f2a4350; padding: 0; overflow: hidden } #mini { display: block; width: 100%; height: 100% }
 #now { left: var(--l); top: calc(var(--t) + 56px); padding: 5px 9px; background: #0f2a43c0; color: #fff; font-size: 14px; line-height: 1.35; white-space: pre; font-variant-numeric: tabular-nums; pointer-events: none }
 #now:empty { display: none }
 #keys { right: var(--r); top: var(--t); display: flex; gap: 6px }
-#keys button { width: 46px; height: 46px; background: #ffffffe6; display: grid; place-items: center }
-#keys button:hover { background: #fff }
+#keys button { width: 46px; height: 46px; background: #0f2a43b8; color: #fff; display: grid; place-items: center }
+#keys button:hover { background: var(--ink) }
 #keys #layerbtn { position: absolute; right: 0; top: 54px; width: max-content; padding: 0 16px 0 11px; display: flex; align-items: center; gap: 8px; font-size: 16px }
 #keys #layerbtn[hidden] { display: none }
 #keys svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round }
@@ -84,8 +110,8 @@ kbd { font: inherit; font-size: 14px; display: inline-block; min-width: 26px; pa
 #trick.on, #toast.on { opacity: 1; transform: translate(-50%, 0) }
 #trick { top: 25%; color: #fff; text-shadow: 0 2px 16px #0f2a43d0, 0 0 4px #0f2a4380 }
 #trick b { display: block; font: italic 800 clamp(32px, 5.4vw, 58px)/.95 Peak, Arial, sans-serif } #trick span { font-size: 21px }
-#toast { top: calc(var(--t) + 66px); background: var(--ink); color: #fff; padding: 10px 20px }
-#toast b { font-size: 20px } #toast span { display: block; font-size: 15px; color: #c6d9e8 }
+#toast { top: calc(var(--t) + 66px); background: var(--ink); color: #fff; padding: 10px 34px 11px; clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%); transform: translate(calc(-50% - 60px), 0); transition: opacity .18s, transform .4s cubic-bezier(.12, .9, .25, 1) }
+#toast b { font: italic 800 29px/1 Peak, Arial, sans-serif } #toast span { display: block; font-size: 15px; color: #c6d9e8; margin-top: 2px }
 #result { position: fixed; z-index: 3; left: var(--l); top: calc(var(--t) + 70px); width: min(350px, calc(100vw - 36px)); background: #fffffff2; padding: 20px 22px; opacity: 0; transform: translateX(-16px); transition: .3s; pointer-events: none }
 #result.on { opacity: 1; transform: none }
 #result h2 { font-size: 30px; display: flex; gap: 10px; align-items: center } #result .big { font-size: 50px; margin: 10px 0 8px } #result .medal { font-family: Barlow, Arial, sans-serif; font-size: 16px; vertical-align: middle; line-height: 1.3 }
@@ -105,15 +131,15 @@ kbd { font: inherit; font-size: 14px; display: inline-block; min-width: 26px; pa
 #pads [data-hold=sharp] { right: calc(var(--r) + 6px); bottom: calc(var(--b) + 100px) }
 #thumb { left: calc(var(--l) + 4px); bottom: calc(var(--b) + 118px); color: #fff; text-shadow: 0 1px 8px #0f2a43; font-size: 15px; pointer-events: none; animation: gone 1s 9s forwards }
 @keyframes gone { to { opacity: 0 } }
-.touch #mini { bottom: auto; top: calc(var(--t) + 56px); width: 88px; height: 88px }
-.touch #keys #layerbtn { right: 98px }
-.touch #score { bottom: auto; top: calc(var(--t) + 152px); font-size: 15px }
+.touch #mapbtn { bottom: auto; top: var(--t); width: 92px; height: 92px }
+.touch #keys { right: calc(var(--r) + 102px) }
+.touch #score { bottom: auto; top: calc(var(--t) + 100px); font-size: 15px }
 .touch #clock { font-size: 24px }
 .touch #speed { font-size: 66px }
 .touch #prompt { bottom: calc(var(--b) + 186px) }
 .touch #place em { display: none }
 
-@media (orientation: portrait) { .touch #toast { top: calc(var(--t) + 186px) } .touch #result { top: calc(var(--t) + 120px) } }
+@media (orientation: portrait) { .touch #keys { right: var(--r); top: calc(var(--t) + 102px) } .touch #score { top: calc(var(--t) + 156px) } .touch #place { max-width: calc(100vw - 142px) } .touch #toast { top: calc(var(--t) + 204px) } .touch #result { top: calc(var(--t) + 204px) } }
 
 /* Panels */
 #gone[open] { position: fixed; inset: 0; z-index: 8; background: #a9d2ec; display: grid; align-content: center; justify-items: center; gap: 22px; padding: var(--t) var(--r) var(--b) var(--l); text-align: center }
@@ -125,15 +151,31 @@ kbd { font: inherit; font-size: 14px; display: inline-block; min-width: 26px; pa
 #view:focus { outline: none }
 .card { background: #f2f8fc; padding: 24px 26px; width: min(720px, 100%) }
 .card h2 { font-size: 46px; margin-bottom: 16px }
-.options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 20px 0 14px }
-.options dt { font-size: 14px; color: var(--soft); margin-bottom: 3px }
+#result.on ~ #pads #thumb, #result.on ~ #thumb { visibility: hidden }
+/* The menu comes in from the side, cut like a slope, with the mountain beside it. */
+#pause { place-items: normal; place-content: normal; padding: 0; background: linear-gradient(90deg, #0f2a4380, #0f2a4300 80%); overflow: hidden } #pause[open] { display: block }
+#hud, #pads, #lobby > * { transition: opacity .2s } .paused :is(#hud, #pads), .tuning :is(#lobby > *, #version) { opacity: 0 }
+#pause .card { height: 100%; width: min(430px, 92vw); max-height: none; margin: 0; padding: 0; background: var(--ink); color: #fff; clip-path: polygon(0 0, 100% 0, calc(100% - 46px) 100%, 0 100%); animation: fromleft .32s cubic-bezier(.12, .9, .25, 1) }
+#pause .card:has(#settings:not([hidden])) { width: min(660px, 94vw); background: #f2f8fc; color: var(--ink) }
+#menu { height: 100%; overflow: auto; display: flex; flex-direction: column; align-items: flex-start; padding: var(--t) 60px var(--b) var(--l) } #menu[hidden], #settings[hidden] { display: none }
+#menu h2 { font-size: 50px; margin: auto 0 2px } #pausenote { color: #c6d9e8; margin-bottom: 14px } #menu .sign { margin-bottom: 10px; font-size: 23px; min-height: 58px }
+#menu > button:not(.sign) { font: italic 800 28px/1.05 Peak, Arial, sans-serif; min-height: 46px; padding: 5px 14px 5px 0; text-align: left; transition: transform .16s, color .16s } #menu > button:not(.sign):hover { color: #ffb99e; transform: translateX(8px) } #menu > button[hidden] { display: none } #menu > :last-child { margin-bottom: auto }
+#menu small { font: 600 15px/1 Barlow, Arial, sans-serif; color: #c6d9e8; margin-left: 12px }
+#settings { height: 100%; display: flex; flex-direction: column }
+#settings header { display: flex; align-items: center; gap: 8px; padding: calc(var(--t) - 2px) 44px 8px calc(var(--l) - 8px) } #settings header h2 { flex: 1; margin: 0; font-size: 38px } #back { width: 48px; height: 48px; display: grid; place-items: center } #resume2 { font-size: 18px; padding: 8px 34px 8px 20px; min-height: 46px } #resume2[hidden] { display: none }
+#tabs { display: flex; background: var(--ink); color: #fff; padding: 0 46px 0 calc(var(--l) - 12px) } #tabs button { flex: 1 0 auto; padding: 8px 12px; min-height: 48px; opacity: .8 } #tabs [aria-pressed=true] { background: #f2f8fc; color: var(--ink); opacity: 1 }
+.pages { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 8px 62px calc(var(--b) + 12px) var(--l) } .pages h3 { font-size: 17px; margin: 14px 0 7px } .pages .tiers { max-width: 440px }
+.words { display: flex; flex-wrap: wrap; gap: 6px } .words button { background: #fff; padding: 9px 15px; min-height: 46px } .words button:hover { background: #ffe7dc } .words button[aria-pressed=true] { background: var(--ink); color: #fff }
+#full { margin-top: 14px; background: #fff }
+@media (orientation: portrait) {
+  #pause .card, #pause .card:has(#settings:not([hidden])) { position: absolute; inset: auto 0 0; width: auto; height: auto; max-height: 82%; display: flex; clip-path: polygon(0 34px, 100% 0, 100% 100%, 0 100%); animation-name: frombelow } @keyframes frombelow { from { transform: translateY(100%) } }
+  #pause .card > div { flex: 1; height: auto } #pause { background: linear-gradient(#0f2a4300, #0f2a4380) }
+  #menu { padding: 44px var(--r) var(--b) var(--l) } #settings header { padding: 38px var(--r) 8px calc(var(--l) - 8px) } #tabs { padding: 0 } .pages { padding-right: var(--r) } #settings { min-height: 62dvh }
+}
 /* One of three */
 .tiers { display: flex; background: #fff; }
 .tiers button { flex: 1; min-height: 44px; padding: 8px 14px; background: none; border: 0; }
 .tiers button[aria-pressed=true] { background: var(--ink, #12304a); color: #fff; }
-.pick { display: flex; align-items: center; gap: 10px; background: #ffffffd9; padding-left: 14px }
-.pick .tiers { background: none }
-.options .broad { grid-column: span 2 }
 #own { margin: 0 0 14px }
 #own summary, #scoring summary { cursor: pointer; padding: 11px 0; font-size: 17px }
 #changed { color: var(--soft); margin-left: 6px }
@@ -141,7 +183,6 @@ kbd { font: inherit; font-size: 14px; display: inline-block; min-width: 26px; pa
 #parts span { display: block; font-size: 14px; color: var(--soft); margin-bottom: 3px }
 #parts button { padding: 8px 4px }
 #own .row { margin: 0 }
-.options dd > button { width: 100%; text-align: left; background: #fff }
 table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 16px }
 caption { text-align: left; font-size: 19px; padding-bottom: 6px }
 th { text-align: left; font-weight: 600; padding: 5px 0 } td { text-align: right; white-space: nowrap }
@@ -240,15 +281,13 @@ tr + tr { border-top: 1.5px solid #d3e1ec }
   #sheet, #list { max-height: none }
   .card h2 { font-size: 38px }
   .pin::before { inset: 17px; border-width: 3px }
-  .options { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-  #lobby p { font-size: 17px }
 }
 @media (max-height: 560px) {
   #designer [data-is=rooms] button { min-height: 46px } #designer [data-is=places] { padding-top: 5px; padding-bottom: 4px }
-  #lobby { gap: 8px } #lobby h1 { font-size: 56px } #lobby p { display: none }
+  #lobby h1 { font-size: 32px } #version { top: calc(var(--t) + 32px) } #topnote { font-size: 16px } #ways { margin-top: 3px } #menu h2 { font-size: 38px } #pausenote { margin-bottom: 8px } #menu > button:not(.sign) { min-height: 42px; font-size: 25px } #menu .sign { min-height: 50px; margin-bottom: 6px } #settings header { padding-top: 8px; padding-bottom: 4px } #settings header h2 { font-size: 30px }
   #speed { font-size: 60px }
-  .touch #score { top: calc(var(--t) + 52px); right: calc(var(--r) + 104px) }
+  .touch #score { top: calc(var(--t) + 52px); right: calc(var(--r) + 106px) }
   #trick { top: 18% }
 }
-@media (max-width: 480px) { #parts { grid-template-columns: minmax(0, 1fr) } #place { max-width: calc(100vw - 206px) } #place b { font-size: 16px } #pads button { width: 62px; height: 62px } #thumb { bottom: calc(var(--b) + 96px) } }
+@media (max-width: 480px) { #parts { grid-template-columns: minmax(0, 1fr) } #peaks { padding: 0 } #peaks button { font-size: 13px } #place b { font-size: 16px } #pads button { width: 62px; height: 62px } #thumb { bottom: calc(var(--b) + 96px) } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important } }

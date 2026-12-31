@@ -43,7 +43,7 @@ A gamepad works too. Touch devices get on-screen buttons, and you drag to steer.
 | --- | --- |
 | `graphics.js` | What Low, Medium and High mean, and the settings that can be picked one by one on top of them. |
 | `world.js`, `park.js`, `lift-lines.js`, `sim.js` | The ski area and the physics. No graphics, so the tests use the same code as the game. |
-| `save.js`, `passage.js`, `meter.js`, `gputime.js` | Saved progress, which trails you have skied, and the frame times you can switch on in the pause menu (or with F). |
+| `save.js`, `passage.js`, `meter.js`, `gputime.js` | Saved progress, which trails you have skied, and the frame times you can switch on in the settings (or with F). |
 | `pace.js`, `backdrop.js`, `renew.js` | Keeping it smooth: how many pixels to draw, on Low which effects to leave out while frames are slow, and there too the distance in panoramas that are renewed bit by bit. |
 | `terrain.js`, `deform.js`, `settle.js` | Snow surface: ground mesh, snow shader, tracks, drifts, spindrift. |
 | `tracks.js` | Remembers your tracks, so they are still there when you come back, and adds those of everyone who skied the pistes that day. |
@@ -66,6 +66,7 @@ A gamepad works too. Touch devices get on-screen buttons, and you drag to steer.
 | `people.js` | The skier you play, and everyone else on the mountain. |
 | `ski-sound.js`, `audio.js` | How the skis sound on each snow, at each speed and in each turn, and the sounds themselves, made on the spot. |
 | `effects.js`, `camera.js`, `map.js`, `input.js` | Powder, snowfall, views, piste map and controls. |
+| `lobby.js` | The start page: your skier on top of each mountain, a look at its runs, and the skyline to choose from. |
 | `main.js` | Menus, scoring and the game loop. |
 
 Coordinates are in metres: x points east, z points south, and the village square is at the origin.
