@@ -119,6 +119,17 @@ export const hemline = ({ cut, topLong = 0, cover = COVER }) => {
 }
 /** Whether a top leaves the waist free. */
 export const cropped = (kit) => kit.cut !== 'none' && hemline(kit) > 0.985
+/** What someone who stands still can take off, one after the other: [what it is called, the clothes that are left]. The underlayer stays on. */
+export function layers(kit) {
+  const out = []
+  let left = kit
+  for (const k of ['cut', 'fit']) if (left[k] !== 'none') {
+    const [name, list] = CHOICES[k]
+    left = { ...left, [k]: 'none' }
+    out.push([k === 'fit' && !['shorts', 'skirt', 'leggings'].includes(kit.fit) ? 'Trousers' : list[kit[k]] || name, left])
+  }
+  return out
+}
 /** The waist of bottoms (m). Between the legs they always end at the same place, so the lower it is, the shorter is the seam from there up to
  * it. Under a top they go up no further than they have to, so that they can't come through that. */
 export const waistline = (kit) => {

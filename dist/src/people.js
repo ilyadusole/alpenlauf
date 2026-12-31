@@ -43,6 +43,7 @@ export class Skier {
     this.#scarf()
   }
   dress(o) {
+    this.worn = null
     this.outfit = o
     this.#wear(dress(o))
     this.#sway(null)
@@ -52,6 +53,21 @@ export class Skier {
   }
   // Someone from the designer: `made` is what tailor.js made of them, and `kit` their clothes.
   become(made, kit) {
+    this.worn = { all: [{ made, kit }, ...(made.less || [])], off: 0 }
+    this.#put(made, kit)
+  }
+  /** Takes off the outermost layer, and after the last one puts all of them on again. Returns what came off, or '' if all is on again. */
+  strip() {
+    const { worn } = this, next = (worn.off = (worn.off + 1) % worn.all.length), { made, kit, name = '' } = worn.all[next]
+    this.#put(made, kit)
+    return name
+  }
+  /** What `strip` takes off next, '' if it puts all on again, and null if there is nothing to take off. */
+  get next() {
+    const { worn } = this
+    return worn?.all.length > 1 ? (worn.all[worn.off + 1]?.name ?? '') : null
+  }
+  #put(made, kit) {
     const sways = !!made.skirt && this.stage.quality.sway
     this.#wear(rebuild(made), sways)
     this.skeleton.fit(made.joints)

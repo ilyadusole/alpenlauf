@@ -19,7 +19,7 @@ export class Input {
     this.stale = new Map() // what was held on the gamepad when everything was let go of, and how far
     this.dropped = false // everything was let go of, and not by the player
     this.press = press
-    const once = { KeyR: 'reset', KeyE: 'lift', Enter: 'lift', KeyM: 'map', KeyV: 'view', KeyP: 'pause', Escape: 'pause', KeyN: 'weather', KeyT: 'time', KeyF: 'meter' }
+    const once = { KeyR: 'reset', KeyE: 'lift', Enter: 'lift', KeyM: 'map', KeyV: 'view', KeyL: 'layer', KeyP: 'pause', Escape: 'pause', KeyN: 'weather', KeyT: 'time', KeyF: 'meter' }
     addEventListener('keydown', (e) => {
       if (e.defaultPrevented || e.target.isContentEditable || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return
       if (KEYS.has(e.code)) {

@@ -11,7 +11,7 @@ import { sew, skier, standing, frame, sticks, tuck, measured, padding } from './
 import { scrollBar } from './scroll-bar.js'
 import { Stance, POSES } from './stance.js'
 import { suitMaterials, suitShadow, depths, receding } from './suit.js'
-import { AREAS, FEATURES, ENDS, range, HAIR, AMOUNTS, COMPLEXION, FIGURE, SWATCHES, CHOICES, PLACES, COLOURS, OUTFITS, TAILORING, UNDERLAYER, meant, thermals, offers, ready, start, surprise, tidy, waistline } from './look.js'
+import { AREAS, FEATURES, ENDS, range, HAIR, AMOUNTS, COMPLEXION, FIGURE, SWATCHES, CHOICES, PLACES, COLOURS, OUTFITS, TAILORING, UNDERLAYER, meant, thermals, offers, ready, start, surprise, tidy, waistline, layers } from './look.js'
 import { sketch, outfit } from './sketch.js'
 import { clamp } from './math.js'
 
@@ -57,9 +57,11 @@ async function loadBodies() {
   }
 }
 
+// The skier for the mountain, and the same one with less on: see `layers`.
+const packed = (body, look) => ({ ...skier(body, look), less: layers(look.kit).map(([name, kit]) => ({ name, kit, made: skier(body, { ...look, kit }) })) })
 /** The skier for the mountain, without opening the room. */
 export async function make(look) {
-  const body = person(await loadBodies(), look), made = skier(body, look)
+  const body = person(await loadBodies(), look), made = packed(body, look)
   body.dispose()
   return made
 }
@@ -584,7 +586,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     look = tidy(look)
     let made = null
     try {
-      made = skier(body, look)
+      made = packed(body, look)
     } finally {
       close()
       done(look, made)

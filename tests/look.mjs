@@ -1,6 +1,6 @@
 // The design of a skier: only what is safe gets through, everything on offer exists, and cloth stays on the body.
 import assert from 'node:assert/strict'
-import { tidy, start, ready, surprise, range, offers, meant, reach, hemline, thermals, sockTop, warmTop, lens, COVER, AMOUNT, UNDERLAYER, SLIDERS, CHOICES, PLACES, OUTFITS, waistline, cropped, tucked, BELT } from '../dist/src/look.js'
+import { tidy, start, ready, surprise, range, offers, meant, reach, hemline, thermals, sockTop, warmTop, lens, COVER, AMOUNT, UNDERLAYER, SLIDERS, CHOICES, PLACES, OUTFITS, waistline, cropped, tucked, layers } from '../dist/src/look.js'
 import { settle, stuffs, FABRICS } from '../dist/src/fabric.js'
 import { sketch, outfit } from '../dist/src/sketch.js'
 
@@ -43,6 +43,10 @@ for (const v of [-1, -0.5, 0, 1]) for (const cover of [undefined, 1.06]) {
   for (const cut of Object.keys(CHOICES.cut[1])) assert.ok(hemline({ ...usual, cut, topLong: v, cover }) <= (cover ?? COVER) + 1e-9, cut + ' ends too high')
   assert.ok(thermals({ ...usual, baseLong: v, cover }).hem <= (cover ?? COVER) + 1e-9, 'thermals end too high')
 }
+// Layers come off from the outside in, and the underlayer stays on.
+assert.deepEqual(layers(ready('classic')).map(([name, kit]) => [name, kit.cut, kit.fit, kit.under]), [['Jacket', 'none', 'loose', 'thermals'], ['Trousers', 'none', 'none', 'thermals']])
+assert.deepEqual(layers({ ...usual, cut: 'none', fit: 'skirt' }).map(([name]) => name), ['Skirt'])
+assert.deepEqual(layers({ ...usual, cut: 'none', fit: 'none' }), [])
 // The waist: lower or higher where it is seen, and under a top never so high that it comes through.
 for (const cut of Object.keys(CHOICES.cut[1])) for (const topLong of [-1, 0, 1]) {
   const at = [-1, -0.5, 0, 0.5, 1].map((legWaist) => waistline({ ...usual, cut, topLong, legWaist })), seen = cut === 'none' || cropped({ ...usual, cut, topLong })

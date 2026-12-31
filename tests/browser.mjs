@@ -1609,6 +1609,34 @@ const tests = [
     assert.deepEqual([one.cut, one.focus], ['yoke', 'dressing'])
     await dropIn(page)
     await run(page, 30)
+    // Whoever stands still can take off a layer, and put it on again. Clothes move in every setting.
+    const rested = await page.evaluate(() => {
+      const L = lauftal, { skier, stage: { quality } } = L, button = document.getElementById('layerbtn'), out = [], kept = quality.sway
+      const at = () => [button.hidden, document.getElementById('layername').textContent, skier.mesh.geometry.index.count]
+      L.place(40, -60, 0)
+      for (let i = 0; i < 90; i++) Object.assign(L.p, { vx: 0, vz: 0 }), L.tick(1 / 60, false)
+      out.push(at())
+      for (let i = 0; i < skier.worn.all.length; i++) button.click(), L.tick(1 / 60, false), out.push(at())
+      Object.assign(L.p, { vx: 9, vz: 0 })
+      L.tick(1 / 60, false)
+      out.push(at())
+      const moved = ['', 'recorded', 'live'].map((sway) => {
+        quality.sway = sway
+        skier.become(skier.worn.all[0].made, L.saved.look.kit)
+        const way = [0, 1].map((tuck) => {
+          for (let i = 0; i < 40; i++) skier.pose({ ...L.p, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: -15, speed: 15, edge: 0.5, tuck, air: false, crash: 0, rail: null, normal: [0, 1, 0], yaw: 0, time: i / 60 }, { sharp: false }, 1 / 60, { x: 0, z: 0 })
+          return skier.loose ? [...skier.suit.uNet.value.image.data] : []
+        })
+        return [skier.suit.uLoose.value, way[0].some((v, i) => Math.abs(v - way[1][i]) > 0.005), way.flat().every(Number.isFinite)]
+      })
+      quality.sway = kept
+      return { out, moved, many: skier.worn.all.length }
+    })
+    const { out: steps, many } = rested
+    assert.ok(many > 1 && steps.slice(0, -1).every(([hidden]) => !hidden) && steps.at(-1)[0], JSON.stringify(rested))
+    assert.ok(/^Take off/.test(steps[0][1]) && steps[many - 1][1] === 'Get dressed' && steps[many][1] === steps[0][1], JSON.stringify(rested))
+    assert.ok(steps[1][2] < steps[0][2] && steps[many][2] === steps[0][2], JSON.stringify(rested))
+    assert.deepEqual(rested.moved, [[0, false, true], [1, true, true], [1, true, true]])
     // Again from the pause menu; Escape closes the room and leaves you there.
     await page.click('#pausebtn')
     await open('#outfit')

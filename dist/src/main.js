@@ -439,6 +439,7 @@ async function start() {
     for (const b of document.querySelectorAll('#peaks button')) b.setAttribute('aria-pressed', b.dataset.id === peak.id)
   }
   const cycle = (list, now) => list[(list.indexOf(now) + 1) % list.length]
+  const resting = () => mode === 'ski' && !p.crash && !p.air && p.speed < 0.6 && skier.next !== null
   const act = {
     pause(opener = document.activeElement) {
       if (dressing) return room?.finish()
@@ -460,6 +461,14 @@ async function start() {
       refresh()
       // The arrow keys scroll whatever has the focus.
       focus(mapOpen ? [$('map'), document.querySelector('.split'), $('list')].find((e, i) => i > 1 || e.scrollHeight > e.clientHeight + 1) : mapOpener)
+    },
+    // Only for someone who stands still: it is too cold otherwise.
+    layer() {
+      if (paused || mapOpen || !resting()) return
+      const off = skier.strip()
+      sound.click()
+      toast(off ? `${off} off` : 'All dressed again')
+      refresh()
     },
     view() {
       if (mode !== 'ski' || paused || mapOpen) return
@@ -840,6 +849,7 @@ async function start() {
   $('dropown').onclick = () => redraw(tier, {}, `Graphics: ${tier}`)
   opens('pausebtn', 'pause')
   opens('mapbtn', 'map')
+  click('layerbtn', () => fading('layer') || act.layer())
   click('viewbtn', () => fading('view') || act.view())
   click('prompt', act.lift)
   $('full').hidden = !document.fullscreenEnabled
@@ -861,6 +871,9 @@ async function start() {
   const shown = {}, text = (id, v) => shown[id] !== v && ($(id).textContent = shown[id] = v)
   let frame = 0
   function hud(dt) {
+    const rest = resting()
+    if ($('layerbtn').hidden === rest) $('layerbtn').hidden = !rest
+    if (rest) text('layername', skier.next ? `Take off ${/^t-/i.test(skier.next) ? skier.next : skier.next.toLowerCase()}` : 'Get dressed')
     frame++
     toastLeft -= dt
     if (toastLeft < 0) $('toast').classList.remove('on')

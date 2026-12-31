@@ -76,6 +76,8 @@ kbd { font: inherit; font-size: 14px; display: inline-block; min-width: 26px; pa
 #keys { right: var(--r); top: var(--t); display: flex; gap: 6px }
 #keys button { width: 46px; height: 46px; background: #ffffffe6; display: grid; place-items: center }
 #keys button:hover { background: #fff }
+#keys #layerbtn { position: absolute; right: 0; top: 54px; width: max-content; padding: 0 16px 0 11px; display: flex; align-items: center; gap: 8px; font-size: 16px }
+#keys #layerbtn[hidden] { display: none }
 #keys svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round }
 #trick, #toast { position: fixed; left: 50%; z-index: 3; text-align: center; pointer-events: none; opacity: 0; transform: translate(-50%, 8px); transition: opacity .2s, transform .2s; width: max-content; max-width: 88vw }
 #trick.on, #toast.on { opacity: 1; transform: translate(-50%, 0) }
@@ -103,6 +105,7 @@ kbd { font: inherit; font-size: 14px; display: inline-block; min-width: 26px; pa
 #thumb { left: calc(var(--l) + 4px); bottom: calc(var(--b) + 118px); color: #fff; text-shadow: 0 1px 8px #0f2a43; font-size: 15px; pointer-events: none; animation: gone 1s 9s forwards }
 @keyframes gone { to { opacity: 0 } }
 .touch #mini { bottom: auto; top: calc(var(--t) + 56px); width: 88px; height: 88px }
+.touch #keys #layerbtn { right: 98px }
 .touch #score { bottom: auto; top: calc(var(--t) + 152px); font-size: 15px }
 .touch #clock { font-size: 24px }
 .touch #speed { font-size: 66px }

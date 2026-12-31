@@ -93,7 +93,8 @@ export class Eye {
     }
     // Close behind, the camera looks over a shoulder, or the skier would hide the way.
     const wide = this.view === 'wide', close = this.view === 'close', back = close ? 1.65 + v * 0.008 : (wide ? 9.5 : 5.1) + v * 0.045, high = (wide ? 4 : close ? 1.62 : 2.15) - climb * back * 0.72 + (p.air ? (close ? 0.2 : 0.5) : 0) + this.turn.y * (close ? 2 : 4)
-    const side = close ? 0.5 : 0, stiff = close ? 22 : 11, room = close ? 0.6 : 1, want = new T.Vector3(p.x - fx * back - fz * side, p.y + high, p.z - fz * back + fx * side)
+    // Looking over a shoulder. An upright screen is too narrow for much of that.
+    const side = close ? 0.5 * clamp(this.camera.aspect * 0.8, 0.3, 1) : 0, stiff = close ? 22 : 11, room = close ? 0.6 : 1, want = new T.Vector3(p.x - fx * back - fz * side, p.y + high, p.z - fz * back + fx * side)
     // Stiff across, softer up and down: bumps move the skier, not the picture.
     if (this.fresh) this.pos.copy(want)
     else {
