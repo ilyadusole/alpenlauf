@@ -2,7 +2,7 @@
 // from the average body, so it sits in the same place on everyone, and stays sharp however few points the cloth has.
 // The designer and the mountain use the same.
 import * as T from 'three'
-import { CHOICES, meant, reach, sleeve, hemline, sockTop, lens, waistline } from './look.js'
+import { CHOICES, meant, reach, intoBoots, sleeve, hemline, sockTop, lens, waistline } from './look.js'
 import { WEAVE, stuffs } from './fabric.js'
 import { PRINTED, printOf } from './body/fabric.js'
 import { LOOSE, looseUniforms } from './loose.js'
@@ -44,12 +44,13 @@ export function receding(material, u, share = 1) {
 }
 
 const which = (k, name) => Math.max(0, Object.keys(CHOICES[k][1]).indexOf(name))
-export const suitUniforms = () => ({ ...looseUniforms(), uPrint: { value: Array.from({ length: 3 }, () => new T.Vector2()) }, uInk: { value: Array.from({ length: 3 }, () => new T.Color()) }, uUnder: { value: 0.012 }, uDye: { value: Array.from({ length: 11 }, () => new T.Color()) }, uCut: { value: new T.Vector4() }, uEnds: { value: new T.Vector4() }, uSock: { value: new T.Vector2() }, uLens: { value: new T.Vector2(...lens({})) }, uStuff: { value: [0, 1].map(() => new T.Vector4()) }, uTouch: { value: [0, 1].map(() => new T.Vector2()) } })
+export const suitUniforms = () => ({ ...looseUniforms(), uPrint: { value: Array.from({ length: 3 }, () => new T.Vector2()) }, uInk: { value: Array.from({ length: 3 }, () => new T.Color()) }, uUnder: { value: 0.012 }, uFitted: { value: 0 }, uDye: { value: Array.from({ length: 11 }, () => new T.Color()) }, uCut: { value: new T.Vector4() }, uEnds: { value: new T.Vector4() }, uSock: { value: new T.Vector2() }, uLens: { value: new T.Vector2(...lens({})) }, uStuff: { value: [0, 1].map(() => new T.Vector4()) }, uTouch: { value: [0, 1].map(() => new T.Vector2()) } })
 export function dye(u, kit) {
   ;['jacket', 'panel', 'trim', 'trousers', 'stripe', 'glove', 'scarf', 'pack', 'warmers', 'sock', 'hoops'].forEach((k, i) => u.uDye.value[i].set(kit[k]))
   u.uCut.value.set(which('pattern', kit.pattern), which('legs', kit.legs), { puffer: 1, vest: 1, jumper: 2, tee: 3, tank: 5 }[kit.cut] ?? 0, kit.cut === 'none' ? 0 : 1)
   u.uEnds.value.set(hemline(kit), sleeve(kit), reach(kit), waistline(kit))
   u.uUnder.value = kit.fit === 'leggings' ? 0.027 : 0.012 // socks go over leggings
+  u.uFitted.value = kit.fit !== 'fitted' ? 0 : intoBoots(kit) ? 2 : 1
   // What is printed on the top, on the bottoms and on the underlayers.
   ;[[kit.topPrint, 0.5 + 0.5 * (kit.topPrintSize || 0), kit.topInk], [kit.legPrint, 0.5 + 0.5 * (kit.legPrintSize || 0), kit.legInk], [kit.basePrint, meant(kit, 'basePrintSize'), kit.baseInk]].forEach(([print, printSize, ink], i) => (u.uPrint.value[i].set(...printOf({ print, printSize })), u.uInk.value[i].set(ink)))
   u.uSock.value.set(which('socks', kit.socks), sockTop(kit))
@@ -65,7 +66,7 @@ vec3 beneath(vec3 c) {
   return mix(c, inked(c, 2, at), smoothstep(0.4, 0.6, vWear.w));
 }`
 export const SUIT = PRINTED + /* glsl */ `
-uniform vec2 uPrint[3]; uniform vec3 uInk[3];
+uniform vec2 uPrint[3]; uniform vec3 uInk[3]; uniform float uFitted;
 uniform vec3 uDye[11]; uniform vec4 uEnds; uniform vec2 uSock; uniform vec4 uCut, uStuff[2]; uniform vec2 uTouch[2];
 varying vec3 vRest; varying vec4 vWear;
 float suitNoise(vec3 p) {
@@ -117,7 +118,7 @@ vec3 suitColour(out float high) {
     if (uCut.w > 0.5 && r.y > uEnds.x + 0.06) discard;
     vec3 c = inked(uDye[3], 1, vec3(r.xy, 1.0053));
     if (uCut.y > 0.5 && uCut.y < 1.5) c = mix(c, uDye[4], within(-0.021, 0.021, x - 0.251));
-    if (uCut.y > 2.5) c = tartan(c, uDye[4], r.xy);
+    if (uCut.y > 2.5 && uCut.y < 3.5) c = tartan(c, uDye[4], r.xy);
     // It really hangs in folds: see hang.js.
     float f = suitFolds(vec2(r.x * 44.0, r.y * 38.0), 4.0) * uStuff[1].w;
     high = 0.0008 * f;
@@ -144,13 +145,30 @@ vec3 suitColour(out float high) {
     vec3 c = inked(uDye[3], 1, vec3(around, r.y, 0.5341));
     if (uCut.y > 0.5 && uCut.y < 1.5) c = mix(c, uDye[4], within(-0.021, 0.021, r.z - depth) * side * step(r.y, 1.0));
     if (uCut.y > 1.5 && uCut.y < 2.5) c = mix(c, uDye[4], within(0.36, 0.66, far + 0.06 * abs(x - axis) / 0.06) * step(depth, r.z));
-    if (uCut.y > 2.5) c = tartan(c, uDye[4], vec2(around, r.y));
-    c = mix(c, c * 0.62, within(0.0, 0.008, far - end + 0.055));
-    c = mix(c, c * 0.55, within(-0.0016, 0.0016, r.z - depth - 0.03) * side * step(r.y, 1.0) * 0.6);
+    if (uCut.y > 2.5 && uCut.y < 3.5) c = tartan(c, uDye[4], vec2(around, r.y));
+    c = mix(c, c * 0.62, within(0.0, uFitted > 0.5 ? 0.003 : 0.008, far - end + (uFitted > 0.5 ? 0.03 : 0.055)));
+    if (uFitted > 0.5) {
+      // Shaped panels: one seam curves from the hip pocket over the outside of the knee, one runs behind, and one inside the leg.
+      float turn = atan(x - axis, r.z - depth), knee = (far - 0.5) / 0.16, wide = 0.085, line = 0.0011;
+      float fore = 0.95 + 0.42 * smoothstep(0.3, 0.0, far) - 0.24 * exp(-knee * knee) , hind = 2.25 + 0.2 * exp(-knee * knee), inside = -1.35 + 0.3 * exp(-knee * knee);
+      float on = step(r.y, uEnds.w - 0.036);
+      if (uCut.y > 3.5) c = mix(c, uDye[4], within(fore, hind, turn) * on);
+      float a = (turn - fore) * wide, b = (turn - hind) * wide, d = (turn - inside) * wide, sewn = max(within(-line, line, a), max(within(-line, line, b), within(-line, line, d) * step(0.04, far)));
+      // Above and below the knee a seam bends around the front.
+      float bend = 0.018 * turn * turn, front = within(inside, fore, turn);
+      sewn = max(sewn, front * max(within(-line, line, (far - 0.425) * 0.8 + bend), within(-line, line, (far - 0.575) * 0.8 - bend)));
+      // Stitches on both sides of the seams.
+      float beside = max(within(0.0042, 0.0054, abs(a)), within(0.0042, 0.0054, abs(b))), stitch = step(0.35, fract(r.y / 0.0042)) * (1.0 - smoothstep(0.0012, 0.003, fwidth(r.y)));
+      // A pocket on the thigh with a zip.
+      float zip = within(-0.0024, 0.0024, (turn - 1.55) * wide - (far - 0.2) * 0.12) * within(0.12, 0.27, far), teeth = within(-0.0009, 0.0009, (turn - 1.55) * wide - (far - 0.2) * 0.12) * within(0.125, 0.265, far);
+      c = mix(c, c * 0.5, sewn * on * 0.8); c = mix(c, c * 1.35 + 0.03, beside * stitch * on * 0.5);
+      c = mix(c, uDye[3] * 0.45, zip * on); c = mix(c, vec3(0.62), teeth * on * 0.6);
+      high -= 0.0009 * on * exp(-pow(min(min(abs(a), abs(b)), abs(d)) / 0.0022, 2.0));
+    } else c = mix(c, c * 0.55, within(-0.0016, 0.0016, r.z - depth - 0.03) * side * step(r.y, 1.0) * 0.6);
     c = mix(c, uDye[3] * 0.5, step(uEnds.w - 0.027, r.y));
     // The folds are in the shape: see folds.js. Here are only the finest creases.
     float fine = suitFolds(vec2(around * 60.0, r.y * 42.0), 6.0);
-    high = uStuff[1].w * 0.0009 * fine;
+    high += uStuff[1].w * 0.0009 * fine * (uFitted > 0.5 ? 0.45 : 1.0);
     // Less light gets under the edge of a top, and in between the legs.
     c *= (1.0 - 0.5 * smoothstep(uEnds.x - 0.075, uEnds.x - 0.005, r.y) * step(0.5, uCut.w)) * (1.0 - 0.42 * exp(-pow((x - 0.02) / 0.045, 2.0)) * smoothstep(0.6, 0.85, r.y));
     return c;

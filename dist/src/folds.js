@@ -113,6 +113,15 @@ export function legFolds([x, y, z], t, { end, boots, much, room = 0 }) {
   h += 0.0055 * wide * smooth(0.02, 0.2, t) * (boots ? smooth(end - 0.12, end - 0.26, t) : 1) * (pulls(down * 4, (around + down * 0.09) / 0.075, k + 12) - 0.25)
   return h * much
 }
+/** The same for stretch trousers that fit closely: they only crease where the leg bends, and above the boots. */
+export function fittedFolds([x, y, z], t, { end, boots, much, room = 0 }) {
+  const axis = mix(0.1, 0.179, t), side = abs(x) - axis, k = x < 0 ? 50 : 20, turn = atan2(side, z - 0.012), around = turn * 0.07, back = smooth(0.4, -0.7, cos(turn)), inner = smooth(0.2, -0.8, sin(turn)), down = t * 0.8, wide = 1 + 0.8 * max(0, room)
+  let h = 0.0034 * wide * bump(t, 0.5, 0.05) * back * (rolls(around * 8, (down - 0.02 * cos(turn)) / 0.03, k) - 0.6)
+  h += 0.0026 * wide * smooth(0.24, 0.05, t) * smooth(0.99, 0.93, y) * (0.3 + 0.7 * max(inner, back * 0.5)) * pulls(around * 8, (y * 0.8 - abs(x) * 0.95 + 0.25 * z) / 0.042, k + 8)
+  // Over a boot they are drawn tight, and only slack at its top. In a boot they are pushed up a little.
+  h += (boots ? 0.0036 : 0.0028) * wide * bump(t, boots ? min(0.66, end - 0.17) : 0.64, 0.05) * (rolls(around * 8, (down + 0.016 * cos(turn - 0.6)) / 0.036, k + 4) - 0.6)
+  return h * much
+}
 /** The same for a top: `arm` above 0 is a sleeve and `t` how far down it, `hem` and `cuff` are where both end. */
 export function topFolds([x, y, z], t, arm, { hem, cuff, much, free, room = 0 }) {
   const k = x < 0 ? 70 : 100, wide = 1 + 0.5 * max(0, room)

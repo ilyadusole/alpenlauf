@@ -1,6 +1,6 @@
 // The design of a skier: only what is safe gets through, everything on offer exists, and cloth stays on the body.
 import assert from 'node:assert/strict'
-import { shorts, tidy, start, ready, surprise, range, offers, meant, reach, sleeve, hemline, thermals, sockTop, warmTop, lens, COVER, AMOUNT, UNDERLAYER, SLIDERS, STUFF, CHOICES, PLACES, OUTFITS, waistline, cropped, tucked, layers } from '../dist/src/look.js'
+import { intoBoots, shorts, tidy, start, ready, surprise, range, offers, meant, reach, sleeve, hemline, thermals, sockTop, warmTop, lens, COVER, AMOUNT, UNDERLAYER, SLIDERS, STUFF, CHOICES, PLACES, OUTFITS, waistline, cropped, tucked, layers } from '../dist/src/look.js'
 import { settle, stuffs, FABRICS } from '../dist/src/fabric.js'
 import { sketch, outfit } from '../dist/src/sketch.js'
 
@@ -47,6 +47,12 @@ for (const v of [-1, -0.5, 0, 1]) for (const cover of [undefined, 1.06]) {
 assert.deepEqual(layers(ready('classic')).map(([name, kit]) => [name, kit.cut, kit.fit, kit.under]), [['Jacket', 'none', 'loose', 'thermals'], ['Trousers', 'none', 'none', 'thermals']])
 assert.deepEqual(layers({ ...usual, cut: 'none', fit: 'skirt' }).map(([name]) => name), ['Skirt'])
 assert.deepEqual(layers({ ...usual, cut: 'none', fit: 'none' }), [])
+// Fitted trousers go over the boots or into them. Cut short they show socks, and then there is nothing to choose there.
+const fitted = { ...usual, fit: 'fitted' }, into = { ...fitted, cuffs: 'into' }
+assert.ok(reach(into) > reach(fitted) && intoBoots(into) && !intoBoots(fitted) && !intoBoots({ ...usual, cuffs: 'into' }))
+assert.ok(offers('cuffs', fitted) && !offers('cuffs', usual) && !offers('cuffs', { ...into, legLong: -1 }) && offers('socks', { ...into, legLong: -1 }))
+assert.ok(offers('legFlare', fitted) && !offers('legFlare', into) && offers('legs', fitted, 'sides') && !offers('legs', usual, 'sides'))
+assert.deepEqual(layers(fitted).map(([name]) => name).at(-1), 'Trousers')
 // The waist: lower or higher where it is seen, and under a top never so high that it comes through.
 for (const cut of Object.keys(CHOICES.cut[1])) for (const topLong of [-1, 0, 1]) {
   const at = [-1, -0.5, 0, 0.5, 1].map((legWaist) => waistline({ ...usual, cut, topLong, legWaist })), seen = cut === 'none' || cropped({ ...usual, cut, topLong })

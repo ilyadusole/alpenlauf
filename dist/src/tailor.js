@@ -12,8 +12,8 @@ import { settle, stuffs } from './fabric.js'
 import { baked } from './hang.js'
 import { beneath } from './body/beneath.js'
 import { CROTCH } from './body/cut.js'
-import { meant, hangs, shorts, reach, sleeve, hemline, bare, COVER, cropped, thermals, sockTop, warmTop, BELT, waistline, tucked } from './look.js'
-import { blur, facing, refine, raise, legFolds, topFolds, down, slouch } from './folds.js'
+import { intoBoots, meant, hangs, shorts, reach, sleeve, hemline, bare, COVER, cropped, thermals, sockTop, warmTop, BELT, waistline, tucked } from './look.js'
+import { blur, facing, refine, raise, legFolds, fittedFolds, topFolds, down, slouch } from './folds.js'
 import { clamp, smooth, mix, min, max, abs, hypot, sin, cos, atan2, noise } from './math.js'
 
 const DOWN = new T.Vector3(0, -1, 0), ACROSS = new T.Vector3(1, 0, 0), ANKLE = 0.1
@@ -428,7 +428,7 @@ export function cloth(body, kit, only = () => true, fine = 2) {
     if (!kept.has(key)) kept.set(key, cutters(body, kit, fine)[name](list))
     list.push(kept.get(key))
   }
-  const coat = [cut, cloth, neck === 'scarf', kit.topRoom, kit.topLong, kit.topArms, kit.topSoft, kit.topFolds, back !== 'none'], pants = [tucked(kit), fit, weft, cut === 'none' || hemline(kit), kit.legRoom, kit.legLong, kit.legWaist, kit.legFlare, kit.legSoft, kit.legFolds]
+  const coat = [cut, cloth, neck === 'scarf', kit.topRoom, kit.topLong, kit.topArms, kit.topSoft, kit.topFolds, back !== 'none'], pants = [tucked(kit), fit, kit.cuffs, weft, cut === 'none' || hemline(kit), kit.legRoom, kit.legLong, kit.legWaist, kit.legFlare, kit.legSoft, kit.legFolds]
   make('trousers', fit !== 'none' && !hangs(kit), ...pants, cut)
   make('socks', kit.socks !== 'none' && bare(kit), sockTop(kit), fit === 'leggings', kit.under, kit.tights, kit.baseLegs)
   make('warmers', warm(kit), warmTop(kit), kit.socks, fit === 'leggings')
@@ -512,8 +512,8 @@ export function measured(body, kit) {
 const vary = (by = 0, least, v, most) => (by < 0 ? mix(v, least, -by) : mix(v, most, by))
 function cutters(body, kit, fine) {
   const s = surface(body), { rest, limb, part, P } = s, arm = (i) => part[i] === 1 || part[i] === 3, N = s.N, { cut } = kit
-  const vest = cut === 'vest', puffy = cut === 'puffer' || vest, slim = kit.fit === 'slim', tank = cut === 'tank', light = cut === 'tee' || tank, tights = kit.fit === 'leggings', knit = cut === 'jumper', LEG = 0.8, ARM = 0.42, [coat, pants] = stuffs(kit), tight = (d) => smooth(0.035, 0.012, d)
-  const end = reach(kit), cuff = sleeve(kit), boots = end > 0.62 && !bare(kit)
+  const vest = cut === 'vest', puffy = cut === 'puffer' || vest, slim = kit.fit === 'slim', tank = cut === 'tank', light = cut === 'tee' || tank, tights = kit.fit === 'leggings', fitted = kit.fit === 'fitted', knit = cut === 'jumper', LEG = 0.8, ARM = 0.42, [coat, pants] = stuffs(kit), tight = (d) => smooth(0.035, 0.012, d)
+  const end = reach(kit), cuff = sleeve(kit), boots = end > 0.62 && !bare(kit) && !intoBoots(kit)
   const hem = hemline(kit), waist = waistline(kit), top = kit.cut === 'none' || cropped(kit) ? waist : 1.03
   const leg = (i, rest, limb) => (end - limb[i * 3 + 1]) * LEG
   // Without a jacket the top is tucked into the trousers.
@@ -521,7 +521,7 @@ function cutters(body, kit, fine) {
   // How far trousers have to be off the skin to go over a boot, which comes further out at the front.
   const over = (i) => {
     const t = limb[i * 3 + 1]
-    return !boots || t < 0.64 || arm(i) ? 0 : smooth(0.64, 0.76, t) * max(0, mix(slim ? 0.068 : 0.074, 0.09 + 0.046 * max(0, N[i * 3 + 2]), smooth(0.48, 0.71, t)) - s.shank(i))
+    return !boots || t < 0.64 || arm(i) ? 0 : smooth(0.64, 0.76, t) * max(0, mix(fitted ? 0.064 : slim ? 0.068 : 0.074, (fitted ? 0.083 : 0.09) + 0.046 * max(0, N[i * 3 + 2]), smooth(0.48, 0.71, t)) - s.shank(i))
   }
   // What is under a top stays close, however wide it is further down.
   const under = (i, off) => (cut === 'none' ? off : mix(off, min(off, light || knit ? 0.007 : 0.017), smooth(hem - 0.045, hem - 0.012, rest[i * 3 + 1])))
@@ -533,6 +533,11 @@ function cutters(body, kit, fine) {
     // Between the legs there is not much room.
     const wide = loose * (1 - 0.6 * inner * smooth(0.02, 0.05, loose)) * (1 - 0.65 * smooth(top - 0.09, top, rest[i * 3 + 1]))
     return max(over(i), under(i, max(shirt(i), 0.0045, tube(i), wide + (kit.legFlare || 0) * (kit.legFlare > 0 ? 0.055 : 0.02) * smooth(0.35, 1, t) * (1 - 0.5 * inner))))
+  }
+  // Stretch trousers: thicker than leggings, straight across the hollow between the muscles, and in a boot as thin as they can be.
+  const stretch = (i) => {
+    const t = limb[i * 3 + 1], room = vary(kit.legRoom, 0.0042, 0.0062, 0.017) * (boots ? 1 : 1 - 0.35 * smooth(0.6, 0.7, t))
+    return max(over(i), under(i, max(min(shirt(i), 0.009), boots ? smooth(0.34, 0.6, t) * (0.061 - s.core(i)) : 0, room + (boots ? (kit.legFlare || 0) * (kit.legFlare > 0 ? 0.045 : 0.012) * smooth(0.5, 1, t / end) : 0))))
   }
   const trunk = light ? 0.017 : knit ? 0.024 : puffy ? 0.05 : 0.031, off = vary(kit.topRoom, trunk * 0.5, trunk, trunk + 0.052), least = vary(kit.topRoom, 0.55, 1, 1.5) * (light ? 0.62 : knit ? 0.85 : 1)
   // T-shirts and tank tops: as close as a second skin, or so wide that they hang from the shoulders and the chest.
@@ -551,7 +556,12 @@ function cutters(body, kit, fine) {
   const sock = tights ? 0.0068 : 0.0036
   const small = fine > 1 ? fine : 0 // nobody sees it on the slope
   return {
-  trousers: () => clear(body, tights ? 0.0028 : 0.005, garment(s, TROUSERS, tights ? {
+  trousers: () => clear(body, tights ? 0.0028 : fitted ? 0.0034 : 0.005, garment(s, TROUSERS, fitted ? {
+    inside: (i, rest, limb) => (arm(i) ? -1 : min(waist - rest[i * 3 + 1], leg(i, rest, limb))),
+    off: stretch, least: (i) => max(over(i), 0.0038), rounds: 5, hem: 0.9, fine,
+    loose: cropped(kit) || cut === 'none' ? undefined : { give: 0, under: hem - 0.22, skin: () => 0, much: () => 0 },
+    folds: (r, t) => fittedFolds(r, t, { end, boots, much: pants.crease, room: kit.legRoom }),
+  } : tights ? {
     inside: (i, rest, limb) => (arm(i) ? -1 : min(waist - rest[i * 3 + 1], leg(i, rest, limb))),
     off: () => 0.004, least: () => 0.0028, rounds: 3, hem: 0.9, fine, loose: cropped(kit) || cut === 'none' ? undefined : { give: 0, under: hem - 0.22, skin: () => 0, much: () => 0 }, folds: ([x, y, z], t) => 0.0016 * smooth(0.12, 0, abs(t - 0.5)) * abs(sin(t * 210 + z * 30)),
   } : {
@@ -969,10 +979,12 @@ export function skier(body, look) {
   const hair = body.locks?.geometry, head = body.kit.boneAt.Head, chest = body.kit.boneAt.Spine2
   if (hair?.index) {
     const all = hair.userData.whole ?? hair.index, end = hair.userData.solid ?? all.count, H = all.array, P = hair.attributes.position.array, N = hair.attributes.normal.array, map = new Map(), from = start(), neck = body.joints[body.kit.boneAt.Neck].y, colour = tint(face.hair), top = capped(body, kit)
+    // On the slope it does not move out of the way of a thick top, so it is tucked into the collar of that.
+    const collar = ['none', 'tee', 'tank'].includes(kit.cut) ? -9 : body.joints[body.kit.boneAt.Neck].y - body.kit.joints[body.kit.boneAt.Neck].y + 1.41
     f.parts.push([f.index.length, 1])
     for (let i = 0; i < end; i += 3) {
       const t = [H[i], H[i + 1], H[i + 2]]
-      if (t.some((v) => top(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]))) continue
+      if (t.some((v) => P[v * 3 + 1] < collar || top(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]))) continue
       for (const v of t) {
         if (!map.has(v)) {
           map.set(v, from + map.size)

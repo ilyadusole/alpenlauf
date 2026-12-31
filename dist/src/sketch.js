@@ -51,7 +51,7 @@ const PRINT = {
 const fabric = (name, colour, list = FABRIC, ink) => svg(within('M10 8q22-5 44 0 5 24 0 48-22 5-44 0-5-24 0-48z', `<path d="M0 0h64v64H0z" fill="${colour}"/>${list[name](ink)}`))
 const LEGS = (k) => {
   if (k.fit === 'none') return ''
-  const y = 8 + 52 * Math.min(1, reach(k) * 1.15), t = (y - 6) / 52, wide = 3 * (k.legRoom || 0) + 3 * (k.legFlare || 0) * t, out = (k.fit === 'leggings' ? 1 : k.fit === 'slim' ? 3 : 7) * t + wide, gap = Math.max(1.5, 4 * t - wide * 0.5), n = (v) => v.toFixed(1)
+  const y = 8 + 52 * Math.min(1, reach(k) * 1.15), t = (y - 6) / 52, wide = 3 * (k.legRoom || 0) + 3 * (k.legFlare || 0) * t, out = (k.fit === 'leggings' ? 1 : k.fit === 'slim' ? 3 : k.fit === 'fitted' ? 1 : 7) * t + wide, gap = Math.max(1.5, 4 * t - wide * 0.5), n = (v) => v.toFixed(1)
   if (k.fit === 'skirt') return `M20 6h24l${n(8 + 4 * wide)} ${n(y - 6)}q-${n(20 + 4 * wide)} 5-${n(40 + 8 * wide)} 0z`
   return `M20 6h24L${n(44 + out)} ${n(y)}H${n(32 + gap)}L32 ${n(Math.min(y - 2, 26))} ${n(32 - gap)} ${n(y)}H${n(20 - out)}z`
 }
@@ -59,7 +59,7 @@ const WARMERS = (k) => within('M17 40h11l1 20H15zM36 40h11l2 20H35z', `<path d="
 function trousers(k) {
   const d = LEGS(k), warm = k.calves === 'warmers' && reach(k) < 0.6 ? WARMERS(k) : ''
   if (!d) return svg(warm || NOTHING)
-  return svg(within(d, `<path d="M0 0h64v64H0z" fill="${k.trousers}"/>${k.legs === 'check' ? PATTERN.check(k.stripe) : ''}${k.legs === 'stripe' ? `<path d="M10 0h13l-6 64H4zM54 0H41l6 64h13z" fill="${k.stripe}"/>` : ''}${k.legs === 'knees' ? `<path d="M8 32h20v10H8zM36 32h20v10H36z" fill="${k.stripe}"/>` : ''}${k.fit === 'skirt' ? line('M27 8l-5 54M37 8l5 54M32 8v54', SHADE, 2) : shape('M32 6h20v54H40z', SHADE)}`) + line('M20 9h24', SHADE, 3) + warm)
+  return svg(within(d, `<path d="M0 0h64v64H0z" fill="${k.trousers}"/>${k.legs === 'check' ? PATTERN.check(k.stripe) : ''}${k.legs === 'stripe' ? `<path d="M10 0h13l-6 64H4zM54 0H41l6 64h13z" fill="${k.stripe}"/>` : ''}${k.legs === 'sides' ? `<path d="M8 0h15q-5 20-3 36t-5 28H0zM56 0H41q5 20 3 36t5 28h15z" fill="${k.stripe}"/>` : ''}${k.legs === 'knees' ? `<path d="M8 32h20v10H8zM36 32h20v10H36z" fill="${k.stripe}"/>` : ''}${k.fit === 'skirt' ? line('M27 8l-5 54M37 8l5 54M32 8v54', SHADE, 2) : shape('M32 6h20v54H40z', SHADE)}`) + line('M20 9h24', SHADE, 3) + warm)
 }
 const DOME = 'M9 38Q8 12 32 10t23 28q-1 6-6 7H15q-5-1-6-7z'
 const HEADS = {
@@ -112,6 +112,8 @@ const WAIST = (colour, sewn, at) => {
 const DRAW = {
   cut: jacket, pattern: jacket, cloth: (k) => fabric(k.cloth, k.jacket), topPrint: (k) => fabric(k.topPrint, k.jacket, PRINT, k.topInk), legPrint: (k) => fabric(k.legPrint, k.trousers, PRINT, k.legInk),
   sewn: (k) => WAIST(k.trousers, k.sewn, 'front'), sewnAt: (k) => WAIST(k.trousers, k.sewn, k.sewnAt),
+  // The lower leg with its boot.
+  cuffs: (k) => { const boot = shape('M20 30h22v16l12 6v8H18z', k.boots) + line('M20 38h22', k.buckle, 3); return svg(k.cuffs === 'over' ? boot + shape('M22 4h18l5 42H17z', k.trousers) + line('M18 42h26', SHADE, 2) : shape('M22 4h18l-1 32H23z', k.trousers) + boot) },
   fit: trousers, legs: trousers, weft: (k) => fabric(k.weft, k.trousers),
   planks: skis, sheet: skis, socks: (k) => svg(k.socks === 'none' ? NOTHING : within('M22 8h20v34l10 8q4 8-6 8H30q-8 0-8-10z', `<path d="M0 0h64v64H0z" fill="${k.sock}"/>` + (k.socks === 'plain' ? '' : k.socks === 'tops' ? line('M20 17h24M20 25h24', k.hoops, 4) : line('M20 14h24M20 22h24M20 30h24M20 38h24M20 46h36M20 54h36', k.hoops, 4)))), calves: (k) => svg(k.calves === 'warmers' ? WARMERS(k) : NOTHING),
   sleeves: (k) => svg(UNDER[k.sleeves](k)), baseCloth: (k) => fabric({ knit: 'soft', twill: 'denim', swim: 'down' }[k.baseCloth] || k.baseCloth, k.base), basePrint: (k) => fabric(k.basePrint, k.base, PRINT, k.baseInk), swimBack: (k) => svg(shape(k.swimBack === 'full' ? 'M10 18h44q1 14-16 28h-12Q9 32 10 18z' : 'M10 18h44l-20 6-2 24-2-24z', k.base)), hipTies: (k) => TIE(k.hipTies, k), backTies: (k) => TIE(k.backTies, k),
