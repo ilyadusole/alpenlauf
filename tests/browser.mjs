@@ -1474,12 +1474,29 @@ const tests = [
       await under.scrollIntoViewIfNeeded()
     }
     for (const [name, [controls, nameless, triangles]] of Object.entries(seen.by)) assert.ok(controls > 0 && nameless === 0 && triangles > 5000, `${name}: ${controls}, ${nameless}, ${triangles}`)
-    assert.equal(Object.keys(seen.by).length, 22)
+    assert.equal(Object.keys(seen.by).length, 23)
     assert.ok(seen.retro !== seen.back)
     assert.ok(seen.plain.includes('Sleeveless') && !seen.plain.includes('Bikini'))
     assert.deepEqual([seen.under, seen.gl], ['thermals', 0])
     assert.ok(seen.baggy > seen.usual + 0.005, `${seen.usual} to ${seen.baggy}`)
     assert.deepEqual([Object.keys(seen.poses).length, Object.values(seen.poses).every(Boolean)], [8, true])
+    // The skin has a page of its own, and each of its settings gets as far as the graphics card.
+    const skins = await page.evaluate(() => {
+      const { room } = lauftal, { uSkin, uSheen, uFreckles, uComplexion } = room.body.mesh.material.userData.uniforms, now = () => [uSkin.value.getHexString(), uSheen.value, uFreckles.value, ...uComplexion.value], out = {}
+      room.go('body', 'complexion')
+      const colours = document.querySelectorAll('#designer .dyes button')
+      const plain = now()
+      colours[8].click()
+      out.colour = [now().filter((v, i) => v !== plain[i]).length]
+      for (const input of document.querySelectorAll('#designer [data-is=panel] input[type=range]')) {
+        const was = now()
+        input.value = 0.95
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        out[input.ariaLabel] = [now().filter((v, i) => v !== was[i]).length]
+      }
+      return out
+    })
+    assert.deepEqual(skins, { colour: [1], Shine: [1], Texture: [1], Rosiness: [1], Unevenness: [1], Freckles: [1] })
     // On the slope they wear what they wear in here, in the same colours, on any body and with any ties.
     const worn = await page.evaluate(async () => {
       const { skier } = await import('./src/tailor.js'), { room } = lauftal, { kit } = room.look, was = { ...kit }, out = []
@@ -1550,6 +1567,40 @@ const tests = [
     const [far, same] = await drag('[data-is=bar] i', 0, 80)
     assert.ok(far > 100 && same === less, `the bar: ${far}, ${same}`)
   }, { designer: true, hasTouch: true, isMobile: true, viewport: { width: 390, height: 780 } }),
+  () => visit('see the skier from behind, close by and through their own eyes', async (page) => {
+    const got = await page.evaluate(async () => {
+      const { boneIndex } = await import('./src/skeleton.js'), L = lauftal, { eye, skier, stage, world } = L, run = world.runs[1], out = {}
+      L.dropIn(run, 520)
+      for (let i = 0; i < 120 && document.body.dataset.mode !== 'ski'; i++) L.tick(1 / 60, false)
+      const q = world.onRun(run, 520), names = []
+      const settle = (n = 60) => { for (let i = 0; i < n; i++) L.tick(1 / 60, false) }
+      for (let i = 0; i < 4; i++) {
+        L.place(q.x, q.z, Math.atan2(q.dx, -q.dz))
+        settle()
+        const c = stage.camera.position, { p } = L, head = skier.seen.value[boneIndex.head]
+        out[eye.view] = { far: Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z), up: c.y - p.y, seen: skier.mesh.visible, head: head.determinant() !== 0, shadow: skier.skeleton.uniform.value[boneIndex.head].determinant() !== 0, scarf: skier.scarf.visible }
+        document.getElementById('viewbtn').click()
+        names.push(document.getElementById('viewname').textContent)
+      }
+      // A flip goes right round, except for who asked for less motion.
+      const flip = (calm) => {
+        eye.view = 'helmet'
+        eye.calm = calm
+        const { p } = L
+        Object.assign(p, { air: true, flip: Math.PI, crash: 0 })
+        eye.cut()
+        eye.ski(p, 1 / 60, skier.eyes)
+        return stage.camera.up.clone().applyQuaternion(stage.camera.quaternion).y
+      }
+      return { out, names, flip: flip(false), calm: flip(true) }
+    })
+    const { chase, close, helmet, wide } = got.out
+    assert.deepEqual(got.names, ['Close', 'First person', 'Wide', 'Behind'])
+    assert.ok(helmet.far < 2 && helmet.up > 0.9 && close.far < 4 && close.far > 1.5 && chase.far > close.far + 1.5 && wide.far > chase.far + 2, JSON.stringify(got))
+    assert.deepEqual([helmet.seen, helmet.head, helmet.shadow, helmet.scarf], [true, false, true, false])
+    for (const v of [chase, close, wide]) assert.ok(v.seen && v.head && v.shadow, JSON.stringify(got))
+    assert.ok(got.flip < -0.5 && got.calm > 0.5, JSON.stringify(got))
+  }),
   () => visit('without the designer there is a choice of outfits', async (page) => {
     const loaded = []
     page.on('request', (r) => loaded.push(r.url()))

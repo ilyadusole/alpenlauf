@@ -231,13 +231,16 @@ export class Skeleton {
         A.w += ((reach - A.swing) * 95 - A.w * 16) * f
         A.swing += A.w * f
       }
-      const bend = clamp(0.95 + p.tuck * 0.75 - p.spread * 0.55 - A.raise * 0.18 - p.wobble * 0.2 - p.grab * (o > 0 ? 0.75 : 0.3) - p.plant * (o === this.side ? 0.45 : 0) - skating * 0.3 - p.crash * 0.4, 0.1, 2.1)
-      B['upperArm' + k].rotation.set(A.swing + chestPitch * (1 - p.grab * 0.8), -o * 0.12 * p.tuck, o * A.raise)
+      // Through your own eyes, the hands are carried where you see them, and move less.
+      const held = this.own ? (1 - p.grab) * (1 - p.crash) * (1 - p.sit) : 0, swung = mix(A.swing, 0.86 + p.tuck * 0.21 + (A.swing - 0.62) * 0.35, held), raised = mix(A.raise, 0.16 + (A.raise - 0.34) * 0.35 * (1 - p.tuck), held)
+      const bent = clamp(0.95 + p.tuck * 0.75 - p.spread * 0.55 - A.raise * 0.18 - p.wobble * 0.2 - p.grab * (o > 0 ? 0.75 : 0.3) - p.plant * (o === this.side ? 0.45 : 0) - skating * 0.3 - p.crash * 0.4, 0.1, 2.1)
+      const bend = mix(bent, 0.7 + (bent - 0.95) * 0.3 * (1 - p.tuck) - p.tuck * 0.2, held)
+      B['upperArm' + k].rotation.set(swung + chestPitch * (1 - p.grab * 0.8), -o * 0.12 * p.tuck, o * raised)
       B['foreArm' + k].rotation.set(bend, 0, -o * (0.1 + p.tuck * 0.3))
       B['hand' + k].rotation.set(-0.15, 0, 0)
       // Poles trail behind the hands, and swing forward to touch the snow at the start of a turn.
-      const pole = B['pole' + k], total = A.swing + bend - 0.15, planted = o === this.side ? p.plant : 0
-      pole.rotation.set(-total - mix(mix(0.72, 1.35, p.tuck), 0.05, planted) - p.spread * 0.25, 0, o * (0.1 + 0.2 * p.spread) - o * A.raise * 0.7)
+      const pole = B['pole' + k], total = swung + bend - 0.15, planted = o === this.side ? p.plant : 0
+      pole.rotation.set(-total - mix(mix(0.72, 1.35, p.tuck), 0.05, planted) - p.spread * 0.25, 0, o * (0.1 + 0.2 * p.spread) - o * raised * 0.7)
       pole.scale.setScalar(p.sit > 0.5 ? 0.001 : 1)
     }
 

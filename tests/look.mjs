@@ -7,6 +7,8 @@ import { sketch, outfit } from '../dist/src/sketch.js'
 for (const bad of [null, undefined, 1, 'x', [], {}, { body: {}, face: {} }, { body: [], face: {}, kit: {} }]) assert.equal(tidy(bad), null)
 const odd = tidy({ body: { age: 5, height: NaN, waist: 99, constructor: 1, bust: '1' }, face: { skin: 'red', hair: '#ABCDEF', brows: 9, style: 'mohawk' }, kit: { cut: 'constructor', cloth: 'wool', jacket: '#123', panel: '#012345', under: 'nothing', extra: 1 } })
 assert.deepEqual(odd.body, { age: 18, waist: range('waist')[1] }, 'everyone is an adult, and no slider goes past its end')
+assert.equal(tidy({ body: {}, face: { pores: 7, rosy: 'x' }, kit: {} }).face.pores, 1)
+assert.equal(tidy({ body: {}, face: { pores: 7, rosy: 'x' }, kit: {} }).face.rosy, 0.5)
 assert.deepEqual([odd.face.skin, odd.face.hair, odd.face.brows, odd.face.style], ['#d3a087', '#ABCDEF', 1, ''])
 const usual = ready('classic')
 assert.deepEqual([odd.kit.cut, odd.kit.cloth, odd.kit.jacket, odd.kit.panel, odd.kit.under], [usual.cut, 'wool', usual.jacket, '#012345', 'thermals'])

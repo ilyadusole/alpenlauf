@@ -1,7 +1,7 @@
 // People: the skier you play, and everyone else.
 import * as T from 'three'
 import { Solids, solidMaterial, depthMaterial } from './solids.js'
-import { Skeleton } from './skeleton.js'
+import { Skeleton, boneIndex } from './skeleton.js'
 import { dress } from './wardrobe.js'
 import { rebuild } from './tailor.js'
 import { suitUniforms, dye } from './suit.js'
@@ -14,7 +14,12 @@ export class Skier {
     this.world = world
     this.skeleton = new Skeleton()
     this.suit = suitUniforms()
-    this.mesh = new T.Mesh(new T.BufferGeometry(), solidMaterial({ shine: 0.22, cap: 0, bones: this.skeleton.uniform, suit: this.suit }))
+    // The bones as you see them. Through your own eyes you see no head, though your shadow has one.
+    this.seen = { value: [...this.skeleton.uniform.value] }
+    this.gone = new T.Matrix4()
+    this.inside = new T.Vector3()
+    this.eyes = new T.Vector3()
+    this.mesh = new T.Mesh(new T.BufferGeometry(), solidMaterial({ shine: 0.22, cap: 0, bones: this.seen, suit: this.suit }))
     this.mesh.frustumCulled = false
     this.mesh.matrixAutoUpdate = false
     this.outfit = outfit
@@ -86,11 +91,19 @@ export class Skier {
 
   pose(s, input, dt, wind) {
     this.skeleton.pose(s, input, dt, this.world)
+    // The eyes stay above the neck: the head nods too much to look through.
+    const { neck, chest } = this.skeleton.bone
+    this.eyes.set(0, 0.22, 0).transformDirection(this.skeleton.root.matrixWorld).multiplyScalar(0.22).add(this.inside.setFromMatrixPosition(neck.matrixWorld))
+    // All of the head in one point, inside the chest.
+    this.gone.makeScale(0, 0, 0).setPosition(this.inside.setFromMatrixPosition(chest.matrixWorld))
     this.#wave(min(dt, 0.05), wind, s.speed < 3)
   }
-  show(on) {
+  // `own`: seen through their own eyes.
+  show(on, own = false) {
+    this.skeleton.own = own
+    for (const name of ['neck', 'head']) this.seen.value[boneIndex[name]] = own ? this.gone : this.skeleton.uniform.value[boneIndex[name]]
     this.mesh.visible = on
-    this.scarf.visible = on && !this.scarfless
+    this.scarf.visible = on && !own && !this.scarfless
   }
 }
 

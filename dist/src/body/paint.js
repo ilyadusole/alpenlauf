@@ -12,6 +12,7 @@ export const DRESS = {
   skin: '#d3a087',
   sheen: 0.6, // 0 is matt, 1 is oiled or sweaty
   freckles: 0.1,
+  pores: 0.5, rosy: 0.5, patchy: 0.5, // how rough the skin is from close by, how much blood shows through, and how uneven its colour is
   nippleSize: 0.5, nippleProjection: 0.5, areolaSize: 0.5, // independent scales from 0 to 1
   stubble: 0.4, // on a masculine face
   bodyHair: 0, // on chest, belly, arms and legs, more so on a masculine frame, and under the arms
@@ -78,7 +79,7 @@ export function cover(d, kit, sort, laid) {
   return { thick, ends, bare, pressure, belt, cloth: Uint16Array.from(cloth) }
 }
 export function paint(dress, kit) {
-  const m = shapes(kit), u = { uFabricOpacity: { value: new T.Vector2() }, uProfile: { value: new T.Vector2() }, uChestSize: { value: new T.Vector2() }, uFur: { value: 0 }, uPanel: { value: 0 }, uSkin: { value: new T.Color() }, uIris: { value: new T.Color() }, uLips: { value: new T.Vector4() }, uMirth: { value: new T.Vector2() }, uBrows: { value: 1 }, uHair: { value: new T.Color() }, uTop: { value: new T.Color() }, uBottom: { value: new T.Color() }, uTopTrim: { value: new T.Color() }, uBottomTrim: { value: new T.Color() }, uTrims: { value: new T.Vector2() }, uEdge: { value: new T.Vector4() }, uLong: { value: 0 }, uMale: { value: 0 }, uPlain: { value: 0 }, uTone: { value: new Float32Array(MUSCLES.length) }, uFat: { value: 0 }, uLid: { value: 0 }, uBend: { value: new T.Vector2() }, uWear: { value: new T.Vector2() }, uWorn: { value: 0 }, uFine: { value: 1 }, uSheen: { value: 0 }, uComb: { value: new T.Vector4() }, uFreckles: { value: 0 }, uStubble: { value: 0 }, uTape: { value: new T.Vector4() }, uTapeOn: { value: 0 }, uTapeColour: { value: new T.Color() } }
+  const m = shapes(kit), u = { uFabricOpacity: { value: new T.Vector2() }, uProfile: { value: new T.Vector2() }, uChestSize: { value: new T.Vector2() }, uFur: { value: 0 }, uPanel: { value: 0 }, uSkin: { value: new T.Color() }, uIris: { value: new T.Color() }, uLips: { value: new T.Vector4() }, uMirth: { value: new T.Vector2() }, uBrows: { value: 1 }, uHair: { value: new T.Color() }, uTop: { value: new T.Color() }, uBottom: { value: new T.Color() }, uTopTrim: { value: new T.Color() }, uBottomTrim: { value: new T.Color() }, uTrims: { value: new T.Vector2() }, uEdge: { value: new T.Vector4() }, uLong: { value: 0 }, uMale: { value: 0 }, uPlain: { value: 0 }, uTone: { value: new Float32Array(MUSCLES.length) }, uFat: { value: 0 }, uLid: { value: 0 }, uBend: { value: new T.Vector2() }, uWear: { value: new T.Vector2() }, uWorn: { value: 0 }, uFine: { value: 1 }, uSheen: { value: 0 }, uComb: { value: new T.Vector4() }, uFreckles: { value: 0 }, uComplexion: { value: new T.Vector3(1, 1, 1) }, uStubble: { value: 0 }, uTape: { value: new T.Vector4() }, uTapeOn: { value: 0 }, uTapeColour: { value: new T.Color() } }
   const material = new T.MeshStandardMaterial({ roughness: 0.56 }), f = (x) => x.toFixed(5)
   material.userData.uniforms = u
   material.userData.dress = (d, sort) => {
@@ -89,6 +90,7 @@ export function paint(dress, kit) {
     u.uBrows.value = 0.55 + 0.9 * d.brows
     u.uSheen.value = d.sheen
     u.uFreckles.value = d.freckles
+    u.uComplexion.value.set((2 * d.pores) ** 2, (2 * d.rosy) ** 1.4, (2 * d.patchy) ** 1.6)
     u.uStubble.value = d.stubble
     u.uFur.value = d.bodyHair
     const { width, height } = nippleProfile(d.nippleSize, d.nippleProjection)
@@ -128,7 +130,7 @@ export function paint(dress, kit) {
 varying vec3 vRest, vHer, vLimb, vShape, vFlow, vLook;
 varying vec2 vTaut;
 uniform vec4 uLips;
-uniform vec3 uSkin, uIris, uHair, uTop, uBottom, uTopTrim, uBottomTrim, uTapeColour;
+uniform vec3 uSkin, uComplexion, uIris, uHair, uTop, uBottom, uTopTrim, uBottomTrim, uTapeColour;
 uniform vec2 uTrims, uFabricOpacity;
 ${INSERTS}
 uniform vec4 uEdge, uTape;
@@ -304,7 +306,7 @@ if (vLimb.z < 1.5) {
   // Pores and fine creases, only as close as the screen can show them.
   float near = uFine * flesh * (1.0 - smoothstep(0.25, 0.9, max(length(dRx), length(dRy)) * 480.0));
   if (near > 0.0) {
-    float deep = near * (r.y > 1.42 ? 1.0 : 0.75), p0 = pores(r);
+    float deep = near * (r.y > 1.42 ? 1.0 : 0.75) * uComplexion.x, p0 = pores(r);
     slope += vec2(pores(r + dRx) - p0, pores(r + dRy) - p0) * 0.00019 * deep;
     diffuseColor.rgb *= 1.0 + (p0 - 0.5) * 0.12 * deep;
     shine += (0.5 - p0) * 0.16 * deep;
@@ -671,9 +673,10 @@ vec3 complexion(vec3 r, float arm, float leg, vec3 tone) {
     red += 0.55 * blob(r - ${at('LeftForeArm', 0, 0, -0.045)}, 0.04) + 0.22 * smoothstep(${(m.arm - 0.01).toFixed(4)}, ${(m.arm + 0.05).toFixed(4)}, arm) + 0.35 * smoothstep(${(m.arm + 0.1).toFixed(4)}, ${(m.arm + 0.17).toFixed(4)}, arm);
     red += 0.45 * (blob(r - ${at('LeftHandIndex1')}, 0.016) + blob(r - ${at('LeftHandMiddle1')}, 0.016) + blob(r - ${at('LeftHandRing1')}, 0.016) + blob(r - ${at('LeftHandPinky1')}, 0.016));
   } else if (leg > 0.2) red += 0.5 * blob(r - ${at('LeftLeg', 0, 0, 0.055)}, 0.055) + 0.4 * (1.0 - smoothstep(0.02, 0.06, r.y)) * max(smoothstep(0.1, 0.16, r.z), (1.0 - smoothstep(-0.06, -0.03, r.z)));
+  red *= uComplexion.y; wide *= uComplexion.z; small *= uComplexion.z;
   // Red hardly shows on dark skin.
   float pale = smoothstep(0.02, 0.4, dot(tone, vec3(0.3, 0.6, 0.1)));
-  vec3 c = tone * mix(vec3(1.0), vec3(1.03, 0.76, 0.71), clamp(red, 0.0, 1.2) * mix(0.5, 1.0, pale));
+  vec3 c = tone * mix(vec3(1.0), vec3(1.03, 0.76, 0.71), clamp(red, 0.0, 1.6) * mix(0.5, 1.0, pale));
   c *= 1.0 + wide * vec3(0.1, 0.13, 0.12) + small * vec3(0.05, 0.08, 0.09);
   shine += wide * 0.1 + small * 0.08;
   vec2 plate = vec2(0.0), on;

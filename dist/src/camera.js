@@ -1,9 +1,9 @@
-// The camera: behind you, wider out, through your goggles, round a lift, or drifting over the resort.
+// The camera: behind you, close behind, through your own eyes, wider out, round a lift, or drifting over the resort.
 import * as T from 'three'
 import { clamp, mix, ease, smooth, turnTo, sin, cos, atan2, hypot, max, min, abs, PI } from './math.js'
 import { heading } from './sim.js'
 
-export const VIEWS = ['chase', 'wide', 'helmet']
+export const VIEWS = ['chase', 'close', 'helmet', 'wide'], VIEW_NAMES = { chase: 'Behind', close: 'Close', helmet: 'First person', wide: 'Wide' }
 export class Eye {
   constructor(camera, world) {
     this.camera = camera
@@ -15,7 +15,8 @@ export class Eye {
     this.fov = 62
     this.shake = 0
     this.calm = false // asked for less motion: no shaking, tilting or zooming
-    this.roll = 0
+    this.roll = this.tip = 0 // `tip`: how far over in a flip, seen through your own eyes
+    this.head = new T.Vector3() // from the skis to the eyes
     this.turn = { x: 0, y: 0 } // looking round by hand
     this.clock = 0
   }
@@ -35,7 +36,9 @@ export class Eye {
     c.position.copy(this.pos)
     c.up.set(0, 1, 0)
     c.lookAt(this.aim)
+    if (this.tip) c.rotateX(-this.tip)
     c.rotateZ(this.roll)
+    this.tip = 0
     if (this.shake > 0.002) {
       c.rotateX(sin(this.clock * 61) * this.shake * 0.016)
       c.rotateY(sin(this.clock * 47 + 1) * this.shake * 0.012)
@@ -65,36 +68,43 @@ export class Eye {
     }
   }
 
-  ski(state, dt) {
-    const p = { ...state, y: state.y - (state.sink || 0) * (this.view === 'helmet' ? 0.95 : 0.4) }
+  // `eyes`: where the skier's own are.
+  ski(state, dt, eyes) {
+    const p = { ...state, y: state.y - (state.sink || 0) * 0.4 }
     const v = p.speed, flat = hypot(p.vx, p.vz), ahead = heading(p), course = flat > 1.5 ? atan2(p.vx, -p.vz) : ahead
     const goal = p.air && abs(p.spin) > 0.6 ? this.yaw : p.crash ? this.yaw : course
     this.yaw = this.fresh ? ahead : this.yaw + turnTo(this.yaw, goal) * (1 - Math.exp(-dt * mix(2.2, 4.6, clamp(v / 18))))
     const yaw = this.yaw + this.turn.x, fx = sin(yaw), fz = -cos(yaw), climb = clamp(p.vy / max(6, v), -0.75, 0.4)
     if (this.view === 'helmet' && !p.crash) {
       const lean = p.edge * clamp(v / 15) * 0.3
-      this.pos.set(p.x - cos(ahead) * -lean * 0.7, p.y + 1.62 - p.crouch * 0.3 - p.tuck * 0.35 - p.landing * 0.4, p.z + sin(ahead) * lean * 0.7)
+      // Along with the head, but without its smallest jolts. Who asked for less motion stays upright in a flip.
+      const over = p.air && abs(p.flip) > 0.01, want = this.calm && over ? new T.Vector3(0, 1.6, 0) : eyes.clone().sub(state)
+      if (this.fresh) this.head.copy(want)
+      else this.head.lerp(want, 1 - Math.exp(-dt * (over && !this.calm ? 60 : 22)))
+      this.pos.copy(state).add(this.head)
+      if (over && !this.calm) this.tip = p.flip
       // The eyes can turn away from the skis, but never in one jump.
-      const eyes = p.back ? course : p.yaw + turnTo(p.yaw, course) * 0.6
-      this.face = this.fresh ? eyes : this.face + clamp(turnTo(this.face, eyes), -7 * dt, 7 * dt)
+      const way = p.back ? course : p.yaw + turnTo(p.yaw, course) * 0.6
+      this.face = this.fresh ? way : this.face + clamp(turnTo(this.face, way), -7 * dt, 7 * dt)
       const h = this.face + this.turn.x
-      this.aim.set(this.pos.x + sin(h) * 10, this.pos.y + climb * 9 - 1.4 + this.turn.y * 10, this.pos.z - cos(h) * 10)
+      this.aim.set(this.pos.x + sin(h) * 10, this.pos.y + climb * 9 - 2.1 + this.turn.y * 10, this.pos.z - cos(h) * 10)
       this.roll = ease(this.roll, -lean * 0.55, 8, dt)
-      return this.#put(dt, 74 + (this.calm ? 4 : clamp(v / 35) * 14))
+      return this.#put(dt, 76 + (this.calm ? 4 : clamp(v / 35) * 14))
     }
-    const wide = this.view === 'wide', back = (wide ? 9.5 : 5.1) + v * 0.045, high = (wide ? 4 : 2.15) - climb * back * 0.72 + (p.air ? 0.5 : 0) + this.turn.y * 4
-    const want = new T.Vector3(p.x - fx * back, p.y + high, p.z - fz * back)
+    // Close behind, the camera looks over a shoulder, or the skier would hide the way.
+    const wide = this.view === 'wide', close = this.view === 'close', back = close ? 2.5 + v * 0.016 : (wide ? 9.5 : 5.1) + v * 0.045, high = (wide ? 4 : close ? 1.75 : 2.15) - climb * back * 0.72 + (p.air ? (close ? 0.2 : 0.5) : 0) + this.turn.y * (close ? 2 : 4)
+    const side = close ? 0.55 : 0, stiff = close ? 17 : 11, room = close ? 0.7 : 1, want = new T.Vector3(p.x - fx * back - fz * side, p.y + high, p.z - fz * back + fx * side)
     // Stiff across, softer up and down: bumps move the skier, not the picture.
     if (this.fresh) this.pos.copy(want)
     else {
-      this.pos.x = ease(this.pos.x, want.x, 11, dt) + p.vx * dt * 0.86
-      this.pos.z = ease(this.pos.z, want.z, 11, dt) + p.vz * dt * 0.86
+      this.pos.x = ease(this.pos.x, want.x, stiff, dt) + p.vx * dt * 0.86
+      this.pos.z = ease(this.pos.z, want.z, stiff, dt) + p.vz * dt * 0.86
       this.pos.y = ease(this.pos.y, want.y, 6.5, dt) + p.vy * dt * 0.7
     }
-    this.#clear(this.pos, 1, state.y)
+    this.#clear(this.pos, room, state.y)
     this.#outside(p)
-    this.#clear(this.pos, 1, state.y)
-    const far = 3.5 + v * 0.16, look = new T.Vector3(p.x + fx * far, p.y + 1.25 + climb * far * 0.85, p.z + fz * far)
+    this.#clear(this.pos, room, state.y)
+    const far = 3.5 + v * 0.16, look = new T.Vector3(p.x + fx * far - fz * side, p.y + 1.25 + climb * far * 0.85, p.z + fz * far + fx * side)
     if (this.fresh) this.aim.copy(look)
     else {
       this.aim.x = ease(this.aim.x, look.x, 12, dt) + p.vx * dt * 0.9

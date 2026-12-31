@@ -3,8 +3,9 @@
 import { clamp } from './math.js'
 
 // The sliders of the body, one part at a time: [title, { setting: label }, where to look: how high (1 is the top of the head), how close, from which side].
+export const FIGURE = { frame: 'Frame', height: 'Height', age: 'Age' }
 export const AREAS = {
-  body: ['Build', { frame: 'Frame', height: 'Height', age: 'Age', fat: 'Body fat', fatAt: 'Fat sits', muscle: 'Muscle', viscosity: 'Fat firmness', skin: 'Skin' }],
+  body: ['Build', { fat: 'Body fat', fatAt: 'Fat sits', muscle: 'Muscle', viscosity: 'Fat firmness', skin: 'Skin tightness' }],
   chest: ['Chest', { neck: 'Neck', shoulders: 'Shoulders', chest: 'Ribs', bust: 'Bust', bustWide: 'Bust width', bustGel: 'Bust firmness', bustSkin: 'Bust skin', bustSet: 'Bust spacing', uneven: 'Left and right', pecs: 'Chest muscle', delts: 'Shoulder muscle', traps: 'Upper back muscle', back: 'Back muscle', fatChest: 'Chest fat', fatBack: 'Back fat' }, { at: 0.75, zoom: 2.4 }],
   waist: ['Waist', { waist: 'Waist', belly: 'Belly', torso: 'Torso length', abs: 'Stomach muscle', fatBelly: 'Belly fat', fatFlanks: 'Side fat' }, { at: 0.62, zoom: 2.6 }],
   hips: ['Hips', { hips: 'Hips', seatWide: 'Seat width', glutes: 'Seat muscle', fatSeat: 'Seat fat', fatHips: 'Hip fat', seatGel: 'Seat firmness', seatSkin: 'Seat skin' }, { at: 0.52, zoom: 2.4, yaw: 1.2 }],
@@ -25,12 +26,13 @@ export const ENDS = { frame: ['feminine', 'masculine'], fatAt: ['hips', 'belly']
 
 // Everyone is an adult.
 export const range = (k) => (k === 'age' ? [18, 80, 1] : k === 'fat' ? [4, 54, 0.5] : k === 'frame' ? [0, 1, 0.01] : k === 'bust' ? [-2, 2.4, 0.02] : k === 'fatSeat' ? [-1.2, 2.4, 0.02] : [-1.2, 1.2, 0.02])
-export const SLIDERS = [...Object.values(AREAS), ...Object.values(FACE).map((f) => ['', f])].flatMap(([, list]) => Object.keys(list))
+export const SLIDERS = [['', FIGURE], ...Object.values(AREAS), ...Object.values(FACE).map((f) => ['', f])].flatMap(([, list]) => Object.keys(list))
 
 export const HAIR = { none: 'None', short: 'Short', bob: 'Bob', long: 'Long', ponytail: 'Ponytail', bun: 'Bun' }
-export const AMOUNTS = { brows: 'Eyebrows', freckles: 'Freckles', stubble: 'Stubble' }
+export const AMOUNTS = { brows: 'Eyebrows', stubble: 'Stubble' }
+export const COMPLEXION = { sheen: 'Shine', pores: 'Texture', rosy: 'Rosiness', patchy: 'Unevenness', freckles: 'Freckles' }
 export const SWATCHES = {
-  skin: ['Skin', ['#f0cdb4', '#d3a087', '#c4937a', '#94664f', '#6a4534', '#452d23']],
+  skin: ['Skin colour', ['#f7dfcf', '#f0cdb4', '#e2b592', '#d3a087', '#c4937a', '#ad7a5c', '#94664f', '#7c5240', '#6a4534', '#452d23', '#2f1d17']],
   hair: ['Hair colour', ['#17120f', '#2e1f17', '#6b4226', '#a8763e', '#d9b77a', '#b9b4ae', '#9c3a1c', '#c2255c', '#3f6fd0']],
   eyes: ['Eyes', ['#2f1f17', '#5b4030', '#7d5a2c', '#5f6340', '#526a7e', '#7d868c']],
   lips: ['Lipstick', ['', '#b5615c', '#a3423f', '#9c1626', '#c23a63', '#d9808a']],
@@ -132,7 +134,7 @@ export function ready(name) {
   return { ...Object.fromEntries(AMOUNT.map((k) => [k, 0])), ...Object.fromEntries(Object.entries(CHOICES).map(([k, [, list]]) => [k, Object.keys(list)[0]])), stripe: colours.panel, warmers: colours.scarf, base: '#30343d', leggings: '#20262e', baseTrim: '#30343d', ...colours, ...STYLES[name] }
 }
 const KIT = ready('classic')
-export const FRESH_FACE = { skin: '#d3a087', eyes: '#5b4030', lips: '', brows: 0.5, freckles: 0.1, stubble: 0.4, hair: '#2e1f17', style: '' }
+export const FRESH_FACE = { skin: '#d3a087', eyes: '#5b4030', lips: '', brows: 0.5, sheen: 0.6, pores: 0.5, rosy: 0.5, patchy: 0.5, freckles: 0.1, stubble: 0.4, hair: '#2e1f17', style: '' }
 
 const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v), colour = (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
 const pick = (from, names, check) => Object.fromEntries(names.filter((k) => Object.hasOwn(from, k)).map((k) => [k, check(k, from[k])]).filter(([, v]) => v !== undefined))
@@ -142,7 +144,7 @@ export function tidy(look) {
   if (!plain(look) || !['body', 'face', 'kit'].every((k) => plain(look[k]))) return null
   return {
     body: pick(look.body, SLIDERS, (k, v) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, ...range(k)) : undefined)),
-    face: { ...FRESH_FACE, ...pick(look.face, Object.keys(FRESH_FACE), (k, v) => (k in AMOUNTS ? (typeof v === 'number' && Number.isFinite(v) ? clamp(v) : undefined) : k === 'style' ? (v === '' || Object.hasOwn(HAIR, v) ? v : undefined) : colour(v) || (k === 'lips' && v === '') ? v : undefined)) },
+    face: { ...FRESH_FACE, ...pick(look.face, Object.keys(FRESH_FACE), (k, v) => (k in AMOUNTS || k in COMPLEXION ? (typeof v === 'number' && Number.isFinite(v) ? clamp(v) : undefined) : k === 'style' ? (v === '' || Object.hasOwn(HAIR, v) ? v : undefined) : colour(v) || (k === 'lips' && v === '') ? v : undefined)) },
     kit: { ...KIT, ...pick(look.kit, Object.keys(KIT), (k, v) => ((AMOUNT.includes(k) ? typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1 : k in CHOICES ? typeof v === 'string' && Object.hasOwn(CHOICES[k][1], v) : colour(v)) ? v : undefined)) },
   }
 }

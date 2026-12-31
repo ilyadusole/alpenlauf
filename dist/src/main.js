@@ -15,7 +15,7 @@ import { Skier, Crowd } from './people.js'
 import { OUTFITS } from './look.js'
 import { take, keep } from './closet.js'
 import { Powder, Spindrift, Snowfall, Smoke } from './effects.js'
-import { Eye, VIEWS } from './camera.js'
+import { Eye, VIEWS, VIEW_NAMES } from './camera.js'
 import { Sound } from './audio.js'
 import { Input } from './input.js'
 import { advanceAttempt, courseOf, projectRun } from './run-progress.js'
@@ -428,7 +428,7 @@ async function start() {
     $('spare').textContent = saved.spare ? '30 a second, saves battery' : 'As many as run well'
     $('spare').setAttribute('aria-pressed', saved.spare)
     if (paused) report()
-    $('viewname').textContent = { chase: 'Behind', wide: 'Wide', helmet: 'Helmet' }[eye.view]
+    $('viewname').textContent = VIEW_NAMES[eye.view]
     const changed = Object.keys(own).length
     for (const b of document.querySelectorAll('[data-tier]')) b.setAttribute('aria-pressed', b.dataset.tier === tier)
     for (const b of document.querySelectorAll('[data-part]')) b.setAttribute('aria-pressed', b.dataset.level === (draft[b.dataset.part] || usual(b.dataset.part, tier, touch)))
@@ -465,6 +465,7 @@ async function start() {
       if (mode !== 'ski' || paused || mapOpen) return
       saved.view = eye.view = cycle(VIEWS, eye.view)
       eye.cut()
+      toast(VIEW_NAMES[eye.view])
       save()
       refresh()
     },
@@ -941,9 +942,10 @@ async function start() {
     powder.who.value.set(view.x, view.y + 0.75 - (view.sink || 0) * 0.5, view.z)
     mark(view)
     eye.turn = input.look
-    eye.ski(view, dt)
-    skier.show(eye.view !== 'helmet' || !!p.crash)
     skier.pose(view, keys, dt, U.uWind.value)
+    eye.ski(view, dt, skier.eyes)
+    const own = eye.view === 'helmet' && !p.crash
+    skier.show(!own || !eye.calm || !p.air || abs(p.flip) < 0.01, own)
     return view
   }
   const at = new T.Vector3()

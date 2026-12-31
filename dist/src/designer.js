@@ -9,7 +9,7 @@ import { sew, skier, standing, frame, sticks, tuck } from './tailor.js'
 import { scrollBar } from './scroll-bar.js'
 import { Stance, POSES } from './stance.js'
 import { suitMaterial } from './suit.js'
-import { AREAS, FEATURES, ENDS, range, HAIR, AMOUNTS, SWATCHES, CHOICES, PLACES, COLOURS, OUTFITS, TAILORING, UNDERLAYER, meant, offers, ready, start, surprise, tidy } from './look.js'
+import { AREAS, FEATURES, ENDS, range, HAIR, AMOUNTS, COMPLEXION, FIGURE, SWATCHES, CHOICES, PLACES, COLOURS, OUTFITS, TAILORING, UNDERLAYER, meant, offers, ready, start, surprise, tidy } from './look.js'
 import { sketch, outfit } from './sketch.js'
 import { clamp } from './math.js'
 
@@ -22,14 +22,14 @@ const LIGHTS = {
 }
 const ROOMS = {
   outfit: ['Outfit', { sets: ['Ready-made', { at: 0.5, zoom: 1, yaw: 0.45 }], ...Object.fromEntries(Object.entries(PLACES).map(([k, p]) => [k, [p[0], p[3]]])), under: ['Underlayers', { at: 0.5, zoom: 1.05, yaw: 0.45 }] }],
-  body: ['Body', { figure: ['Figure', { at: 0.5, zoom: 1.05, yaw: 0.45 }], ...Object.fromEntries(Object.entries(AREAS).map(([k, a]) => [k, [a[0], a[2] || { at: 0.5, zoom: 1.05, yaw: 0.45 }]])) }],
-  face: ['Face', { faces: ['Type', { at: 0.93, zoom: 5.4, yaw: 0.35 }], looks: ['Skin and hair', { at: 0.9, zoom: 4.4, yaw: 0.5 }], ...Object.fromEntries(Object.keys(FEATURES).map((k) => [k, [k, { at: 0.93, zoom: k === 'Shape' ? 5.4 : 6.4, yaw: k === 'Ears' ? 1.2 : 0.3 }]])) }],
+  body: ['Body', { figure: ['Figure', { at: 0.5, zoom: 1.05, yaw: 0.45 }], complexion: ['Skin', { at: 0.86, zoom: 3.6, yaw: 0.5 }], ...Object.fromEntries(Object.entries(AREAS).map(([k, a]) => [k, [a[0], a[2] || { at: 0.5, zoom: 1.05, yaw: 0.45 }]])) }],
+  face: ['Face', { faces: ['Type', { at: 0.93, zoom: 5.4, yaw: 0.35 }], looks: ['Hair and colours', { at: 0.9, zoom: 4.4, yaw: 0.5 }], ...Object.fromEntries(Object.keys(FEATURES).map((k) => [k, [k, { at: 0.93, zoom: k === 'Shape' ? 5.4 : 6.4, yaw: k === 'Ears' ? 1.2 : 0.3 }]])) }],
 }
 
 const LONG = { long: 1, short: 0.2, bare: 0 }, TIGHT = { long: 1, knee: 0.52, bare: 0.12 } // see `sleeves` and `tights` in look.js
 /** How the body in the changing room is dressed underneath. */
 export const under = ({ face, kit }) => {
-  const skin = { skin: face.skin, eyes: face.eyes, lips: face.lips || null, brows: face.brows, freckles: face.freckles, stubble: face.stubble, hair: { colour: face.hair, style: face.style || null } }
+  const skin = { skin: face.skin, eyes: face.eyes, lips: face.lips || null, brows: face.brows, stubble: face.stubble, ...Object.fromEntries(Object.keys(COMPLEXION).map((k) => [k, face[k]])), hair: { colour: face.hair, style: face.style || null } }
   const is = (k) => meant(kit, k), stuff = { weave: kit.baseCloth, texture: is('baseWeave'), softness: is('baseSoft'), stretch: is('baseGive'), shine: is('baseShine') }
   return kit.under === 'swim'
     ? { ...skin, ...stuff, underwear: kit.base, back: kit.swimBack === 'full' ? 1 : 0, trim: kit.baseTrim, trimWidth: is('swimEdge'), topSize: is('swimTop'), bottomSize: is('swimLow'), lining: is('swimLining'), tightness: is('swimHold'), ties: kit.hipTies, backTies: kit.backTies, bow: is('swimBow'), nippleProjection: 0 }
@@ -318,6 +318,10 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     return rows.length ? [el('div', { className: 'cuts' }, ...rows)] : []
   }
   const words = (list) => el('div', { className: 'words', role: 'group' }, ...list)
+  // Colours and amounts of the skin and the face.
+  const paint = (k) => (c) => ((look.face[k] = c), body.wear(under(look)), tuck(body, shown()))
+  const shades = (k) => [title(SWATCHES[k][0]), swatches(SWATCHES[k][0], SWATCHES[k][1], look.face[k], paint(k))]
+  const shares = (list) => Object.entries(list).map(([k, label]) => slider(label, [0, 1, 0.05], () => look.face[k], (v) => ((look.face[k] = v), body.wear({ [k]: v }, { quick: true }), show()), null, (v) => `${Math.round(v * 100)} %`))
   const pages = {
     sets: () => [
       title('Start with an outfit'),
@@ -342,21 +346,19 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     figure: () => [
       title('Start with a figure'),
       ...['female', 'male'].flatMap((s, frame) => [el('p', { className: 'fine', textContent: frame ? 'Masculine' : 'Feminine' }), words(Object.entries(FIGURES[s]).map(([k, [text, set]]) => press(k === 'instagram' ? 'Model' : text, same(figure(frame, set), look.body), () => (remember(), (look.body = figure(frame, set)), settle(), build()))))]),
-      ...sliders({ frame: 'Frame', height: 'Height', age: 'Age' }),
+      ...sliders(FIGURE),
       ...[el('p', { className: 'fine', textContent: 'The other pages change one part of the body at a time.' })],
     ],
     faces: () => [title('Start with a face'), words(Object.values(FACES).map(([text, set]) => {
       const others = Object.fromEntries(Object.entries(look.body).filter(([k]) => !FACE_SETTINGS.includes(k)))
       return press(text, same({ ...others, ...set }, look.body), () => (remember(), (look.body = { ...others, ...set }), settle(), build()))
     })), el('p', { className: 'fine', textContent: 'Then change the eyes, nose, mouth and the rest one by one.' })],
-    looks: () => {
-      const set = (k) => (c) => ((look.face[k] = c), body.wear(under(look)), tuck(body, shown()))
-      return [
-        title('Hair'), words(Object.entries({ '': 'Usual', ...HAIR }).map(([k, text]) => press(text, look.face.style === k, () => (remember(), set('style')(k), undress(), build())))),
-        ...['hair', 'skin', 'eyes', 'lips'].flatMap((k) => [title(SWATCHES[k][0]), swatches(SWATCHES[k][0], SWATCHES[k][1], look.face[k], set(k))]),
-        title('Details'), ...Object.entries(AMOUNTS).map(([k, label]) => slider(label, [0, 1, 0.05], () => look.face[k], (v) => ((look.face[k] = v), body.wear({ [k]: v }, { quick: true }), show()), null, (v) => `${Math.round(v * 100)} %`)),
-      ]
-    },
+    looks: () => [
+      title('Hair'), words(Object.entries({ '': 'Usual', ...HAIR }).map(([k, text]) => press(text, look.face.style === k, () => (remember(), paint('style')(k), undress(), build())))),
+      ...['hair', 'eyes', 'lips'].flatMap(shades),
+      title('Details'), ...shares(AMOUNTS),
+    ],
+    complexion: () => [...shades('skin'), title('Texture'), ...shares(COMPLEXION)],
   }
   for (const [k, [, choices, colours, , cut]] of Object.entries(PLACES)) pages[k] = () => {
     const [, shape, , stuff] = TAILORING[cut] || []

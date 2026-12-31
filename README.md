@@ -27,7 +27,7 @@ Open [localhost:8000](http://localhost:8000/). The game needs WebGL 2 with the `
 | Sharper carve, or grab in the air | Shift |
 | Ride a lift, or skip the ride | E |
 | Piste map | M |
-| Change view | V |
+| Change view: behind, close, first person, wide | V |
 | Back on your feet | R |
 | Time of day, weather | T, N |
 | Pause | P or Esc |

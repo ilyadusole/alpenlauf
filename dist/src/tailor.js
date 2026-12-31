@@ -584,7 +584,7 @@ export function skier(body, look) {
     if (limb[i * 3 + 1] > 0.92) return false
     return y > 0.9 ? kit.cut === 'none' : kit.fit === 'none' || limb[i * 3 + 1] > end - 0.05
   }
-  const { face } = look, skin = tint(face.skin), shirt = tint(kit.base), tights = tint(kit.leggings), white = tint('#e9e6e0'), iris = tint(face.eyes), lips = tint(face.lips || '#b0665a')
+  const { face } = look, blood = 0.4 * (2 * face.rosy - 1), skin = tint(face.skin).map((v, i) => v * (1 + blood * [0.03, -0.24, -0.29][i])), shirt = tint(kit.base), tights = tint(kit.leggings), white = tint('#e9e6e0'), iris = tint(face.eyes), lips = tint(face.lips || '#b0665a')
   // A bikini is the piece that was cut for this body, see below. The skin right under it has its colour, in case it shows through.
   const swim = !thermal && !!body.clothes, worn = swim && body.worn, dipped = swim && tint(kit.base), trim = swim && tint(kit.baseTrim)
   const paint = (i) => {
