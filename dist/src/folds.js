@@ -127,7 +127,7 @@ export function topFolds([x, y, z], t, arm, { hem, cuff, much, free, room = 0 })
     const turn = atan2(x, z + 0.015), around = turn * 0.155, over = y - hem
     // Gathers that rise from the hem, and one slack roll above it.
     if (!free) h += 0.0055 * smooth(0.0, 0.03, over) * smooth(0.17, 0.05, over) * (pulls(over * 9, around / 0.042, k + 13) - 0.3) + 0.006 * wide * bump(over, 0.085, 0.05) * (rolls(around * 5, over / 0.075, k + 17) - 0.5)
-    else h += 0.005 * smooth(0.3, 0.02, over) * (pulls(over * 3, around / 0.075, k + 13) - 0.3)
+    else h += (0.005 + 0.013 * max(0, room)) * smooth(0.3 + 0.12 * max(0, room), 0.02, over) * (pulls(over * 3, around / (0.075 + 0.03 * max(0, room)), k + 13) - 0.3)
     // From the armpit towards the middle and the waist.
     h += 0.0068 * bump(y, 1.2, 0.12) * smooth(0.02, 0.13, abs(x)) * pulls(abs(x) * 7, ((y - 1.27) + (abs(x) - 0.16) * 0.85) / 0.052, k + 21)
     h += 0.0035 * (pulls(y * 4, (around + y * 0.12) / 0.085, k + 25) - 0.25)

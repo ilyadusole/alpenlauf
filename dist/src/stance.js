@@ -38,6 +38,8 @@ export class Stance {
     this.poles.applyMatrix4(ROUND)
     this.poles.visible = false
   }
+  /** How fast the air comes, and how hard they turn: see loose.js. */
+  get air() { return this.skiing && this.state ? this.state : {} }
   get skiing() { return this.name !== 'stand' }
   /** After the body has changed. */
   fit() {

@@ -11,13 +11,13 @@ import { LOOSE, looseUniforms } from './loose.js'
 export const LAYERS = /* glsl */ `
 uniform float uUnder;
 float layer(vec4 wear) {
-  if (wear.x < 0.5) return wear.z < -2.5 ? 0.024 : 0.0;
+  if (wear.x < 0.5) return wear.z < -2.5 ? 0.03 : 0.0;
   if (wear.x < 1.5) return 0.0;
   if (wear.x < 2.5) return uUnder;
   if (wear.x < 3.5) return 0.0;
   if (wear.x < 5.5) return -0.005;
   if (wear.x < 6.5) return 0.005;
-  return wear.x < 7.5 ? 0.012 : 0.017;
+  return wear.x < 7.5 ? 0.018 : 0.024;
 }
 vec4 recede(vec4 seen, float far) {
   vec4 p = projectionMatrix * seen, q = projectionMatrix * (seen - vec4(0.0, 0.0, far, 0.0));
@@ -47,7 +47,7 @@ export function dye(u, kit) {
   ;['jacket', 'panel', 'trim', 'trousers', 'stripe', 'glove', 'scarf', 'pack', 'warmers', 'sock', 'hoops'].forEach((k, i) => u.uDye.value[i].set(kit[k]))
   u.uCut.value.set(which('pattern', kit.pattern), which('legs', kit.legs), { puffer: 1, vest: 1, jumper: 2, tee: 3, tank: 5 }[kit.cut] ?? 0, kit.cut === 'none' ? 0 : 1)
   u.uEnds.value.set(hemline(kit), sleeve(kit), reach(kit), waistline(kit))
-  u.uUnder.value = kit.fit === 'leggings' ? 0.019 : 0.012 // socks go over leggings
+  u.uUnder.value = kit.fit === 'leggings' ? 0.027 : 0.012 // socks go over leggings
   u.uSock.value.set(which('socks', kit.socks), sockTop(kit))
   u.uLens.value.set(...lens(kit))
   stuffs(kit).forEach((s, i) => (u.uStuff.value[i].set(s.weave, s.size, s.depth, s.crease), u.uTouch.value[i].set(s.shine, s.fuzz)))
@@ -231,7 +231,7 @@ function suitMaterial() {
           // Along the body and around it, or along the sleeve.
           bool sleeve = vWear.x < 1.5 && vWear.z > 0.0; vec3 side = abs(cross(dFdx(vRest), dFdy(vRest)));
           at = vec2(side.x > side.z ? vRest.z : vRest.x, sleeve ? vWear.y * 0.42 : vRest.y) / stuff.y;
-          near = 1.0 - smoothstep(0.12, 0.36, max(length(dFdx(at)), length(dFdy(at))));
+          near = 1.0 - smoothstep(0.05, 0.16, max(length(dFdx(at)), length(dFdy(at))));
           threads = weave(at, stuff.x);
           diffuseColor.rgb *= 1.0 + (wn(vec2(at.x * 0.9, at.y * 0.04)) * 0.5 + wn(vec2(at.x * 0.04, at.y * 0.9)) * 0.5 - 0.5) * 0.18 * stuff.z;
           diffuseColor.rgb *= mix(1.0, 0.7 + 0.38 * threads, near * stuff.z);

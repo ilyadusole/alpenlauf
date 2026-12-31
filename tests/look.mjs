@@ -1,6 +1,6 @@
 // The design of a skier: only what is safe gets through, everything on offer exists, and cloth stays on the body.
 import assert from 'node:assert/strict'
-import { tidy, start, ready, surprise, range, offers, meant, reach, hemline, thermals, sockTop, warmTop, lens, COVER, AMOUNT, UNDERLAYER, SLIDERS, CHOICES, PLACES, OUTFITS, waistline, cropped, tucked, layers } from '../dist/src/look.js'
+import { tidy, start, ready, surprise, range, offers, meant, reach, sleeve, hemline, thermals, sockTop, warmTop, lens, COVER, AMOUNT, UNDERLAYER, SLIDERS, CHOICES, PLACES, OUTFITS, waistline, cropped, tucked, layers } from '../dist/src/look.js'
 import { settle, stuffs, FABRICS } from '../dist/src/fabric.js'
 import { sketch, outfit } from '../dist/src/sketch.js'
 
@@ -51,10 +51,18 @@ assert.deepEqual(layers({ ...usual, cut: 'none', fit: 'none' }), [])
 for (const cut of Object.keys(CHOICES.cut[1])) for (const topLong of [-1, 0, 1]) {
   const at = [-1, -0.5, 0, 0.5, 1].map((legWaist) => waistline({ ...usual, cut, topLong, legWaist })), seen = cut === 'none' || cropped({ ...usual, cut, topLong })
   for (let i = 1; i < 5; i++) assert.ok(seen ? at[i] > at[i - 1] - 1e-9 : at[i] === at[0], cut)
-  assert.ok((!seen || at[0] > 0.93) && at[4] < 1.11 && (cut === 'none' || at[4] < hemline({ ...usual, cut, topLong }) + 0.061), cut + ' waist')
+  assert.ok((!seen || at[0] > 0.9) && at[4] < 1.11 && (cut === 'none' || at[4] < Math.max(0.931, hemline({ ...usual, cut, topLong }) + 0.061)), cut + ' waist')
   assert.equal(offers('legWaist', { ...usual, cut, topLong }), seen, cut)
 }
-assert.ok(waistline({ ...usual, cut: 'none', legWaist: 1 }) - waistline({ ...usual, cut: 'none', legWaist: -1 }) > 0.12, 'a low waist is much lower than a high one')
+assert.ok(waistline({ ...usual, cut: 'none', legWaist: 1 }) - waistline({ ...usual, cut: 'none', legWaist: -1 }) > 0.16, 'a low waist is much lower than a high one')
+assert.ok(reach({ ...usual, fit: 'shorts', legLong: -1 }) < 0.08)
+// The wider a T-shirt, the longer it is and its sleeves, up to something to throw over. Shorts and trousers still reach well up under it.
+for (const topLong of [0, 1]) {
+  const worn = [-1, 0, 1].map((topRoom) => ({ ...usual, cut: 'tee', topLong, topRoom }))
+  assert.ok(hemline(worn[2]) <= hemline(worn[1]) && hemline(worn[1]) === hemline(worn[0]) && hemline(worn[2]) > 0.69, 'the hem of a T-shirt')
+  assert.ok(sleeve(worn[2]) > sleeve(worn[1]), 'the sleeves of a T-shirt')
+  for (const kit of worn) assert.ok(waistline(kit) > Math.max(0.929, hemline(kit) + 0.059), 'bottoms under a T-shirt')
+}
 assert.ok(sockTop({ sockHigh: 1 }) < 0.2 && sockTop({ sockHigh: -1 }) > 0.7 && sockTop({}) > 0.5, 'socks go from the ankle to the thigh')
 assert.ok(warmTop({ ...usual, fit: 'shorts', warmHigh: 1 }) < warmTop({ ...usual, fit: 'shorts', warmHigh: -1 }), 'leg warmers have a height')
 assert.ok(warmTop({ ...usual, fit: 'shorts', legLong: 1, warmHigh: 1 }) > reach({ fit: 'shorts', legLong: 1 }), 'leg warmers begin below the shorts')

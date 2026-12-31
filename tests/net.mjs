@@ -56,6 +56,27 @@ const ends = [30, 60, 120].map((rate) => {
 })
 for (const e of ends) assert.ok(e.every((v, i) => Math.abs(v - ends[1][i]) < 0.02), 'the same at any frame rate')
 
+// Gusts throw soft cloth from side to side, and hardly move stiff cloth. What is sewn tight stays where it is.
+const sway = (give, free) => {
+  const n = new Net(sewn([{ ...tube(0.15, { free }), give }])), at = []
+  for (let i = 0; i < 300; i++) {
+    n.step(1 / 60, bones(), DOWNWARDS, [0, 0, 0], 5)
+    at.push(n.at.reduce((s, v, k) => s + (k % 3 ? 0 : v - n.goal[k]), 0) / n.n)
+  }
+  return [Math.min(...at), Math.max(...at)]
+}
+const [left, right] = sway(1.1, 0.16), [a, b] = sway(0.3, 0.05), still = sway(1.1, 0)
+assert.ok(left < -0.01 && right > 0.01, `soft cloth sways: ${left} to ${right}`)
+assert.ok(b - a < (right - left) / 3, 'stiff cloth sways less')
+assert.ok(still[1] - still[0] < 1e-6)
+// A raised thigh in a skirt lifts the top that is worn over it.
+const lap = [[1, [0.05, 0.9, 0], [0.05, 0.5, 0]]], raised = [...bones(), 1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0.9, 0.9, 1], [bare, lifted] = [null, [0.12, 0.1]].map((skirt) => {
+  const n = new Net(sewn([tube(0.15, { over: 1, free: 0.12 })], 4, lap, skirt))
+  run(n, () => raised, 1)
+  return Math.max(...Array.from({ length: n.n }, (_, i) => Math.hypot(...[0, 1, 2].map((c) => n.at[i * 3 + c] - n.goal[i * 3 + c]))))
+})
+assert.ok(lifted > bare + 0.01, 'a top lies over a skirt')
+
 // The end of a top stays over the bottoms, also when it is blown against them.
 const both = new Net(sewn([tube(0.15, { over: -1, low: 0.2, high: 0.8, free: 0.03 }), tube(0.158, { over: 1, low: 0.5, high: 1.1, free: 0.06 })]))
 assert.ok(both.above.length && both.below.length)

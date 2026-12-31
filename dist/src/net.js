@@ -7,29 +7,36 @@ import { min, max, abs, hypot, sqrt, sin, ceil, exp, clamp, smooth } from './mat
  * Puts pieces of cloth into one net: [{ position, normal, bone, hold, index, free, room, down, give }], with `bones` bones to a point. `free` is
  * how far a point may leave its place (m), `room` how far of that it may go towards the skin, `down` which way it hung when it was cut, and
  * `give` how soft it is, from 0 to 1. `thighs`: [bone, [x, y, z] of the hip, the same of the knee] for each.
+ * `skirt`: how thick the thighs are with a skirt on, at the upper end and at the knee. It isn't in here, but a top has to lie over it.
  */
-export function sewn(pieces, bones = 4, thighs = []) {
-  const out = { position: [], normal: [], bone: [], hold: [], free: [], room: [], down: [], over: [], give: [], index: [] }
+export function sewn(pieces, bones = 4, thighs = [], skirt = null) {
+  const out = { position: [], normal: [], bone: [], hold: [], free: [], room: [], down: [], over: [], edge: [], give: [], index: [] }
   for (const g of pieces) {
     const base = out.free.length, more = (a, b) => { for (const v of b) a.push(v) }
     for (const v of g.index) out.index.push(base + v)
     for (const k of ['position', 'normal', 'bone', 'hold', 'free', 'room', 'down', 'over']) more(out[k], g[k])
+    more(out.edge, g.edge || g.free.map(() => 0))
     more(out.give, g.free.map(() => g.give))
   }
-  const { index, position: P } = out, n = out.free.length, long = (a, b) => hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2]), sides = new Map(), threads = [], bends = []
+  const { index, position: P } = out, n = out.free.length, long = (a, b) => hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2]), sides = new Map(), threads = [], bends = [], once = new Map()
   for (let i = 0; i < index.length; i += 3) for (let e = 0; e < 3; e++) {
     const a = index[i + e], b = index[i + ((e + 1) % 3)], c = index[i + ((e + 2) % 3)], key = min(a, b) * n + max(a, b)
     // Two triangles with a side in common: their far corners say how much the cloth is bent there.
-    if (sides.has(key)) bends.push([sides.get(key), c])
-    else sides.set(key, c), threads.push([a, b])
+    if (sides.has(key)) bends.push([sides.get(key), c]), once.delete(key)
+    else sides.set(key, c), threads.push([a, b]), once.set(key, [a, b])
   }
+  // Hems: each point of one, and the two beside it.
+  const hems = [], next = new Map()
+  for (const [a, b] of once.values()) if (out.edge[a] && out.edge[b]) for (const [i, j] of [[a, b], [b, a]]) next.has(i) ? next.get(i).push(j) : next.set(i, [j])
+  for (const [i, [a, b, c]] of next) if (b !== undefined && c === undefined && out.free[i] > 0.0005) hems.push([i, a, b])
   // The end of a top lies over the bottoms: `above` are its points, and `below` those of the bottoms that it can come to lie on.
   const above = [], below = []
-  if (out.over.some((v) => v < 0)) for (let i = 0; i < n; i++) if (out.over[i] > 0) above.push(i)
+  if (skirt || out.over.some((v) => v < 0)) for (let i = 0; i < n; i++) if (out.over[i] > 0) above.push(i)
   const low = min(...above.map((i) => P[i * 3 + 1]))
   for (let i = 0; i < n; i++) if (out.over[i] < 0 && P[i * 3 + 1] > low - 0.2 && above.length) below.push(i)
   // How thick the thighs are with these bottoms on, at the upper end and at the knee.
   const rods = thighs.map(([bone, a, b]) => {
+    if (skirt) return [bone, ...a, ...b, ...(above.length ? skirt : [0, 0])]
     const d = b.map((v, c) => v - a[c]), l = d.reduce((sum, v) => sum + v * v, 0), sum = [0, 0], many = [0, 0]
     for (const i of below) {
       const p = [0, 1, 2].map((c) => P[i * 3 + c] - a[c]), t = (p[0] * d[0] + p[1] * d[1] + p[2] * d[2]) / l, end = t > 0.12 && t < 0.35 ? 0 : t > 0.35 && t < 0.6 ? 1 : -1
@@ -42,7 +49,7 @@ export function sewn(pieces, bones = 4, thighs = []) {
   // Threads that can't move, as both of their ends are sewn tight, need no work.
   const loose = ([a, b]) => out.free[a] > 0.0005 || out.free[b] > 0.0005, list = (all) => all.filter(loose), T = list(threads), B = list(bends)
   return {
-    n, rods, above: Uint16Array.from(above), below: Uint16Array.from(below), beside: Uint16Array.from(beside.flat()), off: Float32Array.from(above, (i) => out.over[i]), sides: Uint8Array.from(beside, (l) => l.length), on: new Uint16Array(above.length), even: new Float32Array(above.length * 3), position: Float32Array.from(P), normal: Float32Array.from(out.normal), bone: Uint8Array.from(out.bone), hold: Float32Array.from(out.hold, (v) => v / 255), bones, down: Float32Array.from(out.down), free: Float32Array.from(out.free), room: Float32Array.from(out.room), give: Float32Array.from(out.give),
+    n, rods, hems: Uint16Array.from(hems.flat()), above: Uint16Array.from(above), below: Uint16Array.from(below), beside: Uint16Array.from(beside.flat()), off: Float32Array.from(above, (i) => out.over[i]), sides: Uint8Array.from(beside, (l) => l.length), on: new Uint16Array(above.length), even: new Float32Array(above.length * 3), position: Float32Array.from(P), normal: Float32Array.from(out.normal), bone: Uint8Array.from(out.bone), hold: Float32Array.from(out.hold, (v) => v / 255), bones, down: Float32Array.from(out.down), free: Float32Array.from(out.free), room: Float32Array.from(out.room), give: Float32Array.from(out.give),
     index: Uint16Array.from(index), threads: Uint16Array.from(T.flat()), long: Float32Array.from(T, ([a, b]) => long(a, b)), bends: Uint16Array.from(B.flat()), wide: Float32Array.from(B, ([a, b]) => long(a, b)),
   }
 }
@@ -55,7 +62,7 @@ export class Net {
     this.links = new Map([...this.below].map((i) => [i, []]))
     for (let j = 0; j < this.threads.length; j += 2) for (const [a, b] of [[j, j + 1], [j + 1, j]]) if (this.links.has(this.threads[b])) this.links.get(this.threads[a])?.push(this.threads[b])
     this.tick = 0
-    Object.assign(this, { at: room(), before: room(), goal: room(), last: room(), up: room(), fall: room(), flat: room(), bent: room(), turn: new Float32Array(n * 9), way: new Float32Array(n * 6), ready: false, time: 0 })
+    Object.assign(this, { at: room(), before: room(), goal: room(), last: room(), up: room(), fall: room(), flat: room(), bent: room(), turn: new Float32Array(n * 9), way: new Float32Array(n * 6), ready: false, time: 0, gusts: true })
   }
   // Where skinning puts the net. `bones` are matrices, one after the other.
   #place(bones) {
@@ -97,6 +104,8 @@ export class Net {
   }
   #move(h, share, part, bones, pull, blow) {
     const { n, at, before, goal, last, up, fall, free, room, give, threads, long, bends, wide } = this, [px, py, pz] = pull, t = (this.time += h), hh = h * h
+    // Gusts throw soft cloth from side to side.
+    const gust = this.gusts ? min(5, blow) * (1.5 * sin(t * 2.6) + 0.8 * sin(t * 6.1 + 1)) : 0
     for (let i = 0; i < n; i++) {
       if (free[i] < 0.0005) continue
       const o = i * 3, soft = give[i], slow = exp(-(9 - 5 * soft) * h), back = 1 - exp(-(9 - 7 * soft) * h), flap = blow * (0.4 + soft) * sin(t * 31 + goal[o + 1] * 38 + goal[o] * 21) * sin(t * 19 + goal[o + 2] * 27 - goal[o + 1] * 16)
@@ -104,7 +113,7 @@ export class Net {
         const k = o + c, way = (goal[k] - last[k]) * part, here = last[k] + (goal[k] - last[k]) * share, v = at[k] - before[k]
         before[k] = at[k]
         // It is slowed down to how fast the body moves, and drawn to its shape.
-        const next = at[k] + way + (v - way) * slow + ((c ? (c > 1 ? pz : py) : px) + fall[k] + up[k] * flap) * (0.6 + 0.6 * soft) * hh
+        const next = at[k] + way + (v - way) * slow + ((c ? (c > 1 ? pz : py) : px + gust * soft * soft) + fall[k] + up[k] * flap) * (0.6 + 0.6 * soft) * hh
         at[k] = next + (here - next) * back * 0.35
       }
     }
@@ -135,7 +144,16 @@ export class Net {
       }
       this.#above()
     }
+    this.#hem()
     if (this.above.length && share === 1) for (let k = 0; k < 6; k++) this.#iron(), this.#lift(bones), this.#above()
+  }
+  // A hem is sewn: it bends less than the rest, so what moves a point of it moves those beside it as well.
+  #hem() {
+    const { at, goal, hems } = this
+    for (let round = 0; round < 3; round++) for (let k = 0; k < hems.length; k += 3) {
+      const i = hems[k] * 3, a = hems[k + 1] * 3, b = hems[k + 2] * 3
+      for (let c = 0; c < 3; c++) at[i + c] += (goal[i + c] + (at[a + c] - goal[a + c] + at[b + c] - goal[b + c]) / 2 - at[i + c]) * 0.5
+    }
   }
   // A raised thigh lifts the end of a top.
   #lift(bones) {
@@ -155,6 +173,7 @@ export class Net {
   // Some are looked for everywhere each time, in case it slid across a gap.
   #lie() {
     const { at, above, below, on, links } = this, tick = this.looked ? (this.tick = (this.tick + 1) % 12) : -1
+    if (!below.length) return
     this.looked = true
     for (let k = 0; k < above.length; k++) {
       const o = above[k] * 3, x = at[o], y = at[o + 1], z = at[o + 2]
@@ -189,10 +208,12 @@ export class Net {
   // Keeps it outside of that.
   #above() {
     const { at, up, above, on, off } = this, OFF = 0.013 // creases in the bottoms are about as high
+    if (!this.below.length) return
     for (let k = 0; k < above.length; k++) {
-      const o = above[k] * 3, b = on[k] * 3, lack = OFF * off[k] - (at[o] - at[b]) * up[b] - (at[o + 1] - at[b + 1]) * up[b + 1] - (at[o + 2] - at[b + 2]) * up[b + 2]
+      // It comes out over their waistband little by little, or there would be a step.
+      const o = above[k] * 3, b = on[k] * 3, out = smooth(0, 0.8, off[k]), lack = OFF * off[k] - (at[o] - at[b]) * up[b] - (at[o + 1] - at[b + 1]) * up[b + 1] - (at[o + 2] - at[b + 2]) * up[b + 2]
       // Within a crease of the bottoms, or far inside of them, that would be the wrong way.
-      if (lack > 0 && lack < 0.045 && up[o] * up[b] + up[o + 1] * up[b + 1] + up[o + 2] * up[b + 2] > 0.35) at[o] += up[b] * lack, at[o + 1] += up[b + 1] * lack, at[o + 2] += up[b + 2] * lack
+      if (lack > 0 && lack < 0.045 && up[o] * up[b] + up[o + 1] * up[b + 1] + up[o + 2] * up[b + 2] > 0.35) at[o] += up[b] * lack * out, at[o + 1] += up[b + 1] * lack * out, at[o + 2] += up[b + 2] * lack * out
     }
   }
   // How far each point is from where skinning puts it, and how much its normal has turned, both as on the standing body: `way`.

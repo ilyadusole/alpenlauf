@@ -175,7 +175,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     skirt.visible = !!hang
     old?.dispose()
     tuck(body, k)
-    depth.uFar.value = k ? 0.024 : 0
+    depth.uFar.value = k ? 0.03 : 0
     depth.uNeck.value = body.joints[body.kit.boneAt.Neck].y - 0.02
     depth.uHand.value.copy(body.joints[body.kit.boneAt.LeftHand])
     for (const m of [body.clothes, ...(body.cords || [])]) if (m?.material && !m.material.userData.recedes) (m.material.userData.recedes = true), receding(m.material, depth, 0.8)
@@ -542,7 +542,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     camera.updateProjectionMatrix()
     stance.update(still.matches ? 0 : dt, up)
     hang?.follow(still.matches ? 0 : dt)
-    if (cloth.visible) loose?.follow(still.matches ? 0 : dt)
+    if (cloth.visible) loose?.follow(still.matches ? 0 : dt, stance.air)
     renderer.render(scene, camera)
   }
   let last = 0

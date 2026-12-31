@@ -5,7 +5,7 @@ import * as T from 'three'
 import { Net } from './net.js'
 import { Skeleton } from './skeleton.js'
 import { glide, move } from './stance.js'
-import { clamp, min, abs } from './math.js'
+import { clamp, min, abs, sin } from './math.js'
 
 const WIDE = 256 // of the picture that the shaders read: two dots for each point, how far it moves and how much it turns
 export const looseUniforms = () => ({ uNet: { value: null }, uLoose: { value: 0 } })
@@ -52,11 +52,13 @@ export class Worn {
     this.net = new Net(net)
     this.picture = new Picture(net.n, uniforms)
   }
-  follow(dt) {
+  follow(dt, air = {}) {
     const { skeleton } = this.body
     this.body.updateMatrixWorld(true)
     skeleton.update()
-    this.net.step(dt, skeleton.boneMatrices, [0, -1, 0])
+    // As if there were wind from the front, as fast as they ski.
+    const { speed = 0, edge = 0 } = air, gust = min(1, speed / 24)
+    this.net.step(dt, skeleton.boneMatrices, [0, -1, 0], [-edge * SWING * 0.6, 0, -min(PUSH, speed * 0.25)], 11 * gust)
     this.picture.show(this.net.way)
   }
   dispose() {
@@ -153,7 +155,8 @@ export class Mix {
       s.v += ((p[s.name] - s.x) * 170 - s.v * 11) * (dt / many)
       s.x += s.v * (dt / many)
     }
-    const amount = [clamp(lean.x / much[0], 0, 1.25), clamp(lean.x / much[1], 0, 1.25), clamp(tuck.x / much[2], -0.15, 1.15), clamp(air.x / much[3], -0.3, 1.15), clamp(sit.x / much[4], -0.1, 1.1)]
+    const side = lean.x + clamp(speed / 24) * (1 - p.sit) * abs(much[1]) * (0.5 * sin(this.time * 2.6) + 0.27 * sin(this.time * 6.1 + 1))
+    const amount = [clamp(side / much[0], 0, 1.25), clamp(side / much[1], 0, 1.25), clamp(tuck.x / much[2], -0.15, 1.15), clamp(air.x / much[3], -0.3, 1.15), clamp(sit.x / much[4], -0.1, 1.1)]
     // The flutter goes round and round, from one picture to the next.
     const at = ((this.time / BEAT) * FRAMES) % FRAMES, k = Math.floor(at), blow = clamp(speed / 13, 0, 1.4) * (1 - clamp(p.sit))
     return [...amount.map((a, i) => [a, moves[i]]), [blow * (1 - at + k), moves[MOVES.length + k]], [blow * (at - k), moves[MOVES.length + ((k + 1) % FRAMES)]]].filter(([a]) => abs(a) > 0.002)
@@ -169,6 +172,7 @@ export class Mix {
 export class Replayed {
   constructor(net, uniforms, joints) {
     const skeleton = new Skeleton(), cloth = new Net(net)
+    cloth.gusts = false // `Mix` has them
     skeleton.fit(joints)
     const felt = new Felt(skeleton)
     this.shapes = record(skeleton, (dt, ...air) => (felt.follow(dt, ...air), cloth.step(dt, felt.list, felt.below.toArray(), felt.force.toArray(), 11 * felt.gust)), () => cloth.way.slice())

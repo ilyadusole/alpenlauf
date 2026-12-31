@@ -96,7 +96,7 @@ export const lens = ({ lensSolid: a = 0, lensMirror: b = 0 }) => [a < 0 ? 0.86 +
 /** How far down the leg bottoms go: 0 is the hip, 0.5 the knee, 1 the ankle. */
 export function reach({ fit, legLong = 0 }) {
   const by = (short, usual, long) => (legLong < 0 ? usual + (usual - short) * legLong : usual + (long - usual) * legLong)
-  return fit === 'none' ? 0 : fit === 'shorts' ? by(0.1, 0.38, 0.56) : fit === 'skirt' ? by(0.13, 0.34, 0.7) : fit === 'leggings' ? by(0.15, 0.93, 0.95) : by(0.4, 0.865, 0.9)
+  return fit === 'none' ? 0 : fit === 'shorts' ? by(0.07, 0.38, 0.56) : fit === 'skirt' ? by(0.13, 0.34, 0.7) : fit === 'leggings' ? by(0.15, 0.93, 0.95) : by(0.4, 0.865, 0.9)
 }
 /** Where socks and leg warmers begin, just as `reach`. Usually socks go up to the knee. */
 const from = (by, low, usual, high) => (by < 0 ? usual + (usual - low) * by : usual + (high - usual) * by)
@@ -105,17 +105,18 @@ export const warmTop = (kit) => Math.max(from(kit.warmHigh || 0, 0.72, 0.57, 0.3
 /** Whether socks and leg warmers show with these bottoms. */
 export const bare = (kit) => kit.fit === 'skirt' || kit.fit === 'leggings' || reach(kit) < 0.62
 /** How far down the arm a top goes: 0 is the shoulder, 0.5 the elbow, 1 the wrist. */
-export function sleeve({ cut, topArms = 0 }) {
+export function sleeve({ cut, topArms = 0, topRoom = 0 }) {
   if (cut === 'none') return 0
   if (cut === 'vest') return 0.045
   if (cut === 'tank') return 0.02
-  const [short, usual, long] = cut === 'tee' ? [0.045, 0.3, 0.7] : [0.12, 0.985, 0.995]
+  const [short, usual, long] = cut === 'tee' ? [0.045, 0.3 + 0.11 * Math.max(0, topRoom), 0.7] : [0.12, 0.985, 0.995]
   return topArms < 0 ? usual + (usual - short) * topArms : usual + (long - usual) * topArms
 }
 /** How high the hem of a top is on the average body (m). */
-export const hemline = ({ cut, topLong = 0, cover = COVER }) => {
-  const usual = cut === 'tee' || cut === 'tank' ? 0.855 : cut === 'jumper' ? 0.862 : 0.838
-  return topLong < 0 ? usual + (usual - cover) * topLong : usual + (0.8 - usual) * topLong
+export const hemline = ({ cut, topLong = 0, topRoom = 0, cover = COVER }) => {
+  // A wide T-shirt is something to throw over: it comes down further, to the middle of the thigh at most.
+  const usual = cut === 'tee' ? 0.855 - 0.05 * Math.max(0, topRoom) : cut === 'tank' ? 0.855 : cut === 'jumper' ? 0.862 : 0.838
+  return topLong < 0 ? usual + (usual - cover) * topLong : usual + ((cut === 'tee' ? 0.7 : 0.8) - usual) * topLong
 }
 /** Whether a top leaves the waist free. */
 export const cropped = (kit) => kit.cut !== 'none' && hemline(kit) > 0.985
@@ -134,8 +135,10 @@ export function layers(kit) {
  * it. Under a top they go up no further than they have to, so that they can't come through that. */
 export const waistline = (kit) => {
   const short = cropped(kit), { legWaist: v = 0 } = kit, usual = short ? BELT : 1.035
-  if (kit.cut !== 'none' && !short) return Math.min(1.035, hemline(kit) + (['tee', 'tank', 'jumper'].includes(kit.cut) ? 0.035 : 0.06))
-  return v < 0 ? usual + (usual - 0.94) * v : usual + (Math.max(usual, short ? Math.min(1.1, hemline(kit) - 0.008) : 1.1) - usual) * v
+  if (kit.cut !== 'none' && !short) return Math.min(1.035, Math.max(0.93, hemline(kit) + 0.06 + 0.05 * Math.max(0, kit.topRoom || 0)))
+  // Very short ones still have a side seam.
+  const low = kit.fit === 'shorts' ? Math.max(0.905, 0.99 - 0.8 * reach(kit)) : 0.905
+  return v < 0 ? usual + (usual - low) * v : usual + (Math.max(usual, short ? Math.min(1.1, hemline(kit) - 0.008) : 1.1) - usual) * v
 }
 /** Whether there is a shirt in the bottoms. */
 export const tucked = (kit) => (kit.cut === 'none' || cropped(kit)) && kit.under === 'thermals' && thermals(kit).hem < waistline(kit) - 0.02
