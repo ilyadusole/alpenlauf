@@ -1,6 +1,6 @@
 // The design of a skier: only what is safe gets through, everything on offer exists, and cloth stays on the body.
 import assert from 'node:assert/strict'
-import { intoBoots, shorts, tidy, start, ready, surprise, range, offers, meant, reach, sleeve, hemline, thermals, sockTop, warmTop, lens, COVER, AMOUNT, UNDERLAYER, SLIDERS, STUFF, CHOICES, PLACES, OUTFITS, waistline, cropped, tucked, layers } from '../dist/src/look.js'
+import { intoBoots, shorts, tidy, start, ready, surprise, range, offers, meant, reach, sleeve, hemline, thermals, sockTop, warmTop, lens, COVER, AMOUNT, UNUSUAL, unusual, daring, UNDERLAYER, SLIDERS, STUFF, CHOICES, PLACES, OUTFITS, waistline, cropped, tucked, layers } from '../dist/src/look.js'
 import { settle, stuffs, FABRICS } from '../dist/src/fabric.js'
 import { sketch, outfit } from '../dist/src/sketch.js'
 
@@ -89,6 +89,20 @@ for (let i = 0; i < 300; i++) {
   const kit = surprise(rnd)
   whole(kit, 'by chance')
   assert.equal(kit.under, 'thermals')
+}
+// What is unusual to ski in is hidden at first, place by place. The rest has enough to choose from, and chance keeps to it.
+for (const [place, all] of Object.entries(UNUSUAL)) for (const [k, l] of Object.entries(all)) {
+  if (!AMOUNT.includes(k)) assert.ok(l.every((n) => n in CHOICES[k][1] && unusual(k, n)) && Object.keys(CHOICES[k][1]).some((n) => !unusual(k, n)), k)
+  else assert.ok(l[0] >= -1 && l[1] <= 1 && !unusual(k, 0) && unusual(k, l[0] > -1 ? -1 : 1), k)
+  assert.ok(!unusual(k, usual[k]) && place in PLACES)
+}
+assert.deepEqual(Object.keys(OUTFITS).map((n) => daring(ready(n)).join()), ['', '', '', '', 'trousers,socks'])
+for (const fit of ['loose', 'slim', 'fitted']) assert.ok(offers('cuffs', { ...usual, fit: 'fitted', legLong: UNUSUAL.trousers.legLong[0] }) && reach({ ...usual, fit, legLong: UNUSUAL.trousers.legLong[0] }) > 0.62, `${fit} trousers reach the boots`)
+for (const cut of ['shell', 'jumper', 'tee']) assert.ok(!cropped({ ...usual, cut, topLong: UNUSUAL.jacket.topLong[0] }), `a ${cut} reaches the waist`)
+for (let i = 0; i < 300; i++) {
+  const open = [[], ['jacket'], ['trousers', 'socks']][i % 3], kit = surprise(rnd, open)
+  whole(kit, 'by chance')
+  assert.ok(daring(kit).every((p) => open.includes(p)), `${daring(kit)} with ${open} open`)
 }
 // Every choice has a drawing, whatever else is picked.
 for (const [k, [, list]] of Object.entries(CHOICES)) for (const n in list) for (const cut of Object.keys(CHOICES.cut[1])) {

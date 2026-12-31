@@ -1429,6 +1429,15 @@ const tests = [
       tap('.sets button', 'Glacier')
       tap('[data-is=places] button', 'Underlayers')
       const plain = q('.things button').map((b) => b.textContent.trim())
+      // What is unusual to ski in is hidden, until it is worn.
+      const things = (text) => (tap('[data-is=places] button', text), q('.things button').map((b) => b.textContent.trim())), hidden = [things('Top').includes('Tank top'), things('Bottoms').includes('Shorts'), things('Socks').includes('Leg warmers'), q('.row button').some((b) => b.textContent === 'Wear shorts')]
+      tap('[data-is=places] button', 'Ready-made')
+      hidden.push(q('.sets button').some((b) => b.textContent.trim() === 'Late spring'))
+      Object.assign(room.look.kit, { fit: 'shorts', calves: 'warmers' })
+      room.wear()
+      room.go('outfit', 'sets')
+      hidden.push('worn', q('.sets button').some((b) => b.textContent.trim() === 'Late spring'), things('Top').includes('Tank top'), things('Bottoms').includes('Skirt'), things('Socks').includes('Leg warmers'))
+      Object.assign(room.look.kit, { fit: 'loose', calves: 'none' })
       // Shorts have no turn-ups to choose, and a slider changes what is worn.
       tap('[data-is=places] button', 'Bottoms')
       tap('.things button', 'Shorts')
@@ -1537,7 +1546,7 @@ const tests = [
         poses[b] = [room.stance.much, ...room.stance.body.bone.Hips.position.toArray(), ...room.stance.body.bone.LeftLeg.quaternion.toArray()].every(Number.isFinite)
       }
       tap('[data-is=poses] button', 'Stand')
-      return { by, retro, back, plain, usual, baggy, poses, legs, covers, socks, skirts, covered, under: room.look.kit.under, gl: room.renderer.getContext().getError() }
+      return { by, hidden, retro, back, plain, usual, baggy, poses, legs, covers, socks, skirts, covered, under: room.look.kit.under, gl: room.renderer.getContext().getError() }
     })
     // Held for five seconds, the button of the underlayers shows the rest of them; a short press does not.
     const under = page.locator('#designer [data-is=places] button', { hasText: 'Underlayers' }), offered = () => page.evaluate(() => [...document.querySelectorAll('#designer .things button')].some((b) => b.textContent.trim() === 'Bikini'))
@@ -1556,7 +1565,14 @@ const tests = [
       assert.equal(await offered(), opens, `moved by ${far}`)
       await under.scrollIntoViewIfNeeded()
     }
-    for (const [name, [controls, nameless, triangles]] of Object.entries(seen.by)) assert.ok(controls > 0 && nameless === 0 && triangles > 5000, `${name}: ${controls}, ${nameless}, ${triangles}`)
+    // The other places have their own.
+    const top = page.locator('#designer [data-is=places] button', { hasText: 'Top' }), tank = page.locator('#designer .things button', { hasText: 'Tank top' })
+    await top.click()
+    assert.equal(await tank.count(), 0)
+    await top.click({ delay: 5200 })
+    assert.equal(await tank.count(), 1)
+    assert.deepEqual(seen.hidden, [false, false, false, false, false, 'worn', true, false, true, true], 'unusual clothes')
+    for (const [name, [controls, nameless, triangles]] of Object.entries(seen.by)) assert.ok((controls > 0 || name === 'Outfit Socks') && nameless === 0 && triangles > 5000, `${name}: ${controls}, ${nameless}, ${triangles}`)
     assert.equal(Object.keys(seen.by).length, 24)
     assert.deepEqual([seen.legs, seen.covers], [true, [true, true, true]], 'socks, leg warmers, and tops that cover')
     assert.ok(seen.socks[0] > 500 && seen.socks[1] < seen.socks[0] * 0.01, `${seen.socks[1]} of ${seen.socks[0]} points of the socks are under the skin`)

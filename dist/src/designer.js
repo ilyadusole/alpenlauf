@@ -11,7 +11,7 @@ import { sew, skier, standing, frame, sticks, tuck, measured, padding } from './
 import { scrollBar } from './scroll-bar.js'
 import { Stance, POSES } from './stance.js'
 import { suitMaterials, suitShadow, depths, receding } from './suit.js'
-import { AREAS, FEATURES, ENDS, range, HAIR, AMOUNTS, COMPLEXION, FIGURE, SWATCHES, CHOICES, STUFF, PLACES, COLOURS, OUTFITS, TAILORING, PRINT_SIZE, UNDERLAYER, hangs, meant, thermals, offers, ready, start, surprise, tidy, waistline, layers } from './look.js'
+import { AREAS, FEATURES, ENDS, range, HAIR, AMOUNTS, COMPLEXION, FIGURE, SWATCHES, CHOICES, STUFF, PLACES, COLOURS, OUTFITS, TAILORING, PRINT_SIZE, UNDERLAYER, UNUSUAL, unusual, daring, hangs, meant, thermals, offers, ready, start, surprise, tidy, waistline, layers } from './look.js'
 import { sketch, outfit } from './sketch.js'
 import { clamp } from './math.js'
 
@@ -76,7 +76,8 @@ const el = (tag, set = {}, ...children) => {
 /** Opens in `room`, an element. `done(look, made)` gets the design; `plain()` is called by who wants the simple skier back. */
 export async function design(room, { look: from, outfit: name = 'classic', click = () => {}, done, plain }) {
   const $ = (n) => room.querySelector(`[data-is=${n}]`), kit = await loadBodies()
-  let look = tidy(from) || start(name), part = 'outfit', place = 'sets', colour = {}, secret = false, over = false
+  let look = tidy(from) || start(name), part = 'outfit', place = 'sets', colour = {}, over = false
+  const open = new Set() // the places that show all there is: see UNUSUAL in look.js
   const body = person(kit, look), canvas = $('stage')
 
   const still = matchMedia('(prefers-reduced-motion: reduce)')
@@ -240,7 +241,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   const choose = (k) => {
     const [name, list] = CHOICES[k], row = el('div', { className: 'things', role: 'group', ariaLabel: name })
     for (const [n, text] of Object.entries(list)) {
-      if (!offers(k, look.kit, n)) continue
+      if (!offers(k, look.kit, n) || (!open.has(place) && unusual(k, n))) continue
       const b = press('', look.kit[k] === n, () => {
         remember()
         look.kit[k] = n
@@ -251,7 +252,8 @@ export async function design(room, { look: from, outfit: name = 'classic', click
       b.append(el('span', { textContent: text }))
       row.append(b)
     }
-    return [title(name), row]
+    // One thing alone is no choice.
+    return row.children.length > 1 ? [title(name), row] : []
   }
   const swatches = (label, list, now, set) => {
     const row = el('div', { className: 'dyes', role: 'group', ariaLabel: label }), pick = el('input', { type: 'color', value: now || '#b5615c', ariaLabel: `${label}: a colour of your own`, onpointerdown: remember, onkeydown: remember, oninput: () => set(pick.value, true), onchange: () => build() })
@@ -333,8 +335,8 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   // How a piece is cut, and what its cloth is like. Sheen and lenses are only painted; for the rest it is sewn again.
   let needle = 0
   const amounts = (list) => Object.entries(list).filter(([k]) => offers(k, look.kit)).map(([k, l]) => {
-    const base = l.length > 3, [low, high] = l.slice(-2)
-    return slider(l[0], [-1, 1, 0.05], () => look.kit[k], (v) => {
+    const base = l.length > 3, some = !open.has(place) && UNUSUAL[place]?.[k], [least, most, low, high] = some || [-1, 1, ...l.slice(-2)]
+    return slider(l[0], [least, most, 0.05], () => look.kit[k], (v) => {
       look.kit[k] = v
       show()
       clearTimeout(needle)
@@ -362,16 +364,16 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   const pages = {
     sets: () => [
       title('Start with an outfit'),
-      el('div', { className: 'sets', role: 'group', ariaLabel: 'Ready-made outfits' }, ...Object.entries(OUTFITS).map(([n, o]) => {
+      el('div', { className: 'sets', role: 'group', ariaLabel: 'Ready-made outfits' }, ...Object.entries(OUTFITS).filter(([n]) => usual(ready(n))).map(([n, o]) => {
         const b = press('', JSON.stringify(ready(n)) === JSON.stringify({ ...look.kit, under: 'thermals' }), () => (remember(), (look.kit = { ...ready(n), under: look.kit.under }), undress(), build()))
         b.innerHTML = outfit(n)
         b.append(el('span', { textContent: o.name }))
         return b
       })),
-      el('div', { className: 'row' }, press('Surprise me', false, () => (remember(), (look.kit = { ...surprise(), under: look.kit.under }), undress(), build()), { className: 'plain' }), press('Start over', false, () => (remember(), all(start(name)), build()), { className: 'plain' }), press('Use the simple skier', false, () => (close(), plain()), { className: 'plain' })),
+      el('div', { className: 'row' }, press('Surprise me', false, () => (remember(), (look.kit = { ...surprise(Math.random, [...open]), under: look.kit.under }), undress(), build()), { className: 'plain' }), press('Start over', false, () => (remember(), all(start(name)), build()), { className: 'plain' }), press('Use the simple skier', false, () => (close(), plain()), { className: 'plain' })),
     ],
     under: () => {
-      const swim = look.kit.under === 'swim', suit = look.kit.under === 'suit', all = secret || swim || suit
+      const swim = look.kit.under === 'swim', suit = look.kit.under === 'suit', all = open.has('under') || swim || suit
       return [
         ...(all ? choose('under') : []),
         ...(swim ? [title('Cut'), ...cuts(UNDERLAYER.swim), ...choose('swimBack'), ...choose('hipTies'), ...choose('backTies')] : suit ? [title('Cut'), ...cuts(UNDERLAYER.suit)] : [...choose('sleeves'), ...choose('tights'), ...cuts(UNDERLAYER.thermals)]),
@@ -398,15 +400,20 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     complexion: () => [...shades('skin'), title('Texture'), ...shares(COMPLEXION)],
   }
   for (const [k, [, choices, colours, , cut]] of Object.entries(PLACES)) pages[k] = () => {
-    const [, shape, , stuff] = TAILORING[cut] || []
-    return [...choices.flatMap((c, i) => [...(offers(c, look.kit) ? choose(c) : []), ...(!cut ? [] : c === (k === 'trousers' ? 'sewnAt' : choices[0]) ? cuts(shape) : c === 'cloth' || c === 'weft' || c === 'calves' || c === 'eyewear' ? cuts(stuff) : PRINT_SIZE[c] && look.kit[c] !== 'plain' ? cuts(PRINT_SIZE[c]) : [])]), ...dyes(k, colours), ...(k === 'socks' && !offers(k, look.kit) ? [el('p', { className: 'fine', textContent: 'Your trousers cover socks and leg warmers.' }), el('div', { className: 'row' }, ...['shorts', 'skirt', 'leggings'].map((fit) => press(`Wear ${fit === 'skirt' ? 'a skirt' : fit}`, false, () => (remember(), (look.kit.fit = fit), dress(), build()), { className: 'plain' })))] : [])]
+    const [, shape, , stuff] = TAILORING[cut] || [], bared = open.has('trousers') || open.has('socks')
+    return [...choices.flatMap((c, i) => [...(offers(c, look.kit) ? choose(c) : []), ...(!cut ? [] : c === (k === 'trousers' ? 'sewnAt' : choices[0]) ? cuts(shape) : c === 'cloth' || c === 'weft' || c === 'calves' || c === 'eyewear' ? cuts(stuff) : PRINT_SIZE[c] && look.kit[c] !== 'plain' ? cuts(PRINT_SIZE[c]) : [])]), ...dyes(k, colours), ...(k === 'socks' && !offers(k, look.kit) ? [el('p', { className: 'fine', textContent: bared ? 'Your trousers cover socks and leg warmers.' : 'Your trousers cover your socks.' }), !bared ? '' : el('div', { className: 'row' }, ...['shorts', 'skirt', 'leggings'].map((fit) => press(`Wear ${fit === 'skirt' ? 'a skirt' : fit}`, false, () => (remember(), (look.kit.fit = fit), dress(), build()), { className: 'plain' })))] : [])]
   }
   for (const [k, [, list]] of Object.entries(AREAS)) pages[k] = () => sliders(list)
   for (const [k, list] of Object.entries(FEATURES)) pages[k] = () => sliders(list)
   const show = () => fields.forEach((f) => f.read())
+  const holds = (button, n) => ((button.dataset.place = n), button)
+  // What is worn already is no secret, nor is the rest of its place from then on.
+  const known = () => daring(look.kit).forEach((p) => open.add(p))
+  const usual = (kit) => daring(kit).every((p) => open.has(p))
   function build() {
     const top = panel.scrollTop, rows = [...panel.querySelectorAll('.dyes, .things')].map((e) => e.scrollLeft), at = panel.contains(document.activeElement) ? [...panel.querySelectorAll('button, input')].indexOf(document.activeElement) : -1
     fields = []
+    known()
     panel.replaceChildren(...pages[place]())
     show()
     panel.scrollTop = top
@@ -414,7 +421,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     panel.querySelectorAll('.dyes, .things').forEach((e, i) => (e.scrollLeft = rows[i] || 0))
     if (at >= 0) panel.querySelectorAll('button, input')[at]?.focus({ preventScroll: true })
   }
-  // Held for five seconds, the button of the underlayers opens the rest of them, and fills up meanwhile. A finger is never quite
+  // Held for five seconds, the button of a place opens what is hidden there, and fills up meanwhile. A finger is never quite
   // still, and the row of buttons takes that for the start of a swipe, which ends the pointer events. So a finger is followed by its
   // touches, and may move by about its own width.
   let holding = 0, held = null, touched = null
@@ -425,14 +432,15 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   }
   const grip = (button) => {
     letGo()
+    const to = button.dataset.place
     held = button
     button.classList.add('held')
     holding = setTimeout(() => {
       letGo()
-      secret = true
+      open.add(to)
       click()
       navigator.vibrate?.(40)
-      go('outfit', 'under')
+      go('outfit', to)
     }, 5000)
   }
   const mouse = (f) => (e) => e.pointerType !== 'touch' && f(e.currentTarget)
@@ -471,7 +479,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     part = p
     place = k
     $('rooms').replaceChildren(...Object.entries(ROOMS).map(([n, [text, list]]) => press(text, n === p, () => go(n, Object.keys(list)[0]))))
-    $('places').replaceChildren(...Object.entries(ROOMS[p][1]).map(([n, [text]]) => press(text, n === k, () => go(p, n), n === 'under' ? hold : {})))
+    $('places').replaceChildren(...Object.entries(ROOMS[p][1]).map(([n, [text]]) => holds(press(text, n === k, () => go(p, n), n === 'under' || n in UNUSUAL ? hold : {}), n)))
     const [text, look] = ROOMS[p][1][k], on = $('places').querySelector('[aria-pressed=true]')
     $('places').scrollLeft = on.offsetLeft - $('places').clientWidth / 2 + on.clientWidth / 2
     $('word').textContent = text

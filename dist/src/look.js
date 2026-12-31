@@ -218,6 +218,19 @@ export const PLACES = {
   gear: ['Gear', ['hands', 'back'], { glove: 'Hands', boots: 'Boots', buckle: 'Buckles', pack: 'Pack' }, { at: 0.5, zoom: 1.1, yaw: 2.4 }],
   skis: ['Skis', ['planks', 'sheet'], { skis: 'Skis', tips: 'Pattern', poles: 'Poles' }, { at: 0.5, zoom: 0.86, yaw: 0.95 }],
 }
+// What hardly anyone skis in. The designer hides it until its place is held for five seconds, or until it is worn: the choices, and how far sliders
+// go before that, as [least, most, what both ends are called].
+const FANCY = ['satin', 'silk', 'denim', 'cord', 'mesh']
+export const UNUSUAL = {
+  jacket: { cut: ['tank', 'none'], cloth: FANCY, topLong: [-0.6, 1, 'shorter', 'longer'] },
+  trousers: { fit: ['shorts', 'skirt', 'leggings', 'none'], weft: FANCY, legLong: [-0.4, 1, 'shorter', 'longer'] },
+  socks: { calves: ['warmers'], sockHigh: [-1, 0, 'ankle', 'knee'] },
+}
+const RARE = Object.assign({}, ...Object.values(UNUSUAL)), odd = (k, v) => (AMOUNT.includes(k) ? v < RARE[k][0] || v > RARE[k][1] : RARE[k].includes(v))
+/** Whether choice or amount `v` of `k` is one of those. */
+export const unusual = (k, v) => k in RARE && odd(k, v)
+/** The places of which something unusual is worn. */
+export const daring = (kit) => Object.keys(UNUSUAL).filter((p) => Object.keys(UNUSUAL[p]).some((k) => odd(k, kit[k])))
 export const COLOURS = ['#fffaf2', '#c9d4da', '#6b7780', '#20262e', '#172b49', '#23456f', '#1c8fd0', '#1fa5b8', '#12b886', '#2f7d4a', '#395353', '#ffcf4f', '#ff9f1c', '#ea5a23', '#c42712', '#c2255c', '#ff8fb1', '#5f3dc4', '#6b4226', '#ece6dc']
 
 export const OUTFITS = {
@@ -251,13 +264,14 @@ export function tidy(look) {
 /** Someone to start from, in a ready-made outfit. */
 export const start = (outfit) => ({ body: {}, face: { ...FRESH_FACE, skin: OUTFITS[outfit].skin }, kit: ready(outfit) })
 
-/** Another outfit by chance, with colours that go together: it takes those of two that somebody chose. */
-export function surprise(rnd = Math.random) {
-  const any = (list) => list[Math.floor(rnd() * list.length)], names = Object.keys(OUTFITS), out = ready(any(names)), other = ready(any(names))
-  for (const k of ['cut', 'cloth', 'pattern', 'fit', 'sewn', 'sewnAt', 'socks', 'calves', 'weft', 'legs', 'head', 'eyewear', 'neck', 'hands', 'planks', 'sheet']) out[k] = any(Object.keys(CHOICES[k][1]).filter((n) => n !== 'none'))
+/** Another outfit by chance, with colours that go together: it takes those of two that somebody chose. `open` are the places where it may be unusual. */
+export function surprise(rnd = Math.random, open = Object.keys(UNUSUAL)) {
+  const shut = Object.keys(UNUSUAL).filter((p) => !open.includes(p)).flatMap((p) => Object.keys(UNUSUAL[p]))
+  const any = (list) => list[Math.floor(rnd() * list.length)], names = Object.keys(OUTFITS).filter((n) => daring(ready(n)).every((p) => open.includes(p))), out = ready(any(names)), other = ready(any(names))
+  for (const k of ['cut', 'cloth', 'pattern', 'fit', 'sewn', 'sewnAt', 'socks', 'calves', 'weft', 'legs', 'head', 'eyewear', 'neck', 'hands', 'planks', 'sheet']) out[k] = any(Object.keys(CHOICES[k][1]).filter((n) => n !== 'none' && !(shut.includes(k) && odd(k, n)))) || 'none'
   // Bare legs and arms go with shorts and a skirt, now and then.
   const warm = hangs(out) || out.cut === 'tee' || out.cut === 'tank'
-  Object.assign(out, { tights: warm && rnd() < 0.6 ? 'bare' : 'long', sleeves: out.cut === 'tee' || out.cut === 'tank' ? 'bare' : 'long', topRoom: rnd() - 0.4, legRoom: rnd() - 0.4, sockHigh: rnd() * 2 - 1, warmFluff: rnd(), lensMirror: rnd() * 2 - 1 })
+  Object.assign(out, { tights: warm && rnd() < 0.6 ? 'bare' : 'long', sleeves: out.cut === 'tee' || out.cut === 'tank' ? 'bare' : 'long', topRoom: rnd() - 0.4, legRoom: rnd() - 0.4, sockHigh: shut.includes('sockHigh') ? -rnd() : rnd() * 2 - 1, warmFluff: rnd(), lensMirror: rnd() * 2 - 1 })
   // Now and then something is printed, and then there is no other pattern.
   const print = () => any(Object.keys(PRINTS).slice(1))
   if (rnd() < 0.25) out.topPrint = print(), out.pattern = 'plain'
