@@ -1958,37 +1958,47 @@ const tests = [
     const cores = where !== 'this core'
     if (where !== 'another core') {
       // No worker at all, or none from a file.
-      await page.addInitScript((none) => { const Real = window.Worker; window.Worker = none ? undefined : class { constructor(url) { if (!/^blob:/.test(url)) throw new Error('no files'); return new Real(url) } } }, !cores)
+      await page.addInitScript((none) => { const Real = window.Worker; window.Worker = none ? undefined : class { constructor(url, how) { if (!/^blob:/.test(url)) throw new Error('no files'); return new Real(url, how) } } }, !cores)
       await page.reload()
       await ready()
     }
-    const seen = await page.evaluate(async () => {
+    const all = await page.evaluate(async () => {
       window.requestAnimationFrame = () => 0
-      const { loadBodies } = await import('./src/body/body.js'), { skier: tailor } = await import('./src/tailor.js'), { start } = await import('./src/look.js'), look = start('classic'), { skier, world, place, p, tick, stage } = lauftal
+      const { loadBodies } = await import('./src/body/body.js'), { skier: tailor } = await import('./src/tailor.js'), { start } = await import('./src/look.js'), bodies = await loadBodies(), { skier, world, place, p, tick, stage } = lauftal, out = {}
       stage.quality.sway = 'live'
-      skier.become(tailor((await loadBodies()).create({ ...look.body, clothes: { skin: look.face.skin } }), look), look.kit)
-      const { loose } = skier, { net } = loose, at = world.onRun(world.runs[3], 200), fast = 12 / Math.hypot(at.dx, at.dz), took = [], follow = loose.follow.bind(loose), shapes = new Set()
-      place(at.x, at.z, Math.atan2(at.dx, -at.dz))
-      Object.assign(p, { vx: at.dx * fast, vz: at.dz * fast })
-      loose.follow = (...how) => {
-        const t = performance.now()
-        follow(...how)
-        took.push(performance.now() - t)
+      for (const [name, fit] of [['trousers', null], ['skirt', 'skirt'], ['shorts', 'shorts']]) {
+        const look = start('classic')
+        if (fit) look.kit.fit = fit
+        skier.become(tailor(bodies.create({ ...look.body, clothes: { skin: look.face.skin } }), look), look.kit)
+        const cloth = fit ? skier.sway : skier.loose, { away } = cloth, at = world.onRun(world.runs[3], 200), fast = 12 / Math.hypot(at.dx, at.dz), took = [], follow = cloth.follow.bind(cloth), shapes = new Set(), wait = () => new Promise((next) => setTimeout(next, 12))
+        place(at.x, at.z, Math.atan2(at.dx, -at.dz))
+        Object.assign(p, { vx: at.dx * fast, vz: at.dz * fast })
+        for (let i = 0; i < 300 && away.core.ok && !away.known; i++) tick(1 / 60, false), await wait()
+        cloth.follow = (...how) => {
+          const t = performance.now()
+          follow(...how)
+          took.push(performance.now() - t)
+        }
+        let furthest = 0, wild = 0
+        for (let i = 0; i < 120; i++) {
+          tick(1 / 60, false)
+          const way = fit ? cloth.geometry.attributes.position.array : (cloth.here || away).way
+          for (let k = 0; k < way.length; k += fit ? 3 : 6) furthest = Math.max(furthest, Math.hypot(way[k], way[k + 1], way[k + 2]))
+          if (fit) for (let k = 0; k < way.length; k += 3) if (way[k + 1] < 0.1 || way[k + 1] > 1.4) wild++
+          shapes.add(way.reduce((a, v, k) => a + v * (k % 97), 0))
+          await wait()
+        }
+        out[name] = { there: away.core.ok && away.known, shapes: shapes.size, furthest, wild, took: took.sort((a, b) => a - b)[60], far: away.took, why: away.core.why }
       }
-      let furthest = 0
-      for (let i = 0; i < 150; i++) {
-        tick(1 / 60, false)
-        for (let k = 0; k < net.way.length; k += 6) furthest = Math.max(furthest, Math.hypot(net.way[k], net.way[k + 1], net.way[k + 2]))
-        shapes.add(net.way.reduce((a, v, k) => a + v * (k % 97), 0))
-        await new Promise((next) => setTimeout(next, 12))
-      }
-      return { here: !!net.here, shapes: shapes.size, furthest, took: took.sort((a, b) => a - b)[75], there: net.took, why: net.core.why }
+      return out
     })
-    console.log('     clothes', JSON.stringify(seen))
-    assert.equal(seen.here, !cores)
-    assert.ok(seen.shapes > 60 && seen.furthest > 0.01 && seen.furthest < 0.4, 'they move')
-    assert.equal(seen.why.length, { 'another core': 0, 'this core': 2 }[where] ?? 1)
-    if (cores) assert.ok(seen.took < 0.3 && seen.there > seen.took * 2, 'and the game hardly has to do anything for it')
+    console.log('     clothes', JSON.stringify(all))
+    for (const [name, seen] of Object.entries(all)) {
+      assert.equal(seen.there, cores, name)
+      assert.ok(seen.shapes > 50 && seen.furthest > 0.01 && seen.furthest < (name === 'trousers' ? 0.4 : 1.4) && !seen.wild, name + ' move')
+      if (cores) assert.ok(seen.took < (name === 'trousers' ? 0.3 : 0.9) && seen.far > seen.took * 2, 'and the game hardly has to do anything for ' + name)
+    }
+    assert.deepEqual([all.trousers, all.skirt].map((s) => s.why.length), { 'another core': [0, 0], 'this core': [2, 1] }[where] ?? [1, 0])
   })),
   () => visit('see the skier from behind, close by and through their own eyes', async (page) => {
     const got = await page.evaluate(async () => {

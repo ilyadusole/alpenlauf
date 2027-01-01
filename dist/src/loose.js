@@ -3,7 +3,7 @@
 // like the skirt in hang.js: the setting for both is in graphics.js.
 import * as T from 'three'
 import { Net } from './net.js'
-import { Away, Core, ways } from './away.js'
+import { Away, Core, forNets } from './away.js'
 import { Taut } from './taut.js'
 import { Skeleton } from './skeleton.js'
 import { glide, move } from './stance.js'
@@ -97,6 +97,10 @@ export class Felt {
     force.applyMatrix3(turned)
     below.set(0, -1, 0).applyMatrix3(turned)
   }
+  /** All of it for `step` of net.js. */
+  told(dt) {
+    return [dt, this.list, this.below.toArray(), this.force.toArray(), 11 * this.gust, this.air]
+  }
 }
 
 /** The same for the ends of a scarf there. */
@@ -106,19 +110,21 @@ export function flutter(ends, body, dt, { speed = 0, edge = 0 } = {}) {
   ends.step(dt, body.skeleton.boneMatrices, [0, -1, 0], [-edge * SWING * 0.6, 0, -min(PUSH, speed * 0.25)], [0, 0, -speed])
 }
 let core = null // one for all clothes, from the first ones on
-/** Clothes that really hang on the mountain. */
+/** Clothes that really hang on the mountain: on another core of the processor, or else `here`. */
 export class Moving {
   constructor(net, uniforms, taut) {
-    core ||= new Core(ways(import.meta.url))
-    this.net = new Away(net, core)
+    this.net = net
+    this.away = new Away(net, net.n * 6, (core ||= new Core(forNets(import.meta.url))))
+    this.here = null
     this.picture = new Picture(net.n, uniforms, taut)
   }
   follow(dt, felt) {
-    this.net.step(min(dt, 0.05), felt.list, felt.below.toArray(), felt.force.toArray(), 11 * felt.gust, felt.air)
-    this.picture.show(this.net.way, felt.list)
+    const how = felt.told(min(dt, 0.05))
+    if (!this.away.step(...how)) (this.here ||= new Net(this.net)).step(...how)
+    this.picture.show((this.here || this.away).way, felt.list)
   }
   dispose() {
-    this.net.dispose()
+    this.away.dispose()
     this.picture.dispose()
   }
 }
@@ -207,7 +213,7 @@ export class Replayed {
     cloth.gusts = false // `Mix` has them
     skeleton.fit(joints)
     const felt = new Felt(skeleton)
-    this.shapes = record(skeleton, (dt, ...air) => (felt.follow(dt, ...air), cloth.step(dt, felt.list, felt.below.toArray(), felt.force.toArray(), 11 * felt.gust, felt.air)), () => cloth.way.slice())
+    this.shapes = record(skeleton, (dt, ...air) => (felt.follow(dt, ...air), cloth.step(...felt.told(dt))), () => cloth.way.slice())
     this.mix = new Mix(this.shapes)
     this.now = new Float32Array(net.n * 6)
     this.picture = new Picture(net.n, uniforms, taut)

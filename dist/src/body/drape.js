@@ -285,7 +285,8 @@ export class Drape {
       const line = around(flat).map((p) => p / 3).sort((p, q) => p - q)
       line.forEach((p, k) => {
         const q = line[(k + 1) % line.length], many = (q - p + AROUND) % AROUND
-        for (let m = 1; m < many; m++) for (let c = 0, n = (p + m) % AROUND; c < 3; c++) pin[n * 3 + c] = pin[p * 3 + c] + ((pin[q * 3 + c] - pin[p * 3 + c]) * m) / many
+        // Each point stays as high as it is: in a crouch the ends of the hollow lie far lower, and which ones they are can change at any time.
+        for (let m = 1; m < many; m++) for (let c = 0, n = (p + m) % AROUND; c < 3; c += 2) pin[n * 3 + c] = pin[p * 3 + c] + ((pin[q * 3 + c] - pin[p * 3 + c]) * m) / many
       })
     }
     // Even, and outwards from the skin.

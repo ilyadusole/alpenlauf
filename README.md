@@ -59,7 +59,8 @@ A gamepad works too. Touch devices get on-screen buttons, and you drag to steer.
 | `taut.js` | Elastic straps: each takes the shortest way over the body in every pose, slips to the side and bridges hollows. |
 | `scarf.js` | The two ends of a scarf: they hang, stream and ripple in the wind, and lie on the jacket or the pack. |
 | `loose.js` | Puts that net to use: what is seen hangs on it in the shaders. Live, or as a blend of recorded movements. |
-| `away.js`, `net-worker.js` | Works out live clothes on another core of the processor, so that the game doesn't wait for them. They are shown one picture late. Without another core the game does it by itself. |
+| `away.js`, `serve.js`, `net-worker.js`, `hang-worker.js` | Work out live clothes on other cores of the processor, one for cloth that is worn and one for skirts and shorts, so that the game doesn't wait for them. They are shown one picture late. Without another core the game does it by itself. |
+| `packed.js` | Gives a worker a module with all that it imports, `three` too, without it having to load a file: some apps don't allow that. |
 | `designer.js`, `stance.js`, `sketch.js`, `scroll-bar.js` | The changing room, where you design the skier; the skiing poses in it; the small drawings on its buttons; and a scroll bar for phones. Fetched once the game has loaded and there is nothing else to do. It is closed for now: `<meta name="designer" content="on">` in `index.html` opens it. |
 | `tailor.js`, `fabric.js`, `suit.js` | Cuts clothes for any body, lets the cloth settle on it, and paints pattern, weave and folds. `skier()` makes the lighter model for the slope. |
 | `closet.js` | Keeps that model in the browser, so that it doesn't have to be made at every visit. |

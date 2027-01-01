@@ -45,7 +45,7 @@ const cost = await page.evaluate(async (more) => {
   const few = made.skirt?.few, m = new T.Matrix4(), v = new T.Vector3(), [H, L, R] = ['hips', 'thighL', 'thighR'].map((n) => boneIndex[n]), parents = BONES.map((b) => (b.parent ? boneIndex[b.parent] : -1))
   // Everything as on the standing body: how far worn clothes are from their place, and where hanging ones are.
   const shape = () => {
-    const out = [], net = skier.loose?.net, all = skier.felt.bones
+    const out = [], net = skier.loose?.here, all = skier.felt.bones
     if (net) for (let i = 0; i < net.way.length; i += 6) out.push(net.way[i], net.way[i + 1], net.way[i + 2])
     if (few) for (let i = 0; i < few.at.length; i++) {
       const t = few.share[i * 2], r = few.share[i * 2 + 1] * t
@@ -64,7 +64,7 @@ const cost = await page.evaluate(async (more) => {
       const s = q.w < 0 ? -1 : 1
       out.push(q.x * s, q.y * s, q.z * s)
     })
-    return [...out, ...felt.below.toArray(), ...felt.force.toArray(), me.speed / 20, ...felt.air, felt.gust, skier.loose?.net.here?.time || 0, skier.sway?.time || 0, me.vy]
+    return [...out, ...felt.below.toArray(), ...felt.force.toArray(), me.speed / 20, ...felt.air, felt.gust, skier.loose?.here?.time || 0, skier.sway?.here.time || 0, me.vy]
   }
   // Down the middle of a run, weaving, with tucks, brakes and jumps. `each` is called for every picture.
   window.ski = (runs, seed, each) => {

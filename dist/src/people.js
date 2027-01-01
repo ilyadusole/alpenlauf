@@ -4,7 +4,7 @@ import { Solids, solidMaterial, depthMaterial } from './solids.js'
 import { BONES, Skeleton, boneIndex } from './skeleton.js'
 import { dress, LENS } from './wardrobe.js'
 import { rebuild } from './tailor.js'
-import { Swaying, Recorded } from './hang.js'
+import { Afar, Recorded } from './hang.js'
 import { Felt, Moving, Replayed, Still, freshen, scarfGeometry } from './loose.js'
 import { Scarf, measure } from './scarf.js'
 import { suitUniforms, dye } from './suit.js'
@@ -81,7 +81,7 @@ export class Skier {
   #sway(live, made) {
     const { sway } = this.stage.quality, { suit } = this
     this.sway?.dispose()
-    this.sway = live && new (sway === 'live' ? Swaying : Recorded)(live, this.skeleton)
+    this.sway = live && new (sway === 'live' ? Afar : Recorded)(live, this.skeleton)
     // The other clothes.
     this.loose?.dispose()
     this.loose = made?.net.n && sway ? (sway === 'live' ? new Moving(made.net, suit, made.taut) : new Replayed(made.net, suit, made.joints, made.taut)) : made?.taut ? new Still(made.net, suit, made.taut) : null

@@ -5,9 +5,10 @@
 import * as T from 'three'
 import { Drape } from './body/drape.js'
 import { Legs } from './body/legs.js'
-import { Skeleton, boneIndex } from './skeleton.js'
+import { BONES, Skeleton, boneIndex } from './skeleton.js'
 import { glide } from './stance.js'
 import { Felt, Mix, record } from './loose.js'
+import { Away, Core, forHanging } from './away.js'
 import { gale, pressure, ruffle } from './net.js'
 import { reach, hemline, cropped, shorts } from './look.js'
 import { clamp, mix, smooth, min, max, sin, cos, PI } from './math.js'
@@ -227,7 +228,7 @@ export function baked(body, kit, waist, joints, skin, over) {
   const all = [...used.keys()], count = laid.knots.length, live = {
     cloth, skin: Float32Array.from(all.flatMap((i) => (held.has(i) || mesh.getVertexPosition(i, a), held.get(i)))), high: Float32Array.from(all, (i) => body.kit.rest.array[i * 3 + 1]),
     stand: new Float32Array(count * 3), share: new Float32Array(laid.knots.flatMap(share)), air: new Float32Array(laid.knots.flatMap(({ row, turn }) => [row / drape.rows, turn])),
-    shape: { ...painted(full), ...mixture(drape, laid, full.at) },
+    shape: { ...painted(full), ...mixture(drape, laid, full.at), thighs: Float32Array.from(full.at.flatMap((i) => share(laid.drawn[i]))) },
   }
   for (let i = 0; i < count; i++) flip(p.fromArray(drape.at, i * 3)).applyMatrix4(blend(m, bones, live.share[i * 2], live.share[i * 2 + 1]).invert()).toArray(live.stand, i * 3)
   hang.dispose()
@@ -311,6 +312,66 @@ export class Swaying {
   }
   dispose() {
     this.geometry.dispose()
+  }
+}
+
+// Where each point is and how it faces, in `way`: 6 numbers for each, as on the standing figure. `thighs` is how each goes along with the
+// thighs, see `blend`. `back` puts them there from how they are on `bones`, and otherwise they come from there.
+function restated(way, { position: { array: P }, normal: { array: N } }, thighs, bones, back) {
+  const H = bones[HIPS].elements, L = bones[LEFT].elements, R = bones[RIGHT].elements
+  for (let i = 0, o = 0, w = 0; w < way.length; i += 2, o += 3, w += 6) {
+    const t = thighs[i], r = t * thighs[i + 1], l = t - r, h = 1 - t, on = (e) => H[e] * h + L[e] * l + R[e] * r
+    const a = on(0), b = on(1), c = on(2), d = on(4), e = on(5), f = on(6), g = on(8), j = on(9), k = on(10), x = on(12), y = on(13), z = on(14)
+    if (back) {
+      const A = e * k - f * j, B = c * j - b * k, C = b * f - c * e, q = 1 / (a * A + d * B + g * C), D = g * f - d * k, E = a * k - g * c, G = d * c - a * f, I = d * j - g * e, J = g * b - a * j, K = a * e - d * b
+      const u = -P[o] - x, v = P[o + 1] - y, s = -P[o + 2] - z, m = -N[o], n = N[o + 1], p = -N[o + 2]
+      way[w] = (A * u + D * v + I * s) * q, way[w + 1] = (B * u + E * v + J * s) * q, way[w + 2] = (C * u + G * v + K * s) * q
+      way[w + 3] = (A * m + D * n + I * p) * q, way[w + 4] = (B * m + E * n + J * p) * q, way[w + 5] = (C * m + G * n + K * p) * q
+    } else {
+      const u = way[w], v = way[w + 1], s = way[w + 2], m = way[w + 3], n = way[w + 4], p = way[w + 5]
+      P[o] = -(a * u + d * v + g * s + x), P[o + 1] = b * u + e * v + j * s + y, P[o + 2] = -(c * u + f * v + k * s + z)
+      N[o] = -(a * m + d * n + g * p), N[o + 1] = b * m + e * n + j * p, N[o + 2] = -(c * m + f * n + k * p)
+    }
+  }
+}
+/** `Swaying` for another core: used like a `Net`. */
+export class Hung {
+  constructor(live) {
+    const bones = BONES.map(() => new T.Matrix4())
+    this.sway = new Swaying(live, { uniform: { value: bones } })
+    this.felt = { bones, below: new T.Vector3(), force: new T.Vector3(), gust: 0, air: null }
+    this.thighs = live.shape.thighs
+    this.way = new Float32Array(this.thighs.length * 3)
+  }
+  step(dt, bones, below, push, blow, air) {
+    const { felt, sway } = this
+    felt.bones.forEach((m, i) => m.fromArray(bones, i * 16))
+    felt.below.fromArray(below), felt.force.fromArray(push)
+    Object.assign(felt, { gust: blow / 11, air })
+    sway.follow(dt, felt)
+    restated(this.way, sway.geometry.attributes, this.thighs, felt.bones, true)
+  }
+}
+let core = null
+/** The same as `Swaying`, and looks the same, but it is worked out on another core of the processor. Until that is ready, and where there is none, it is done here. */
+export class Afar {
+  constructor({ cloth, skin, high, stand, share, air, shape }, skeleton) {
+    const live = { cloth, skin, high, stand, share, air, shape }
+    this.here = new Swaying(live, skeleton)
+    this.thighs = shape.thighs
+    this.away = new Away(live, this.thighs.length * 3, (core ||= new Core(forHanging(import.meta.url))))
+    this.geometry = this.here.geometry
+  }
+  follow(dt, felt) {
+    const { away, here, geometry: { attributes } } = this
+    if (!away.step(...felt.told(min(dt, 0.05))) || !away.known) return here.follow(dt, felt)
+    // The bones may have moved on since.
+    restated(away.way, attributes, this.thighs, felt.bones, false)
+    attributes.position.needsUpdate = attributes.normal.needsUpdate = true
+  }
+  dispose() {
+    this.away.dispose()
+    this.here.dispose()
   }
 }
 

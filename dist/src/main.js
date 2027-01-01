@@ -1017,8 +1017,8 @@ async function start() {
   const load = (r) => [...(r.gpu === null ? [] : [`graphics ${r.gpu.toFixed(1)} ms (most ${r.mostGpu.toFixed(1)})`]), `${Math.round(r.triangles / 1e3)}k triangles (most ${Math.round(r.mostTriangles / 1e3)}k)`, `${Math.round(r.draws)} draws (most ${r.mostDraws})`, ...(r.capped > 0.005 ? [`held at 30 fps ${Math.round(r.capped * 100)}% of the time`] : []), ...(r.eased > 0.005 ? [`effects eased ${Math.round(r.eased * 100)}% of the time`] : [])]
   // Where live clothes are worked out, and how long that takes.
   const clothes = () => {
-    const net = skier.loose?.net
-    return !net ? `\nclothes: ${skier.sway ? 'on the main core' : skier.loose ? 'recorded or still' : 'none that move'}` : net.here ? `\nclothes on the main core (${net.core.why.join(', ')})` : net.core.worker ? `\nclothes ${net.took.toFixed(1)} ms on another core` : '\nclothes are waiting for another core'
+    const live = [skier.loose, skier.sway].filter((c) => c?.away).map(({ away: { core, known, took } }) => (!core.ok ? `on the main core (${core.why.join(', ')})` : known ? `${took.toFixed(1)} ms on another core` : 'waiting for another core'))
+    return `\nclothes${live.length ? ' ' + live.join(', ') : skier.loose || skier.sway ? ': recorded or still' : ': none that move'}`
   }
   // About the device and what the game holds in its memory.
   const about = () => {
