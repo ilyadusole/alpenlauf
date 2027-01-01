@@ -923,20 +923,20 @@ async function start() {
   }
 
   // Tracks: one groove for each ski, deeper on the outside ski and in soft snow. On a groomed run
-  // they are only scratches, half a centimetre to one deep, and on ice hardly that.
+  // they are half a centimetre to two deep, with pressed shoulders, and on ice hardly a scratch.
   function mark(v) {
     const yaw = heading(v), sx = cos(yaw), sz = sin(yaw), fx = sin(yaw), fz = -cos(yaw), now = [-1, 1].map((s) => [v.x + sx * s * 0.17 + fx * 0.3, v.z + sz * s * 0.17 + fz * 0.3])
     const deck = world.deck(v.x, v.z, v.y)
     if (was && was.back !== v.back) was.reverse()
     now.back = v.back
     if (!v.air && !v.rail && was && v.speed > 0.15 && !deck && hypot(now[0][0] - was[0][0], now[0][1] - was[0][1]) < 4) {
-      const s = v.snow, soft = (1 - s.hard) * (s.type === 'powder' ? 0.6 + 0.4 * s.light : 1), skid = abs(sin(v.slip)), depth = (s.type === 'ice' ? 0.0015 : 0.003) + 0.075 * soft ** 3 + max(0, U.uFresh.value - 0.05) * 0.25 + abs(v.edge) * 0.025 * soft, width = v.crash ? 0.34 : 0.055 + 0.05 * soft + skid * 0.42 * clamp(v.speed / 6)
+      const s = v.snow, soft = (1 - s.hard) * (s.type === 'powder' ? 0.6 + 0.4 * s.light : 1), skid = abs(sin(v.slip)), firm = s.type === 'ice' ? 0 : 1, depth = mix(0.0015, 0.0075, firm) + 0.075 * soft ** 3 + max(0, U.uFresh.value - 0.05) * 0.25 + abs(v.edge) * (0.025 * soft + 0.002 * firm), width = v.crash ? 0.34 : 0.055 + 0.05 * soft + firm * (0.012 + 0.02 * abs(v.edge)) + skid * 0.42 * clamp(v.speed / 6)
       // In powder the legs plough a trench, and the skis cut two ruts in its floor.
       const light = s.type === 'powder' ? s.light : 1, sink = v.sink || 0, mid = (q) => [(q[0][0] + q[1][0]) / 2, (q[0][1] + q[1][1]) / 2], from = mid(was), to = mid(now)
       if (sink > 0.08) deform.groove(...from, ...to, mix(0.17, 0.27, light) + 0.14 * sink + skid * 0.3, sink * 0.94, 0.05 + sink * 0.2 + (1 - light) * (0.05 + 0.12 * abs(v.edge) + 0.1 * skid), v.edge > 0.15 ? -1 : v.edge < -0.15 ? 1 : 0, light)
       for (const k of [0, 1]) {
         const outer = (k ? 1 : -1) * v.edge < 0 ? 1 : 0.62
-        deform.groove(was[k][0], was[k][1], now[k][0], now[k][1], width, sink + depth * outer * (1 - 0.55 * skid), (sink > 0.08 ? 0 : 1) * depth * (0.45 + 1.2 * abs(v.edge) + 1.5 * skid), v.edge > 0.1 ? -1 : v.edge < -0.1 ? 1 : 0, light)
+        deform.groove(was[k][0], was[k][1], now[k][0], now[k][1], width, sink + depth * outer * (1 - 0.55 * skid), (sink > 0.08 ? 0 : 1) * depth * (0.45 + 0.45 * firm + 1.2 * abs(v.edge) + 1.5 * skid), v.edge > 0.1 ? -1 : v.edge < -0.1 ? 1 : 0, light)
       }
     }
     was = v.air || v.rail ? null : now

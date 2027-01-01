@@ -1483,6 +1483,40 @@ const tests = [
       assert.ok(now < all * (name === 'trees' ? 0.5 : 0.95), `${name}: ${now} of ${all} worked out`)
     }
   }, { draw: true }),
+  () => visit('tracks on a piste: half a centimetre to two, and a scratch on ice', async (page) => {
+    const seen = await page.evaluate(() => {
+      window.requestAnimationFrame = () => 0
+      const { world, weather, deform, place, tick, input } = lauftal, groove = deform.groove, out = {}
+      weather.set('blue')
+      weather.hurry()
+      const spot = (type) => {
+        for (const run of world.runs) for (let s = 60; s < run.length - 90; s += 15) {
+          if ([0, 5, 10, 15, 20, 25, 30].every((d) => { const q = world.onRun(run, s + d); return world.surface(q.x, q.z, world.ground(q.x, q.z)).type === type })) return world.onRun(run, s)
+        }
+      }
+      for (const [name, type, key] of [['straight', 'corduroy'], ['carved', 'corduroy', 'ArrowLeft'], ['ice', 'ice', 'ArrowLeft']]) {
+        const at = spot(type), fast = 9 / Math.hypot(at.dx, at.dz), deep = []
+        place(at.x, at.z, Math.atan2(at.dx, -at.dz))
+        // Along the slope: whoever starts level flies off it.
+        const n = world.normal(at.x, at.z), vx = at.dx * fast, vz = at.dz * fast
+        Object.assign(lauftal.p, { vx, vz, vy: -(n[0] * vx + n[2] * vz) / n[1] })
+        input.held.clear()
+        if (key) input.held.add(key)
+        deform.groove = function (ax, az, bx, bz, width, depth, ...more) {
+          const { p } = lauftal
+          if (!p.air && !p.crash && p.snow.type === type && Math.hypot(ax - p.x, az - p.z) < 1.5) deep.push(depth)
+          return groove.call(this, ax, az, bx, bz, width, depth, ...more)
+        }
+        for (let i = 0; i < 60; i++) tick(1 / 60, false)
+        out[name] = deep.length > 20 ? Math.max(...deep) : 0
+      }
+      deform.groove = groove
+      input.held.clear()
+      return out
+    })
+    console.log('     tracks', JSON.stringify(seen))
+    assert.ok(seen.straight > 0.0045 && seen.straight < 0.0075 && seen.carved > 0.013 && seen.carved < 0.022 && seen.ice > 0.0005 && seen.ice < 0.003, JSON.stringify(seen))
+  }),
   () => visit('boughs: nothing of them is cut off, and little is empty', async (page) => {
     const seen = await page.evaluate(() => {
       const { models } = lauftal.forest, { image } = models[0].mesh.material.uniforms.uBough.value, S = image.height, data = image.getContext('2d').getImageData(0, 0, S * 2, S).data

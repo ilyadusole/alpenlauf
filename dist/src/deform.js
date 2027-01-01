@@ -59,7 +59,9 @@ export class Map2 {
           dug *= 1.0 - mix(0.55, 0.25, firm) * turn * (1.0 - soft) * smoothstep(-0.5, 1.0, out1);
           float crumbs = lumps(vAt * 8.0) * 0.55 + lumps(vAt * 19.0) * 0.45;
           float on = step(0.0, vP.x) * step(vP.x, vLen);
-          float heap = abs(vShape.z) * on * smoothstep(w * 0.9, w * 1.35, d) * (1.0 - smoothstep(w * 1.4, w * 2.5 + 0.1, d)) * (abs(vShape.w) > 0.01 ? 0.2 + 0.8 * step(0.0, side) : 1.0) * (0.3 + 1.7 * crumbs * crumbs * (1.0 + turn));
+          // Pressed snow rises in smooth shoulders, with just a few crumbs on them.
+          float pressed = (1.0 - smoothstep(0.03, 0.07, vShape.y)) * 0.75, loose = mix(0.3 + 1.7 * crumbs * crumbs * (1.0 + turn), 0.95, pressed);
+          float heap = abs(vShape.z) * on * smoothstep(w * 0.9, w * 1.35, d) * (1.0 - smoothstep(w * 1.4, w * 2.5 + 0.1, d)) * (abs(vShape.w) > 0.01 ? 0.2 + 0.8 * step(0.0, side) : 1.0) * loose;
           // Along both top edges of a deep cut lie the crumbs and broken lumps that were pushed out of it.
           if (firm > 0.0) {
             float from = d - ragged, clod = smoothstep(0.38, 0.7, lumps(vAt * 6.5 + 3.0)) * 0.6 + smoothstep(0.45, 0.72, lumps(vAt * 15.0)) * 0.4;

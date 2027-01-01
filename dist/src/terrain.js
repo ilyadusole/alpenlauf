@@ -241,7 +241,7 @@ void main() {
   float lumps = 0.0, groove = 0.0, pass = 0.0;
   // Groomed snow: fine ridges left by the piste basher, in passes 5.2 m wide.
   float good = (1.0 - smoothstep(0.12, 0.3, abs(length(piste.zw) - 1.0)));
-  float groomed = on * good * (1.0 - smoothstep(0.02, 0.4, mogul)) * (1.0 - 0.85 * ice) * (1.0 - fresh * 0.94) * (1.0 - clamp(dug * 22.0 + scraped * 1.3, 0.0, 1.0)) * (1.0 - 0.6 * slush) * (1.0 - 0.92 * worn);
+  float groomed = on * good * (1.0 - smoothstep(0.02, 0.4, mogul)) * (1.0 - 0.85 * ice) * (1.0 - fresh * 0.94) * (1.0 - clamp(dug * 50.0 + scraped * 2.4, 0.0, 1.0)) * (1.0 - 0.6 * slush) * (1.0 - 0.92 * worn);
   if (groomed > 0.0) {
     float K = 6.28318 / 0.125, u = piste.x + 0.03 * sin(p.x * 0.21) + 0.02 * vnoise(p * 0.8);
     float w = max(fwidth(u), 1e-5);
@@ -304,6 +304,8 @@ void main() {
   albedo = mix(albedo, vec3(0.83, 0.875, 0.925), dense * 0.7);
   albedo = mix(albedo, vec3(0.74, 0.79, 0.82), slush * 0.55);
   albedo *= 1.0 - 0.07 * scraped - 0.045 * trod;
+  // Where a ski has pressed a piste it is denser, and a little darker and bluer. In a high sun that is all one sees of a track.
+  albedo *= mix(vec3(1.0), vec3(0.84, 0.89, 0.955), on * (1.0 - ice) * smoothstep(0.001, 0.013, dug) * (1.0 - 0.5 * worn));
   float ao = 1.0 - shade.g * 0.5;
   ao *= clamp(1.0 + lumps * 1.3 + groove * 0.2 * groomed, 0.45, 1.12);
   ao *= 1.0 - 0.5 * clamp(dug * mix(3.4, 1.3, plush), 0.0, 1.0);
