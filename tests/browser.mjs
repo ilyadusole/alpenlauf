@@ -1686,8 +1686,17 @@ const tests = [
         poses[b] = [room.stance.much, ...room.stance.body.bone.Hips.position.toArray(), ...room.stance.body.bone.LeftLeg.quaternion.toArray()].every(Number.isFinite)
       }
       tap('[data-is=poses] button', 'Stand')
-      return { told, ahead, straps, by, hidden, retro, back, plain, usual, baggy, poses, legs, covers, socks, skirts, covered, under: room.look.kit.under, gl: room.renderer.getContext().getError() }
+      // The back of a boot leans with the shin, shell and all, and the toes stay on the ski.
+      const { Fitting, PIECES } = await import('./src/wardrobe.js'), { boneIndex } = await import('./src/skeleton.js'), feet = [boneIndex.footL, boneIndex.footR], boots = [0, 1].map((covered) => {
+        const f = new Fitting()
+        PIECES.boots(f, { boots: '#ffffff', buckle: '#ffffff', covered })
+        // How much of it goes along with the shin.
+        const much = (where) => f.weight.map((w, i) => (feet.includes(f.bones[i * 2]) ? 0 : 1 - w) + (feet.includes(f.bones[i * 2 + 1]) ? 0 : w)).filter((_, i) => where(f.pos[i * 3 + 1], f.pos[i * 3 + 2]))
+        return [Math.min(...much((y, z) => y > 0.19 && z > 0.05)) > 0.7, Math.max(...much((y, z) => y < 0.14 && z < -0.11)) === 0]
+      })
+      return { told, boots, ahead, straps, by, hidden, retro, back, plain, usual, baggy, poses, legs, covers, socks, skirts, covered, under: room.look.kit.under, gl: room.renderer.getContext().getError() }
     })
+    assert.deepEqual(seen.boots, [[true, true], [true, true]])
     assert.deepEqual(seen.told, ['Classic', 'Retro 86', 8, true, 'off'])
     // Five taps on the light and then five on the underlayers show the rest of them. Fewer do not, nor does either alone.
     const spot = (name) => page.locator('#designer [data-is=places] button', { hasText: name }), light = page.locator('#designer [data-is=light]')
