@@ -3,6 +3,7 @@
 // Close trees are full models and those further off have fewer sprays. Then come pictures of the same
 // models, taken when the game starts and lit afresh every frame: of single trees, of 4 at once, and of
 // 16 at once all the way to the horizon.
+import { outline, room } from './outline.js'
 import { shades } from './cull.js'
 import * as T from 'three'
 import { U, COMMON, SHADOW, screenMaterial, pass } from './light.js'
@@ -361,21 +362,34 @@ function photograph(renderer, geometries, bough, spent, { size, across, metres =
     // Kept without the depth, which was only needed for taking the picture.
     pass(renderer, copy, to)
   }
+  // Four corners around what is drawn, for each picture: in the order of those of a plane.
+  const dots = new Uint8Array(w * h * 4), wide = size * across, corners = [], rooms = []
+  renderer.readRenderTargetPixels(colour, 0, 0, w, h, dots)
+  for (let k = 0; k < list.length; k++) for (let v = 0; v < 2; v++) {
+    const fit = outline((x, y) => dots[((v * size + y) * w + k * wide + x) * 4 + 3] > DRAWN * 255, wide, size), [a, b, c, d] = fit
+    rooms.push(room(fit, across))
+    corners.push(...[a, d, b, c].map(([x, y, outX, outY]) => new T.Vector4(x - across / 2, y - 0.5, outX, outY)))
+  }
   renderer.setRenderTarget(null)
   renderer.setClearColor(clear, alpha)
   t.dispose()
   spent.push(copy, ...mats.flat(), ...plain)
-  return { uColour: { value: colour.texture }, uShape: { value: shape.texture }, uCells: { value: list.length } }
+  return { uColour: { value: colour.texture }, uShape: { value: shape.texture }, uCells: { value: list.length }, uCorners: { value: corners }, uRoom: { value: rooms } }
 }
 // One card shows a picture, turned to face you. Far off, sun, shade and haze hardly change across a
 // tree, so they are worked out at its corners and not for every pixel (after RC Flight Sim's treeSun.js).
+const DRAWN = 0.36 // how full a pixel of a picture has to be
 const CARD_VERTEX = COMMON + SHADOW.replaceAll('gl_FragCoord', 'vec4(0.0)') + PLACE + /* glsl */ `
-uniform vec2 uFade; uniform float uBand; uniform sampler2D uFarSun;
+uniform vec2 uFade; uniform vec4 uCorners[PICTURES * 4]; uniform float uBand, uWide, uRoom[PICTURES]; uniform sampler2D uFarSun;
 #ifdef GROVE
 attribute vec2 iLean; // which way the ground slopes
-uniform float uWide;
 #endif
-varying vec2 vUv; varying vec3 vRight, vUp3, vFront, vLamps, vThrough, vAir, vMean; varying float vSun, vAo, vAway; flat varying vec2 vShow; flat varying float vKind, vSnow, vTone, vTilt, vBehind, vSmall;
+varying vec2 vUv; varying vec3 vRight, vUp3, vFront, vLamps, vThrough, vAir, vMean; varying float vSun, vAo, vAway; flat varying vec2 vShow; flat varying float vKind, vSnow, vTone, vRow, vBehind, vSmall;
+#ifdef GROVE
+#define NARROW min(1.0, iLook.x)
+#else
+#define NARROW 0.95
+#endif
 void main() {
   float d = distance(iAt.xz, uTreeEye.xz);
   if (d < uFade.x || d > uFade.y + uBand) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -384,19 +398,27 @@ void main() {
   vRight = normalize(vec3(f.z, 0.0, -f.x));
   // Turns up towards you when seen from above.
   float lift = clamp(asin(clamp(f.y, -1.0, 1.0)), 0.0, 1.1);
-  vTilt = smoothstep(0.12, 0.62, lift);
   float el = min(lift, 0.7) * 0.8;
   vec3 flatF = normalize(vec3(f.x, 0.0, f.z));
   vFront = flatF * cos(el) + vec3(0.0, sin(el), 0.0);
   vUp3 = cross(vFront, vRight);
   float mirror = fract(iLook.y * 13.0) < 0.5 ? -1.0 : 1.0;
-  vH_
-  vUv = vec2(position.x * mirror + 0.5, position.y + 0.5); float h = vUv.y; vRight *= mirror;
   vSnow = clamp(iLook.z + uFresh * 1.5, 0.0, 1.0); vTone = 0.8 + 0.4 * iLook.y; vKind = iLook.w;
+  // From the side or from above? A mixture is only a cloud of dots, so each tree is all one or all
+  // the other, and they don't all change at once.
+  vRow = smoothstep(0.12, 0.62, lift) > 0.35 + 0.3 * fract(vTone * 37.0) ? 1.0 : 0.0;
+  // Only as large as what is in the picture, and about a pixel more. Seen in a mirror the corners go round the other way.
+  int at = mirror < 0.0 ? gl_VertexID ^ 1 : gl_VertexID, picture = int(vKind + 0.5) * 2 + int(vRow);
+  vec4 fit = uCorners[picture * 4 + at];
+  float more = 0.6 * distance(cameraPosition, mid) * uPixel / (iAt.w * NARROW);
+  vec2 corner = more < uRoom[picture] ? fit.xy + fit.zw * more : (vec2(at & 1, 1 - (at >> 1)) - 0.5) * vec2(uWide, 1.0);
+  corner.x *= mirror;
+  vH_
+  vUv = vec2(corner.x * mirror / uWide + 0.5, corner.y + 0.5); float h = vUv.y; vRight *= mirror;
   // Neighbours shade the lower half of a tree in the forest.
   vec4 shade = texture2D(uShade, worldUv(iAt.xz));
   float wood = SHADE_WOOD; vAo = mix(1.0, 0.35 + 0.65 * h, 0.5 + 0.5 * wood);
-  vSun = SHADE_SUN * (1.0 - 0.93 * uCloud) * mix(1.0, smoothstep(0.0, 0.75, h + 0.25), wood);
+  vSun = SHADE_SUN * (1.0 - 0.93 * uCloud) * mix(1.0, mix(0.26, 1.0, h), wood);
   #ifdef CAST
   { // What stands between this tree and the sun, looked up just outside its own crown.
     vec3 q = (uFar * vec4(vec3(iAt.x, pos.y, iAt.z) + normalize(vec3(uSunDir.x, 0.0, uSunDir.z)) * iAt.w * 0.2 + uSunDir * 1.5, 1.0)).xyz;
@@ -418,25 +440,23 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(pos, 1.0);
 }`.replace('vH_', `
   #ifdef GROVE
-    float side = position.x * uWide * iAt.w * 1.12;
-    vec3 pos = mid + vRight * side + vUp3 * position.y * iAt.w * 1.12 * iLook.x;
+    float side = corner.x * iAt.w * 1.12;
+    vec3 pos = mid + vRight * side + vUp3 * corner.y * iAt.w * 1.12 * iLook.x;
     pos.y += dot(iLean, vRight.xz) * side - iAt.w * 0.5 * (1.0 - iLook.x);
   #else
-    vec3 pos = mid + (vRight * position.x * (0.88 + 0.3 * fract(iLook.y * 7.0)) + vUp3 * position.y) * iAt.w * 1.12;
+    vec3 pos = mid + (vRight * corner.x * (0.88 + 0.3 * fract(iLook.y * 7.0)) + vUp3 * corner.y) * iAt.w * 1.12;
   #endif
 `)
 const CARD_FRAGMENT = COMMON + SHADOW + DITHER + /* glsl */ `
 uniform sampler2D uColour, uShape; uniform float uCells;
-varying vec2 vUv; varying vec3 vRight, vUp3, vFront, vLamps, vThrough, vAir, vMean; varying float vSun, vAo, vAway; flat varying vec2 vShow; flat varying float vKind, vSnow, vTone, vTilt, vBehind, vSmall;
+varying vec2 vUv; varying vec3 vRight, vUp3, vFront, vLamps, vThrough, vAir, vMean; varying float vSun, vAo, vAway; flat varying vec2 vShow; flat varying float vKind, vSnow, vTone, vRow, vBehind, vSmall;
 void main() {
   float h = dither();
   if (h > vShow.x || 1.0 - h > vShow.y) discard;
-  // From the side or from above? A mixture is only a cloud of dots, so each tree is all one or all
-  // the other, and they don't all change at once.
-  float row = vTilt > 0.35 + 0.3 * fract(vTone * 37.0) ? 0.5 : 0.0;
-  vec2 uv = vec2((vKind + clamp(vUv.x, 0.02, 0.98)) / uCells, clamp(vUv.y, 0.02, 0.98) * 0.5 + row);
+  vec2 uv = vec2((vKind + clamp(vUv.x, 0.02, 0.98)) / uCells, clamp(vUv.y, 0.02, 0.98) * 0.5 + vRow * 0.5);
   vec4 c = texture2D(uColour, uv);
-  if (c.a < 0.36) discard;
+  // The corners can lie a little beyond the picture, where there is nothing.
+  if (c.a < ${DRAWN} || max(abs(vUv.x - 0.5), abs(vUv.y - 0.5)) > 0.5) discard;
   vec4 s = texture2D(uShape, uv);
   vec3 m = s.xyz * 2.0 - 1.0, n = normalize(vRight * m.x + vUp3 * m.y + vFront * m.z);
   vec3 green = c.rgb / max(c.a, 0.4); green *= green * vTone;
@@ -539,7 +559,7 @@ export class Forest {
     const layer = (name, models, from, to, band, tile, items, defines) => {
       const material = new T.ShaderMaterial({
         uniforms: { ...base, ...(pictures[name] ||= photograph(stage.renderer, models, bough, spent, GROUPS[name])), uFade: { value: new T.Vector2(from, to) }, uBand: { value: band }, uWide: { value: GROUPS[name].across }, uFarSun: SNOW_DATA.uFarSun },
-        vertexShader: CARD_VERTEX, fragmentShader: CARD_FRAGMENT, defines,
+        vertexShader: CARD_VERTEX, fragmentShader: CARD_FRAGMENT, defines: { ...defines, PICTURES: GROUPS[name].list.length * 2 },
       })
       if (name === 'few') this.few = material.uniforms
       const cells = new Map()

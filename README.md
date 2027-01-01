@@ -49,7 +49,7 @@ A gamepad works too. Touch devices get on-screen buttons, and you drag to steer.
 | `tracks.js` | Remembers your tracks, so they are still there when you come back, and adds those of everyone who skied the pistes that day. |
 | `chunks.js` | The mountain in squares of 256 m, simplified beforehand to four levels of detail (used further off, on Low). |
 | `light.js`, `weather.js` | Sky, shadows, haze, bloom, weather and time of day. |
-| `trees.js`, `solids.js`, `props.js`, `lifts.js` | Forest (models up close, then pictures of 1, 4 and 16 trees out to the horizon), village, signs, lights and lifts. |
+| `trees.js`, `outline.js`, `solids.js`, `props.js`, `lifts.js` | Forest (models up close, then pictures of 1, 4 and 16 trees out to the horizon, each cut to four corners around what is in it), village, signs, lights and lifts. |
 | `skeleton.js` | The skier's 19 named bones and how they move: knees that absorb bumps, arms that keep the balance. |
 | `wardrobe.js` | Gear, and the body and clothes of the simple skier and the crowd, fitted to those bones. A new piece of gear is one function in `PIECES`. |
 | `look.js` | A design as plain data: sliders, choices, colours, the ready-made outfits, and the check that a stored one is safe. |

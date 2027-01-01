@@ -1439,6 +1439,50 @@ const tests = [
     const kept = await page.evaluate(() => ['glow', 'across', 'occlusion'].filter((k) => lauftal.world[k]))
     assert.deepEqual(kept, [])
   }),
+  () => visit('pictures of trees: little around them, and nothing cut off', async (page) => {
+    const seen = await page.evaluate(async () => {
+      window.requestAnimationFrame = () => 0
+      const T = await import('three'), { world, stage, forest, place, tick } = lauftal, run = world.runs[1], at = world.onRun(run, run.length / 2), r = stage.renderer
+      place(at.x, at.z, Math.atan2(at.dx, -at.dz))
+      for (let i = 0; i < 8; i++) tick(1 / 60, i > 6)
+      const w = 900, h = 400, to = new T.WebGLRenderTarget(w, h, { type: T.FloatType }), data = new Float32Array(w * h * 4), scene = new T.Scene(), out = {}
+      // How many screens full of pixels are worked out (`drawn` false) or really drawn, in outlines of this kind.
+      const count = (grove, margin, drawn) => {
+        const made = new Map()
+        scene.clear()
+        for (const { mesh } of forest.tiles) {
+          const from = mesh.material
+          if (!mesh.visible || !!from.defines.GROVE !== grove) continue
+          if (!made.has(from)) {
+            const m = from.clone(), vertexShader = from.vertexShader.replace('more = 0.6 *', `more = ${margin} *`)
+            if (margin !== '0.6' && vertexShader === from.vertexShader) throw new Error('no margin to change')
+            m.uniforms = from.uniforms
+            Object.assign(m, { vertexShader, fragmentShader: drawn ? from.fragmentShader.replace(/gl_FragColor = [^;]*;/, 'gl_FragColor = vec4(1.0);') : 'void main() { gl_FragColor = vec4(1.0); }', blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor, depthTest: false, depthWrite: false, transparent: true })
+            made.set(from, m)
+          }
+          const copy = new T.Mesh(mesh.geometry, made.get(from))
+          copy.frustumCulled = copy.matrixAutoUpdate = false
+          scene.add(copy)
+        }
+        r.setRenderTarget(to)
+        r.setClearColor(0, 0)
+        r.clear()
+        r.render(scene, stage.camera)
+        r.readRenderTargetPixels(to, 0, 0, w, h, data)
+        r.setRenderTarget(null)
+        for (const m of made.values()) m.dispose()
+        return data.reduce((sum, v, i) => (i % 4 ? sum : sum + v), 0) / w / h
+      }
+      for (const grove of [false, true]) out[grove ? 'groves' : 'trees'] = { all: count(grove, '1000.0', false), now: count(grove, '0.6', false), whole: count(grove, '1000.0', true), kept: count(grove, '0.6', true) }
+      to.dispose()
+      return out
+    })
+    console.log('     pictures of trees', JSON.stringify(seen, (k, v) => (v > 0 ? +v.toFixed(3) : v)))
+    for (const [name, { all, now, whole, kept }] of Object.entries(seen)) {
+      assert.ok(whole > 0.05 && Math.abs(kept / whole - 1) < 0.003, `${name}: ${kept} of ${whole} drawn`)
+      assert.ok(now < all * (name === 'trees' ? 0.5 : 0.95), `${name}: ${now} of ${all} worked out`)
+    }
+  }, { draw: true }),
   () => visit('a panorama without ground in it', async (page) => {
     await dropIn(page)
     const all = await page.evaluate(async () => {
