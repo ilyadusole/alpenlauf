@@ -37,6 +37,9 @@ const cost = await page.evaluate(async (more) => {
   const look = start('classic'), game = lauftal, { skier, world, p: me, input: { held } } = game
   Object.assign(look.kit, more)
   const made = tailor((await loadBodies()).create({ ...look.body, clothes: { skin: look.face.skin } }), look)
+  // Here the cloth may not be a picture late, so it has to stay on this core.
+  const Other = window.Worker
+  window.Worker = undefined
   game.stage.quality.sway = 'live'
   skier.become(made, look.kit)
   const few = made.skirt?.few, m = new T.Matrix4(), v = new T.Vector3(), [H, L, R] = ['hips', 'thighL', 'thighR'].map((n) => boneIndex[n]), parents = BONES.map((b) => (b.parent ? boneIndex[b.parent] : -1))
@@ -61,7 +64,7 @@ const cost = await page.evaluate(async (more) => {
       const s = q.w < 0 ? -1 : 1
       out.push(q.x * s, q.y * s, q.z * s)
     })
-    return [...out, ...felt.below.toArray(), ...felt.force.toArray(), me.speed / 20, ...felt.air, felt.gust, skier.loose?.net?.time || 0, skier.sway?.time || 0, me.vy]
+    return [...out, ...felt.below.toArray(), ...felt.force.toArray(), me.speed / 20, ...felt.air, felt.gust, skier.loose?.net.here?.time || 0, skier.sway?.time || 0, me.vy]
   }
   // Down the middle of a run, weaving, with tucks, brakes and jumps. `each` is called for every picture.
   window.ski = (runs, seed, each) => {
@@ -115,7 +118,7 @@ const cost = await page.evaluate(async (more) => {
   const out = { points: made.net.n + (few ? few.at.length : 0), ...Object.fromEntries(Object.entries(took).filter(([, l]) => l.length).map(([k, l]) => [k, middle(l)])) }
   if (made.net.n) {
     // `times` 4 is for something four times as dear.
-    const worker = new Worker(new URL('./src/lab-worker.js', document.baseURI), { type: 'module' }), now = new Float32Array(made.net.n * 6)
+    const worker = new Other(new URL('./src/lab-worker.js', document.baseURI), { type: 'module' }), now = new Float32Array(made.net.n * 6)
     worker.postMessage({ net: made.net })
     for (const times of [1, 4]) {
       const game = [], trip = []

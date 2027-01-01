@@ -1884,7 +1884,7 @@ const tests = [
     await dropIn(page)
     await run(page, 30)
     // Whoever stands still can take off a layer, and put it on again. Clothes move in every setting.
-    const rested = await page.evaluate(() => {
+    const rested = await page.evaluate(async () => {
       const L = lauftal, { skier, stage: { quality } } = L, button = document.getElementById('layerbtn'), out = [], kept = quality.sway
       const at = () => [button.hidden, document.getElementById('layername').textContent, skier.mesh.geometry.index.count]
       L.place(40, -60, 0)
@@ -1894,15 +1894,17 @@ const tests = [
       Object.assign(L.p, { vx: 9, vz: 0 })
       L.tick(1 / 60, false)
       out.push(at())
-      const moved = ['', 'recorded', 'live'].map((sway) => {
+      const moved = []
+      for (const sway of ['', 'recorded', 'live']) {
         quality.sway = sway
         skier.become(skier.worn.all[0].made, L.saved.look.kit)
-        const way = [0, 1].map((tuck) => {
-          for (let i = 0; i < 40; i++) skier.pose({ ...L.p, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: -15, speed: 15, edge: 0.5, tuck, air: false, crash: 0, rail: null, normal: [0, 1, 0], yaw: 0, time: i / 60 }, { sharp: false }, 1 / 60, { x: 0, z: 0 })
-          return skier.loose ? [...skier.suit.uNet.value.image.data] : []
-        })
-        return [skier.suit.uLoose.value, way[0].some((v, i) => Math.abs(v - way[1][i]) > 0.005), way.flat().every(Number.isFinite)]
-      })
+        const way = []
+        for (const tuck of [0, 1]) {
+          for (let i = 0; i < 40; i++, await new Promise((next) => setTimeout(next, sway === 'live' ? 8 : 0))) skier.pose({ ...L.p, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: -15, speed: 15, edge: 0.5, tuck, air: false, crash: 0, rail: null, normal: [0, 1, 0], yaw: 0, time: i / 60 }, { sharp: false }, 1 / 60, { x: 0, z: 0 })
+          way.push(skier.loose ? [...skier.suit.uNet.value.image.data] : [])
+        }
+        moved.push([skier.suit.uLoose.value, way[0].some((v, i) => Math.abs(v - way[1][i]) > 0.005), way.flat().every(Number.isFinite)])
+      }
       quality.sway = kept
       return { out, moved, many: skier.worn.all.length }
     })
@@ -1952,6 +1954,39 @@ const tests = [
     const [far, same] = await drag('[data-is=bar] i', 0, 80)
     assert.ok(far > 100 && same === less, `the bar: ${far}, ${same}`)
   }, { hasTouch: true, isMobile: true, viewport: { width: 390, height: 780 } }),
+  ...[true, false].map((cores) => () => visit(cores ? 'clothes move on another core' : 'clothes move without another core', async (page, ready) => {
+    if (!cores) {
+      await page.addInitScript(() => { delete window.Worker })
+      await page.reload()
+      await ready()
+    }
+    const seen = await page.evaluate(async () => {
+      window.requestAnimationFrame = () => 0
+      const { loadBodies } = await import('./src/body/body.js'), { skier: tailor } = await import('./src/tailor.js'), { start } = await import('./src/look.js'), look = start('classic'), { skier, world, place, p, tick, stage } = lauftal
+      stage.quality.sway = 'live'
+      skier.become(tailor((await loadBodies()).create({ ...look.body, clothes: { skin: look.face.skin } }), look), look.kit)
+      const { loose } = skier, { net } = loose, at = world.onRun(world.runs[3], 200), fast = 12 / Math.hypot(at.dx, at.dz), took = [], follow = loose.follow.bind(loose), shapes = new Set()
+      place(at.x, at.z, Math.atan2(at.dx, -at.dz))
+      Object.assign(p, { vx: at.dx * fast, vz: at.dz * fast })
+      loose.follow = (...how) => {
+        const t = performance.now()
+        follow(...how)
+        took.push(performance.now() - t)
+      }
+      let furthest = 0
+      for (let i = 0; i < 150; i++) {
+        tick(1 / 60, false)
+        for (let k = 0; k < net.way.length; k += 6) furthest = Math.max(furthest, Math.hypot(net.way[k], net.way[k + 1], net.way[k + 2]))
+        shapes.add(net.way.reduce((a, v, k) => a + v * (k % 97), 0))
+        await new Promise((next) => setTimeout(next, 12))
+      }
+      return { here: !!net.here, shapes: shapes.size, furthest, took: took.sort((a, b) => a - b)[75], there: net.took }
+    })
+    console.log('     clothes', JSON.stringify(seen))
+    assert.equal(seen.here, !cores)
+    assert.ok(seen.shapes > 75 && seen.furthest > 0.01 && seen.furthest < 0.4, 'they move')
+    if (cores) assert.ok(seen.took < 0.3 && seen.there > seen.took * 2, 'and the game hardly has to do anything for it')
+  })),
   () => visit('see the skier from behind, close by and through their own eyes', async (page) => {
     const got = await page.evaluate(async () => {
       const { boneIndex } = await import('./src/skeleton.js'), L = lauftal, { eye, skier, stage, world } = L, run = world.runs[1], out = {}

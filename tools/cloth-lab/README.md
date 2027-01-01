@@ -25,4 +25,4 @@ Milliseconds for each picture on the test machine, and how far off the cloth is 
 - **They have to be learnt from real runs.** Learnt from a made-up series of movements they were no better than one fixed shape.
 - **Another core** takes the work off the game altogether, whatever the clothes: in a worker, the cloth took the game's own thread 0.1 ms at most, and came back in time for the next picture even when it was four times as dear (8 to 9 ms). Nothing is lost, as it is the real simulation. Worn clothes are stored as how far they are from their place on the body, so being one picture late does not show. Skirts and shorts would have to be sent like that as well, and `hang.js` needs an import of three that works in a worker, which knows no import map.
 
-So: simulate in a worker. Shapes for each pose are for the lower graphics settings, and to save battery with snug clothes.
+So: simulate in a worker. Tops and trousers do since then: see `dist/src/away.js`. Shapes for each pose are for the lower graphics settings, and to save battery with snug clothes.

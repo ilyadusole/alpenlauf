@@ -3,6 +3,7 @@
 // like the skirt in hang.js: the setting for both is in graphics.js.
 import * as T from 'three'
 import { Net } from './net.js'
+import { Away, Core } from './away.js'
 import { Taut } from './taut.js'
 import { Skeleton } from './skeleton.js'
 import { glide, move } from './stance.js'
@@ -104,10 +105,12 @@ export function flutter(ends, body, dt, { speed = 0, edge = 0 } = {}) {
   body.skeleton.update()
   ends.step(dt, body.skeleton.boneMatrices, [0, -1, 0], [-edge * SWING * 0.6, 0, -min(PUSH, speed * 0.25)], [0, 0, -speed])
 }
+let core = null // one for all clothes, from the first ones on
 /** Clothes that really hang on the mountain. */
 export class Moving {
   constructor(net, uniforms, taut) {
-    this.net = new Net(net)
+    core ||= new Core(() => new Worker(new URL('./net-worker.js', import.meta.url), { type: 'module' }))
+    this.net = new Away(net, core)
     this.picture = new Picture(net.n, uniforms, taut)
   }
   follow(dt, felt) {
@@ -115,6 +118,7 @@ export class Moving {
     this.picture.show(this.net.way, felt.list)
   }
   dispose() {
+    this.net.dispose()
     this.picture.dispose()
   }
 }

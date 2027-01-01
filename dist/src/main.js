@@ -1015,10 +1015,15 @@ async function start() {
   // ---- Frame times ----
   const words = (r) => [`${Math.round(r.fps)} fps`, `slowest ${r.slowest} ms`, `game ${r.code.toFixed(1)} ms`, `sharpness ${Math.round(r.picture * 100)}%`]
   const load = (r) => [...(r.gpu === null ? [] : [`graphics ${r.gpu.toFixed(1)} ms (most ${r.mostGpu.toFixed(1)})`]), `${Math.round(r.triangles / 1e3)}k triangles (most ${Math.round(r.mostTriangles / 1e3)}k)`, `${Math.round(r.draws)} draws (most ${r.mostDraws})`, ...(r.capped > 0.005 ? [`held at 30 fps ${Math.round(r.capped * 100)}% of the time`] : []), ...(r.eased > 0.005 ? [`effects eased ${Math.round(r.eased * 100)}% of the time`] : [])]
+  // Where live clothes are worked out, and how long that takes.
+  const clothes = () => {
+    const net = skier.loose?.net
+    return !net ? '' : net.here ? '\nclothes on the main core' : `\nclothes ${net.took.toFixed(1)} ms on another core`
+  }
   // About the device and what the game holds in its memory.
   const about = () => {
     const gl = stage.renderer.getContext(), more = gl.getExtension('WEBGL_debug_renderer_info'), { memory, programs } = stage.renderer.info
-    return `Ready in ${ready.toFixed(1)} s, ${memory.geometries} shapes, ${memory.textures} pictures, ${programs.length} shaders. Graphics: ${gl.getParameter(more ? more.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`
+    return `${clothes().trim()}${clothes() && '. '}Ready in ${ready.toFixed(1)} s, ${memory.geometries} shapes, ${memory.textures} pictures, ${programs.length} shaders. Graphics: ${gl.getParameter(more ? more.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`
   }
   const card = new CardTime(stage.renderer.getContext())
   function report() {
@@ -1036,7 +1041,7 @@ async function start() {
     card.read((ms, names) => meter.card(ms, names))
     if (!meter.frame(ms, code, sharp, names, { triangles, draws: calls, capped: pace.steady, eased: pace.level > 0 }) || !saved.meter) return
     const [fps, slowest, game, picture] = words(meter.now), { gpu } = meter.now
-    $('now').textContent = `${fps}, ${slowest}\n${picture}, ${game}${gpu === null ? '' : `, graphics ${gpu.toFixed(1)} ms`}\n${(meter.now.triangles / 1e6).toFixed(2)}M triangles, ${Math.round(meter.now.draws)} draws${pace.steady ? '\nheld at 30 fps' : ''}${pace.level ? '\neffects eased' : ''}`
+    $('now').textContent = `${fps}, ${slowest}\n${picture}, ${game}${gpu === null ? '' : `, graphics ${gpu.toFixed(1)} ms`}\n${(meter.now.triangles / 1e6).toFixed(2)}M triangles, ${Math.round(meter.now.draws)} draws${clothes()}${pace.steady ? '\nheld at 30 fps' : ''}${pace.level ? '\neffects eased' : ''}`
   }
 
   let last = 0
