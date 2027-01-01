@@ -3,7 +3,7 @@
 // like the skirt in hang.js: the setting for both is in graphics.js.
 import * as T from 'three'
 import { Net } from './net.js'
-import { Away, Core } from './away.js'
+import { Away, Core, ways } from './away.js'
 import { Taut } from './taut.js'
 import { Skeleton } from './skeleton.js'
 import { glide, move } from './stance.js'
@@ -109,7 +109,7 @@ let core = null // one for all clothes, from the first ones on
 /** Clothes that really hang on the mountain. */
 export class Moving {
   constructor(net, uniforms, taut) {
-    core ||= new Core(() => new Worker(new URL('./net-worker.js', import.meta.url), { type: 'module' }))
+    core ||= new Core(ways(import.meta.url))
     this.net = new Away(net, core)
     this.picture = new Picture(net.n, uniforms, taut)
   }

@@ -1,7 +1,8 @@
 // Cloth on another core: the same as without one, only later. And if there is none, or it gives up, the game does it by itself.
 import assert from 'node:assert/strict'
 import { sewn, Net } from '../dist/src/net.js'
-import { Away, Core } from '../dist/src/away.js'
+import { readFileSync } from 'node:fs'
+import { Away, Core, together } from '../dist/src/away.js'
 
 // A strip of cloth that is held at the top.
 const g = { position: [], normal: [], bone: [], hold: [], index: [], free: [], room: [], down: [], over: [], give: 0.5 }
@@ -15,11 +16,13 @@ const cloth = sewn([g]), STEP = 1 / 60, how = (i) => [Float32Array.of(1, 0, 0, 0
 const same = (a, b, what) => assert.ok(a.every((v, i) => Math.abs(v - b[i]) < 1e-5), what)
 
 // The real worker, run here: what is sent waits until `work` is called. Like between two cores, things are copied or given away.
-globalThis.onmessage = globalThis.postMessage = null
+globalThis.onmessage = null
+globalThis.postMessage = () => {}
 await import('../dist/src/net-worker.js')
 const answer = globalThis.onmessage
-function other() {
+function other(hello = true) {
   const sent = [], worker = { ended: false, sent, postMessage: (data, give) => sent.push(structuredClone(data, { transfer: give || [] })), terminate: () => (worker.ended = true) }
+  if (hello) setTimeout(() => worker.onmessage({ data: {} }))
   worker.work = () => {
     globalThis.postMessage = (data, give) => worker.onmessage({ data: structuredClone(data, { transfer: give }) })
     while (sent.length) answer({ data: sent.shift() })
@@ -28,7 +31,10 @@ function other() {
 }
 
 {
-  const worker = other(), core = new Core(() => worker), away = new Away(cloth, core), here = new Net(cloth)
+  const worker = other(), core = new Core([() => worker]), away = new Away(cloth, core), here = new Net(cloth)
+  // Nothing is asked before it is there.
+  assert.ok(!core.worker && !worker.sent.length)
+  await core.ready
   let moved = 0
   for (let i = 0; i < 200; i++) {
     const before = here.way.slice()
@@ -65,19 +71,48 @@ function other() {
 }
 
 // None at all, one that fails, and one that never answers.
-for (const [name, start, fail] of [['none', () => { throw new Error('not allowed') }], ['fails', other, (w) => w.onerror({})], ['silent', other]]) {
+const none = () => { throw new Error('not allowed') }
+for (const [name, start, fail] of [['none', none], ['fails', other, (w) => w.onerror({ message: 'broken' })], ['silent', other]]) {
   let worker
-  const core = new Core(() => (worker = start())), away = new Away(cloth, core), here = new Net(cloth)
+  const core = new Core([() => (worker = start())]), away = new Away(cloth, core), here = new Net(cloth)
+  await core.ready
   let since = -1
-  for (let i = 0; i < 500; i++) {
+  for (let i = 0; i < 600; i++) {
     if (i === 20) fail?.(worker)
     away.step(STEP, ...how(i))
     if (away.here && since < 0) since = i
     if (since >= 0) here.step(STEP, ...how(i))
   }
-  assert.ok(name === 'none' ? since === 0 : name === 'fails' ? since === 20 : since > 300 && since < 400, `${name}: by itself from ${since} on`)
+  assert.ok(name === 'none' ? since === 0 : name === 'fails' ? since === 20 : since > 450 && since < 500, `${name}: by itself from ${since} on`)
   assert.deepEqual(away.way, here.way)
   assert.ok(!core.ok && (!worker || worker.ended))
+  assert.deepEqual(core.why, [{ none: 'not allowed', fails: 'broken', silent: 'no answer' }[name]])
   away.dispose()
+}
+
+// The first way doesn't work, the second one does.
+{
+  let good
+  const bad = other(false), core = new Core([none, () => (setTimeout(() => bad.onerror({})), bad), async () => (good = other())]), away = new Away(cloth, core)
+  for (let i = 0; i < 3; i++) away.step(STEP, ...how(i))
+  await core.ready
+  away.step(STEP, ...how(3))
+  good.work()
+  assert.ok(core.ok && bad.ended && !away.here && away.ask && away.way.some((v) => v))
+  assert.deepEqual(core.why, ['not allowed', 'did not load'])
+}
+
+// All in one piece, it does the same.
+{
+  const text = together(['math', 'net', 'net-worker'].map((name) => readFileSync(new URL(`../dist/src/${name}.js`, import.meta.url), 'utf8'))), got = [], here = new Net(cloth)
+  const ask = new Function('postMessage', `let onmessage\n${text}\nreturn onmessage`)((data) => got.push(data))
+  assert.deepEqual(got, [{}])
+  ask({ data: { id: 1, net: cloth } })
+  for (let i = 0; i < 30; i++) {
+    const [bones, below, push, blow, air] = how(i), way = new Float32Array(cloth.n * 6)
+    ask({ data: { id: 1, way, ask: Float32Array.of(STEP, ...below, ...push, blow, ...air, ...bones) } })
+    here.step(STEP, ...how(i))
+    same(way, here.way, 'in one piece')
+  }
 }
 console.log('Away: all checks passed')

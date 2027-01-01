@@ -12,3 +12,4 @@ onmessage = ({ data: { id, net, ask, way } }) => {
     postMessage({ id, ask, way, took: performance.now() - t }, [ask.buffer, way.buffer])
   }
 }
+postMessage({}) // here it is

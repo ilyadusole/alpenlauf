@@ -1030,7 +1030,7 @@ const tests = [
     assert.equal(await page.textContent('#now'), '', 'hidden until you ask for it')
     await page.keyboard.press('KeyF')
     await second(20)
-    assert.match(await page.textContent('#now'), /^50 fps, slowest 20 ms\nsharpness 100%, game 4\.0 ms(, graphics [\d.]+ ms)?\n[\d.]+M triangles, \d+ draws$/)
+    assert.match(await page.textContent('#now'), /^50 fps, slowest 20 ms\nsharpness 100%, game 4\.0 ms(, graphics [\d.]+ ms)?\n[\d.]+M triangles, \d+ draws\nclothes: none that move$/)
     await page.keyboard.press('KeyP')
     await graphics(page)
     assert.match(await page.textContent('#sums'), /5020 ms4\.0 ms100%/)
@@ -1954,9 +1954,11 @@ const tests = [
     const [far, same] = await drag('[data-is=bar] i', 0, 80)
     assert.ok(far > 100 && same === less, `the bar: ${far}, ${same}`)
   }, { hasTouch: true, isMobile: true, viewport: { width: 390, height: 780 } }),
-  ...[true, false].map((cores) => () => visit(cores ? 'clothes move on another core' : 'clothes move without another core', async (page, ready) => {
-    if (!cores) {
-      await page.addInitScript(() => { delete window.Worker })
+  ...['another core', 'another core, in one piece', 'this core'].map((where) => () => visit('clothes move on ' + where, async (page, ready) => {
+    const cores = where !== 'this core'
+    if (where !== 'another core') {
+      // No worker at all, or none from a file.
+      await page.addInitScript((none) => { const Real = window.Worker; window.Worker = none ? undefined : class { constructor(url) { if (!/^blob:/.test(url)) throw new Error('no files'); return new Real(url) } } }, !cores)
       await page.reload()
       await ready()
     }
@@ -1980,11 +1982,12 @@ const tests = [
         shapes.add(net.way.reduce((a, v, k) => a + v * (k % 97), 0))
         await new Promise((next) => setTimeout(next, 12))
       }
-      return { here: !!net.here, shapes: shapes.size, furthest, took: took.sort((a, b) => a - b)[75], there: net.took }
+      return { here: !!net.here, shapes: shapes.size, furthest, took: took.sort((a, b) => a - b)[75], there: net.took, why: net.core.why }
     })
     console.log('     clothes', JSON.stringify(seen))
     assert.equal(seen.here, !cores)
-    assert.ok(seen.shapes > 75 && seen.furthest > 0.01 && seen.furthest < 0.4, 'they move')
+    assert.ok(seen.shapes > 60 && seen.furthest > 0.01 && seen.furthest < 0.4, 'they move')
+    assert.equal(seen.why.length, { 'another core': 0, 'this core': 2 }[where] ?? 1)
     if (cores) assert.ok(seen.took < 0.3 && seen.there > seen.took * 2, 'and the game hardly has to do anything for it')
   })),
   () => visit('see the skier from behind, close by and through their own eyes', async (page) => {

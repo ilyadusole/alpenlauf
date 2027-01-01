@@ -1018,12 +1018,12 @@ async function start() {
   // Where live clothes are worked out, and how long that takes.
   const clothes = () => {
     const net = skier.loose?.net
-    return !net ? '' : net.here ? '\nclothes on the main core' : `\nclothes ${net.took.toFixed(1)} ms on another core`
+    return !net ? `\nclothes: ${skier.sway ? 'on the main core' : skier.loose ? 'recorded or still' : 'none that move'}` : net.here ? `\nclothes on the main core (${net.core.why.join(', ')})` : net.core.worker ? `\nclothes ${net.took.toFixed(1)} ms on another core` : '\nclothes are waiting for another core'
   }
   // About the device and what the game holds in its memory.
   const about = () => {
     const gl = stage.renderer.getContext(), more = gl.getExtension('WEBGL_debug_renderer_info'), { memory, programs } = stage.renderer.info
-    return `${clothes().trim()}${clothes() && '. '}Ready in ${ready.toFixed(1)} s, ${memory.geometries} shapes, ${memory.textures} pictures, ${programs.length} shaders. Graphics: ${gl.getParameter(more ? more.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`
+    return `${clothes().trim()}. Ready in ${ready.toFixed(1)} s, ${memory.geometries} shapes, ${memory.textures} pictures, ${programs.length} shaders. Graphics: ${gl.getParameter(more ? more.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`
   }
   const card = new CardTime(stage.renderer.getContext())
   function report() {
