@@ -1,7 +1,7 @@
 // Small drawings of the clothes and the gear for the buttons of the designer, in the colours that are picked.
 import { ready, reach, sleeve, hemline } from './look.js'
 
-const svg = (inside, box = '0 0 64 64') => `<svg viewBox="${box}" aria-hidden="true">${inside}</svg>`
+const svg = (inside, box = '0 0 64 64') => `<svg viewBox="${box}" aria-hidden="true">${inside.replace(/\n\s*/g, '')}</svg>`
 const shape = (d, fill, more = '') => `<path d="${d}" fill="${fill}" ${more}/>`
 const line = (d, colour, w = 2) => `<path d="${d}" fill="none" stroke="${colour}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`
 let made = 0 // every clip needs a name of its own
@@ -145,8 +145,8 @@ export function sketch(choice, name, kit) {
   if (choice === 'legs' && k.fit === 'none') k.fit = 'loose'
   return DRAW[choice] ? DRAW[choice](k) : svg(PARTS[choice][name] ? PARTS[choice][name](k) : NOTHING)
 }
-/** Somebody in all of it, for the ready-made outfits. */
-export function outfit(name) {
-  const k = ready(name), put = (s, x, y, w) => s.replace('<svg ', `<svg x="${x}" y="${y}" width="${w}" height="${w}" `)
-  return svg(put(trousers(k), 14, 49, 36) + put(jacket(k), 7, 16, 50) + put(svg(HEADS[k.head](k)), 20, 0, 24) + put(svg((EYES[k.eyewear] || (() => ''))(k)), 24, 8, 16), '0 0 64 88')
+/** Somebody in all of it, `kit` or a ready-made outfit by its name. */
+export function outfit(kit) {
+  const k = typeof kit === 'string' ? ready(kit) : kit, put = (s, x, y, w) => s.replace('<svg ', `<svg x="${x}" y="${y}" width="${w}" height="${w}" `)
+  return svg(put(trousers(k), 14, 49, 36) + put(jacket(k), 7, 16, 50) + put(svg((HEADS[k.head] || (() => ''))(k)), 20, 0, 24) + put(svg((EYES[k.eyewear] || (() => ''))(k)), 24, 8, 16), '0 0 64 88')
 }

@@ -333,7 +333,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
           return
         }
         const was = input.value
-        input.value = grip.at + (dx / (input.clientWidth - 26)) * (most - least)
+        input.value = grip.at + (dx / (input.getBoundingClientRect().width - 26)) * (most - least)
         if (input.value !== was) input.oninput()
       },
       onpointerup: () => (grip = null), onpointercancel: () => (grip = null),
@@ -424,6 +424,32 @@ export async function design(room, { look: from, outfit: name = 'classic', click
   for (const [k, [, list]] of Object.entries(AREAS)) pages[k] = () => sliders(list)
   for (const [k, list] of Object.entries(FEATURES)) pages[k] = () => sliders(list)
   const show = () => fields.forEach((f) => f.read())
+  // Each part of the outfit has a picture of what is worn there, and the name of it stands large in the sky.
+  // [what is drawn, the first of them that is worn, and otherwise this one, faintly]
+  const DRAWN = { jacket: [['cut'], 'shell'], trousers: [['fit'], 'loose'], socks: [['socks', 'calves'], 'plain'], head: [['head', 'eyewear', 'neck'], 'helmet'], gear: [['hands', 'back'], 'gloves'], skis: [['planks']], under: [['under']] }
+  const picture = (n) => {
+    if (n === 'sets') return [outfit(look.kit), true]
+    const [list, spare] = DRAWN[n], k = list.find((c) => look.kit[c] !== 'none')
+    return k ? [sketch(k, look.kit[k], look.kit), true] : [sketch(list[0], spare, { ...look.kit, sock: '#46627b' }), false]
+  }
+  const called = () => {
+    if (part !== 'outfit') return ''
+    if (place === 'sets') return Object.entries(OUTFITS).find(([n]) => JSON.stringify(ready(n)) === JSON.stringify({ ...look.kit, under: 'thermals' }))?.[1].name || 'Your mix'
+    const k = DRAWN[place][0].find((c) => look.kit[c] !== 'none')
+    return k ? CHOICES[k][1][look.kit[k]] + (k === 'fit' && /loose|slim|fitted/.test(look.kit.fit) ? ' trousers' : k === 'planks' ? ' skis' : '') : ROOMS.outfit[1][place][0]
+  }
+  function tell() {
+    for (const b of $('places').children) if (b.dataset.of) {
+      const [now, worn] = picture(b.dataset.of), like = now.replace(/cut\d+/g, '')
+      if (b.like !== like) b.firstChild.innerHTML = now, b.firstChild.className = worn ? '' : 'off', b.like = like
+    }
+    const word = $('word'), text = called()
+    if (word.textContent === text) return
+    word.textContent = text
+    word.classList.remove('in')
+    void word.offsetWidth
+    word.classList.add('in')
+  }
   // What is worn already is no secret, nor is the rest of its place from then on.
   const known = () => daring(look.kit).forEach((p) => open.add(p))
   const usual = (kit) => daring(kit).every((p) => open.has(p))
@@ -432,6 +458,10 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     fields = []
     known()
     panel.replaceChildren(...pages[place]())
+    // The name of the page stands above it already.
+    const first = panel.querySelector('h3')
+    if (first === panel.firstChild && first?.textContent === ROOMS[part][1][place][0]) first.remove()
+    tell()
     show()
     panel.scrollTop = top
     bar.update()
@@ -482,13 +512,16 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     part = p
     place = k
     $('rooms').replaceChildren(...Object.entries(ROOMS).map(([n, [text, list]]) => press(text, n === p, () => go(n, Object.keys(list)[0]))))
-    $('places').replaceChildren(...Object.entries(ROOMS[p][1]).map(([n, [text]]) => press(text, n === k, () => (n === 'under' || n in UNUSUAL ? visit(n) : go(p, n)))))
-    const [text, look] = ROOMS[p][1][k], on = $('places').querySelector('[aria-pressed=true]')
+    $('places').replaceChildren(...Object.entries(ROOMS[p][1]).map(([n, [text]]) => {
+      const b = press('', n === k, () => (n === 'under' || n in UNUSUAL ? visit(n) : go(p, n)))
+      b.append(el('span', { textContent: text }))
+      if (p === 'outfit') b.prepend(el('i')), b.dataset.of = n
+      return b
+    }))
+    const [, look] = ROOMS[p][1][k], on = $('places').querySelector('[aria-pressed=true]')
     // Only as far as it takes, so that the button stays under the finger for the next tap.
     if (moved) $('places').scrollLeft = on.offsetLeft - $('places').clientWidth / 2 + on.clientWidth / 2
     else on.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    $('word').textContent = text
-    $('word').style.setProperty('--long', Math.max(5, text.length))
     view = { at: 0.5, zoom: 1, yaw: 0.45, pitch: 0.04, ...look }
     dress()
     build()
@@ -546,7 +579,7 @@ export async function design(room, { look: from, outfit: name = 'classic', click
     for (const k in view) eye[k] += (view[k] - eye[k]) * soft
     const all = body.tall + 0.16, tan = Math.tan((camera.fov * PI) / 360), broad = plank() ? 1.9 : 0.8
     // The buttons for the poses lie over the lower end of the picture, so it is moved up from there.
-    const under = $('poses').offsetHeight, free = h / (h - under)
+    const under = $('poses').getBoundingClientRect().height, free = h / (h - under)
     camera.setViewOffset(w, h, 0, under / 2, w, h)
     const far = Math.max(((all * 1.1) / 2 / tan / eye.zoom) * free, (broad / 2 / tan / camera.aspect / eye.zoom) * (plank() ? 0.82 : 1)), y = eye.at === 0.5 ? all / 2 : body.position.y + eye.at * (body.tall + (tallest() - body.tall) * stance.much)
     // It follows the hips in a turn, but not all the way.

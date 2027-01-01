@@ -1472,7 +1472,7 @@ const tests = [
     assert.equal(await page.locator('#version').innerText(), 'Build dev', 'the start page says which build it is')
     await open('#dressing')
     const seen = await page.evaluate(async () => {
-      const room = lauftal.room, by = {}, q = (s) => [...document.querySelectorAll('#designer ' + s)], tap = (s, text) => q(s).find((b) => b.textContent.trim() === text).click()
+      const room = lauftal.room, told = [], by = {}, q = (s) => [...document.querySelectorAll('#designer ' + s)], tap = (s, text) => q(s).find((b) => b.textContent.trim() === text).click()
       // Every page has something to change, with a name, and all of it can be drawn.
       for (const first of ['Outfit', 'Body', 'Face']) {
         tap('[data-is=rooms] button', first)
@@ -1483,7 +1483,11 @@ const tests = [
         }
       }
       tap('[data-is=rooms] button', 'Outfit')
+      // The name of what is worn stands in the sky, and every part has a picture of it.
+      const word = () => document.querySelector('#designer [data-is=word]').textContent, pictured = (text) => q('[data-is=places] button').find((b) => b.textContent === text).firstChild
+      told.push(word())
       tap('.sets button', 'Retro 86')
+      told.push(word(), q('[data-is=places] i > svg').length, pictured('Top').innerHTML.includes(room.look.kit.jacket), pictured('Socks').className)
       const retro = room.look.kit.jacket
       document.querySelector('[data-is=undo]').click()
       const back = room.look.kit.jacket
@@ -1682,8 +1686,9 @@ const tests = [
         poses[b] = [room.stance.much, ...room.stance.body.bone.Hips.position.toArray(), ...room.stance.body.bone.LeftLeg.quaternion.toArray()].every(Number.isFinite)
       }
       tap('[data-is=poses] button', 'Stand')
-      return { ahead, straps, by, hidden, retro, back, plain, usual, baggy, poses, legs, covers, socks, skirts, covered, under: room.look.kit.under, gl: room.renderer.getContext().getError() }
+      return { told, ahead, straps, by, hidden, retro, back, plain, usual, baggy, poses, legs, covers, socks, skirts, covered, under: room.look.kit.under, gl: room.renderer.getContext().getError() }
     })
+    assert.deepEqual(seen.told, ['Classic', 'Retro 86', 8, true, 'off'])
     // Five taps on the light and then five on the underlayers show the rest of them. Fewer do not, nor does either alone.
     const spot = (name) => page.locator('#designer [data-is=places] button', { hasText: name }), light = page.locator('#designer [data-is=light]')
     const offers = (name) => page.evaluate((name) => [...document.querySelectorAll('#designer .things button')].some((b) => b.textContent.trim() === name), name)
