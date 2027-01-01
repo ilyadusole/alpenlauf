@@ -1483,6 +1483,23 @@ const tests = [
       assert.ok(now < all * (name === 'trees' ? 0.5 : 0.95), `${name}: ${now} of ${all} worked out`)
     }
   }, { draw: true }),
+  () => visit('boughs: nothing of them is cut off, and little is empty', async (page) => {
+    const seen = await page.evaluate(() => {
+      const { models } = lauftal.forest, { image } = models[0].mesh.material.uniforms.uBough.value, S = image.height, data = image.getContext('2d').getImageData(0, 0, S * 2, S).data
+      return models.map(({ mesh: { geometry: { attributes: { uv } } }, kind }) => {
+        const at = [0, 1, 2, 3].map((i) => [uv.getX(i), uv.getY(i)]), from = kind === 3 ? S : 0, side = (i, x, y) => (at[(i + 1) % 4][0] - at[i][0]) * (y - at[i][1]) - (at[(i + 1) % 4][1] - at[i][1]) * (x - at[i][0])
+        let drawn = 0, lost = 0, rim = 0
+        for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+          const a = data[(y * S * 2 + from + x) * 4 + 3]
+          if (a > 107) (drawn++, (lost += [0, 1, 2, 3].some((i) => side(i, (x + 0.5) / S, 1 - (y + 0.5) / S) < 0)))
+          if (a && (!y || y === S - 1)) rim++
+        }
+        return { kind, drawn, lost, rim, area: at.reduce((sum, [x, y], i) => sum + x * at[(i + 1) % 4][1] - y * at[(i + 1) % 4][0], 0) / 2 }
+      })
+    })
+    assert.equal(seen.length, 10)
+    for (const s of seen) assert.ok(s.drawn > 9000 && !s.lost && !s.rim && s.area > 0.2 && s.area < 0.62, JSON.stringify(s))
+  }),
   () => visit('a panorama without ground in it', async (page) => {
     await dropIn(page)
     const all = await page.evaluate(async () => {

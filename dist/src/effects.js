@@ -10,14 +10,23 @@ export const HIDE = 'gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0;
 
 const R = (a = 1) => (Math.random() - 0.5) * 2 * a
 
-// Clouds of snow are lit like clouds: bright where the sun shines through, blue in the shade.
-const CLOUD_LIGHT = /* glsl */ `
-vec3 cloudLight(vec3 pos, vec3 n, float dense) {
-  vec3 view = normalize(cameraPosition - pos);
-  float sun = texture2D(uShade, worldUv(pos.xz)).r * (1.0 - 0.93 * uCloud), ahead = pow(sat(dot(-view, uSunDir)), 5.0);
-  return uFill * (0.95 + 0.15 * n.y) + uSunColor * sun * (0.3 + 0.42 * sat(dot(n, uSunDir) * 0.6 + 0.4) + 1.15 * ahead * (1.0 - dense * 0.6)) + lampLight(pos, vec3(0.0, 1.0, 0.0)) * 0.8;
+// Clouds of snow are lit like clouds: bright where the sun shines through, blue in the shade. What is the same all over one is worked out
+// at its corners, by `lit`. Each pixel, of which there are far more, only does `cloudLight`.
+const CLOUD_CORNER = /* glsl */ `
+varying vec4 vSunny, vLamp;
+void lit(vec3 pos) {
+  vSunny = vec4(uSunColor * texture2D(uShade, worldUv(pos.xz)).r * (1.0 - 0.93 * uCloud), 1.15 * pow(sat(dot(normalize(pos - cameraPosition), uSunDir)), 5.0));
+  vLamp.rgb = lampLight(pos, vec3(0.0, 1.0, 0.0)) * 0.8;
 }
 `
+const CLOUD_LIGHT = /* glsl */ `
+varying vec4 vSunny, vLamp;
+vec3 cloudLight(vec3 n, float dense) {
+  return uFill * (0.95 + 0.15 * n.y) + vSunny.rgb * (0.3 + 0.42 * sat(dot(n, uSunDir) * 0.6 + 0.4) + vSunny.a * (1.0 - dense * 0.6)) + vLamp.rgb;
+}
+`
+const CORNER_SHADOW = SHADOW.replaceAll('gl_FragCoord', 'vec4(0.0)')
+const FAINT = 0.006 // what is clearer than this can't be seen
 
 export class Powder {
   constructor(stage, count) {
@@ -40,23 +49,25 @@ export class Powder {
     g.setAttribute('aLook', this.attr)
     this.mesh = new T.Points(g, new T.ShaderMaterial({
       uniforms: { ...U, uWho: this.who }, transparent: true, depthWrite: false,
-      vertexShader: COMMON + `uniform vec3 uWho; attribute vec4 aLook; varying vec4 vLook; varying vec3 vPos; varying vec3 vRight, vUpper, vThrough, vAir; void main() {
+      vertexShader: COMMON + CORNER_SHADOW + CLOUD_CORNER + `uniform vec3 uWho; attribute vec4 aLook; varying vec4 vLook; varying vec3 vRight, vUpper, vThrough, vAir; varying vec2 vSize; void main() {
         float least = aLook.z > 0.5 ? 0.004 : 0.022; if (aLook.y <= least) { ${HIDE} return; } // most of them are over
-        vec4 q = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * q; float d = max(-q.z, 0.05), s = aLook.x / (uPixel * d); vPos = position; vLook = aLook;
+        vec4 q = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * q; float d = max(-q.z, 0.05), s = aLook.x / (uPixel * d); vLook = aLook;
         vRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); vUpper = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
         vLook.y *= (aLook.z > 0.5 ? smoothstep(0.25, 1.6, d) : smoothstep(2.6, 8.0, d)) * min(1.0, s * s); gl_PointSize = clamp(s, 1.2, 420.0);
         // The air may be full of snow, but you can always make out the skier through it.
         vec3 see = uWho - cameraPosition, off = position - cameraPosition; float far = length(see); see /= far; float t = dot(off, see);
         if (aLook.z < 0.5) vLook.y *= mix(0.3, 1.0, max(smoothstep(0.35, 1.7, length(off - see * t)), smoothstep(far - 0.5, far + 0.4, t)));
         if (vLook.y <= least) { ${HIDE} return; }
-        hazeAt(position, vThrough, vAir); }`,
-      fragmentShader: COMMON + SHADOW + CLOUD_LIGHT + `varying vec4 vLook; varying vec3 vPos, vRight, vUpper, vThrough, vAir; void main() {
-        vec2 c = gl_PointCoord * 2.0 - 1.0; c.y = -c.y; float r = dot(c, c); if (r > 1.0) discard; float a, lump = 0.8; vec3 n;
+        // A cloud gets clearer towards its rim: it is only as big as far as it can be seen. And what is too fine for the picture is left out.
+        vSize = vec2(aLook.z > 0.5 ? 1.0 : sqrt(1.0 - ${FAINT} / vLook.y), smoothstep(28.0, 48.0, s)); gl_PointSize = max(1.2, gl_PointSize * vSize.x);
+        hazeAt(position, vThrough, vAir); lit(position); }`,
+      fragmentShader: COMMON + CLOUD_LIGHT + `varying vec4 vLook; varying vec3 vRight, vUpper, vThrough, vAir; varying vec2 vSize; void main() {
+        vec2 c = (gl_PointCoord * 2.0 - 1.0) * vSize.x; c.y = -c.y; float r = dot(c, c); if (r > 1.0 || (vLook.z < 0.5 && (1.0 - r) * vLook.y < ${FAINT})) discard; float a, lump = 0.8; vec3 n;
         if (vLook.z > 0.5) { r *= 1.0 + 0.9 * vnoise(c * 1.6 + vLook.w * 90.0); a = 1.0 - smoothstep(0.6, 1.0, r); n = normalize(vRight * c.x + vUpper * c.y + vec3(0.0, 0.3, 0.0)); lump = 0.45 + 0.45 * dot(n, uSunDir); }
-        else { vec2 q = c * 1.7 + vLook.w * 60.0; float t = vnoise(q * 1.3 + uTime * 0.2) * 0.55 + vnoise(q * 3.1) * 0.3 + vnoise(q * 7.0) * 0.15; float f = 1.0 - r; a = f * smoothstep(0.3, 0.72, t + f * 0.3); lump = t * 0.9 + 0.32 * dot(vRight * c.x + vUpper * c.y, uSunDir); n = normalize(vRight * c.x + vUpper * c.y + vec3(0.0, 0.4, 0.0)); }
+        else { vec2 q = c * 1.7 + vLook.w * 60.0; float t = vnoise(q * 1.3 + uTime * 0.2) * 0.55 + vnoise(q * 3.1) * 0.3 + (vSize.y > 0.0 ? mix(0.5, vnoise(q * 7.0), vSize.y) : 0.5) * 0.15; float f = 1.0 - r; a = f * smoothstep(0.3, 0.72, t + f * 0.3); lump = t * 0.9 + 0.32 * dot(vRight * c.x + vUpper * c.y, uSunDir); n = normalize(vRight * c.x + vUpper * c.y + vec3(0.0, 0.4, 0.0)); }
         a *= vLook.y; if (a < 0.004) discard;
         // Billows: bright on the side of the sun and blue in the folds, or white snow would not show against white snow.
-        vec3 col = cloudLight(vPos, n, a) * mix(vec3(0.4, 0.55, 0.78), vec3(1.2, 1.17, 1.13), smoothstep(0.24, 0.66, lump)) * (vLook.z > 0.5 ? 1.1 + 1.4 * step(0.8, fract(vLook.w * 37.0 + uTime * 3.0)) : 0.94);
+        vec3 col = cloudLight(n, a) * mix(vec3(0.4, 0.55, 0.78), vec3(1.2, 1.17, 1.13), smoothstep(0.24, 0.66, lump)) * (vLook.z > 0.5 ? 1.1 + 1.4 * step(0.8, fract(vLook.w * 37.0 + uTime * 3.0)) : 0.94);
         gl_FragColor = vec4(col * vThrough + vAir, a); }`,
     }))
     this.mesh.frustumCulled = false
@@ -196,19 +207,24 @@ export class Spindrift {
     g.setAttribute('iC', this.c) // ... on the right, and which way is right
     this.mesh = new T.Mesh(g, new T.ShaderMaterial({
       uniforms: U, transparent: true, depthWrite: false, side: T.DoubleSide,
-      vertexShader: COMMON + `attribute vec4 iA, iB; attribute vec2 iC; varying vec2 vUv; varying vec3 vPos; varying vec2 vLook; void main() {
+      vertexShader: COMMON + CORNER_SHADOW + CLOUD_CORNER + `attribute vec4 iA, iB; attribute vec2 iC; varying vec3 vUv, vThrough, vAir; varying vec2 vLook; void main() {
+        if (iB.y < 0.01) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
         vec2 r = vec2(cos(iC.y), sin(iC.y)); float t = position.x + 0.5; vec3 p = vec3(iA.x + r.x * position.x * iA.w, 0.0, iA.z + r.y * position.x * iA.w);
-        float bow = mix(mix(iB.w, iA.y, min(1.0, t * 2.0)), iC.x, max(0.0, t * 2.0 - 1.0)); p.y = bow + (position.y + 0.38) * iB.x; vPos = p; vUv = vec2(t, position.y + 0.5); vLook = iB.yz; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
-      fragmentShader: COMMON + SHADOW + CLOUD_LIGHT + `varying vec2 vUv, vLook; varying vec3 vPos; void main() {
-        float u = dot(vPos.xz, WIND_DIR) - uBlown * 1.1, s = vLook.y * 40.0, h = vUv.y;
+        float bow = mix(mix(iB.w, iA.y, min(1.0, t * 2.0)), iC.x, max(0.0, t * 2.0 - 1.0)); 
+        // Each sheet ends in waves, and nothing is drawn above those.
+        float u = dot(p.xz, WIND_DIR) - uBlown * 1.1, h = position.y < 0.0 ? 0.0 : min(1.0, 0.34 + 0.62 * vnoise(vec2(u * 0.13 + iB.z * 80.0, uTime * 0.3)));
+        p.y = bow + (h - 0.12) * iB.x; vUv = vec3(t, h, u); vLook = vec2(iB.y * smoothstep(1.2, 6.0, distance(cameraPosition, p)), iB.z); gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+        hazeAt(p, vThrough, vAir); lit(p); }`,
+      fragmentShader: COMMON + CLOUD_LIGHT + `varying vec3 vUv, vThrough, vAir; varying vec2 vLook; void main() {
+        float u = vUv.z, s = vLook.y * 40.0, h = vUv.y;
         // First what is cheap: more than half of a sheet is clear whatever its pattern.
         float top = 0.3 + 0.62 * vnoise(vec2(u * 0.13 + s * 2.0, uTime * 0.3)); float a = (1.0 - smoothstep(top * 0.25, top, h)) * smoothstep(0.0, 0.2, h) * smoothstep(0.0, 0.3, vUv.x) * (1.0 - smoothstep(0.7, 1.0, vUv.x));
-        a *= vLook.x * smoothstep(1.2, 6.0, distance(cameraPosition, vPos)); float n = 0.0;
-        if (a > 0.004) {
+        a *= vLook.x; float n = 0.0;
+        if (a > ${FAINT}) {
           float curl = vnoise(vec2(u * 0.16 + s, h * 1.3 + uTime * 0.6)); n = vnoise(vec2(u * 0.3 + s, h * 3.0 - uTime * 0.9 + curl * 2.4)) * 0.6 + vnoise(vec2(u * 0.95, h * 7.0 + s + curl * 3.0 - uTime * 1.4)) * 0.4;
         }
         a *= smoothstep(0.26, 0.66, n); if (a < 0.004) discard;
-        gl_FragColor = vec4(haze(cloudLight(vPos, vec3(0.0, 1.0, 0.0), a) * mix(vec3(0.5, 0.6, 0.74), vec3(1.2), smoothstep(0.3, 0.75, n) * (0.45 + 0.55 * h)), vPos), min(1.0, a * 1.25)); }`,
+        gl_FragColor = vec4(cloudLight(vec3(0.0, 1.0, 0.0), a) * mix(vec3(0.5, 0.6, 0.74), vec3(1.2), smoothstep(0.3, 0.75, n) * (0.45 + 0.55 * h)) * vThrough + vAir, min(1.0, a * 1.25)); }`,
     }))
     this.mesh.frustumCulled = false
     this.mesh.renderOrder = 7

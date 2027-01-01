@@ -99,9 +99,10 @@ function boughs(c, seed) {
 }
 const rise = ({ len, slope }, t) => len * ((slope - 0.22) * t + 0.22 * t * t * t)
 
-// `few`: 0 for the full tree, 1 for a simple one, 2 for the outline alone, which is all a soft shadow needs.
-function buildTree(kind, few, thrifty) {
-  const c = KINDS[kind], rnd = random(11 + kind * 24), tall = (1 - c.base) / c.wide
+// `few`: 0 for the full tree, 1 for a simple one, 2 for the outline alone, which is all a soft shadow needs. `shapes` are the four corners of
+// the part of each picture of a bough that is not empty.
+function buildTree(kind, few, thrifty, shapes) {
+  const c = KINDS[kind], shape = shapes[c.larch ? 1 : 0], rnd = random(11 + kind * 24), tall = (1 - c.base) / c.wide
   const pos = [], nor = [], uv = [], over = [], tone = [], index = []
   const vertex = (x, y, z, n, u, v, o, k) => {
     // Crown radii to metres for a tree 1 m tall.
@@ -120,10 +121,9 @@ function buildTree(kind, few, thrifty) {
     B.multiplyScalar(cos(roll)).addScaledVector(C, sin(roll))
     O.crossVectors(A, B)
     if (O.y < 0) O.negate()
-    for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-      const a = j * size * 1.2, b = i * size * 0.85
-      // The sides hang a little, so that a bough isn't a flat board.
-      vertex(px + A.x * a + B.x * b, py + (A.y * a + B.y * b) / tall, pz + A.z * a + B.z * b, n, i * 0.5 + 0.5, j * 0.5 + 0.5, [O.x, O.y, O.z], shade * (j < 0 ? foot : 1))
+    for (const [u, v] of shape) {
+      const a = (v * 2 - 1) * size * 1.2, b = (u * 2 - 1) * size * 0.85
+      vertex(px + A.x * a + B.x * b, py + (A.y * a + B.y * b) / tall, pz + A.z * a + B.z * b, n, u, v, [O.x, O.y, O.z], shade * mix(foot, 1, v))
     }
     index.push(base, base + 1, base + 2, base, base + 2, base + 3)
   }
@@ -488,11 +488,13 @@ export class Forest {
       g.save()
       g.translate(i * S, 0)
       g.beginPath()
-      g.rect(2, 0, S - 4, S)
+      g.rect(2, 2, S - 4, S - 5) // what is beyond a picture looks like its edge, so that stays empty
       g.clip()
       boughPicture(g, S, random(5 + i), airy)
       g.restore()
     }
+    // A quarter covered is less than what is shown, see TREE_FRAGMENT: that leaves some room for the smaller sizes of the picture.
+    const painted = g.getImageData(0, 0, S * 2, S).data, shapes = [0, 1].map((i) => outline((x, y) => painted[((S - 1 - y) * S * 2 + i * S + x) * 4 + 3] > 64, S, S))
     const bough = new T.CanvasTexture(canvas)
     bough.premultiplyAlpha = true
     bough.generateMipmaps = true
@@ -504,7 +506,7 @@ export class Forest {
     const soft = (this.soft = stage.quality.lite ? 3 : 14)
     this.spread = stage.quality.lite ? 0.05 : 0.2
     const base = { ...U, uSoft: { value: soft }, uBough: { value: bough }, uTreeEye: this.eye }
-    const full = KINDS.map((_, k) => buildTree(k, 0, q.lite)), simple = KINDS.map((_, k) => buildTree(k, 1))
+    const full = KINDS.map((_, k) => buildTree(k, 0, q.lite, shapes)), simple = KINDS.map((_, k) => buildTree(k, 1, false, shapes))
     const [near, middle, far] = this.reach
     // Trees for the sharp shadow map alone: all those whose shadow falls into it, however far off they
     // stand and however they are drawn themselves. Simple ones will do, except on High.
@@ -525,7 +527,7 @@ export class Forest {
         mesh.renderOrder = few ? 0.9 : 0.8
         stage.scene.add(mesh)
         if (depth) {
-          const from = stage.quality.lite ? buildTree(kind, 2) : geometry, g = new T.InstancedBufferGeometry(), at = new T.InstancedBufferAttribute(new Float32Array(300 * 4), 4), look = new T.InstancedBufferAttribute(new Float32Array(300 * 4), 4)
+          const from = stage.quality.lite ? buildTree(kind, 2, false, shapes) : geometry, g = new T.InstancedBufferGeometry(), at = new T.InstancedBufferAttribute(new Float32Array(300 * 4), 4), look = new T.InstancedBufferAttribute(new Float32Array(300 * 4), 4)
           g.index = from.index
           for (const n of ['position', 'uv']) g.setAttribute(n, from.attributes[n])
           g.setAttribute('iAt', at)
