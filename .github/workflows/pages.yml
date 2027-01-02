@@ -58,7 +58,7 @@ jobs:
     needs: passed
     if: ${{ !cancelled() && needs.passed.outputs.before != 'yes' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     continue-on-error: true
     strategy:
       fail-fast: false
@@ -96,13 +96,14 @@ jobs:
       # runs cached code from an older build under the new build number.
       - name: Assemble site
         run: |
+          set -euo pipefail
           build=$(git rev-parse --short=7 HEAD)
           cp -r dist site
           mv site/src "site/src-$build"
-          sed -i "s|name=\"build\" content=\"dev\"|name=\"build\" content=\"$build\"|; s|src=\"src/main.js\"|src=\"src-$build/main.js\"|; s|href=\"style.css\"|href=\"style.css?$build\"|" site/index.html
-          grep -q "name=\"build\" content=\"$build\\"" site/index.html
-          grep -q "src=\"src-$build/main.js\\"" site/index.html
-          grep -q "href=\"style.css?$build\\"" site/index.html
+          sed -i "s|name=\"build\" content=\"dev\"|name=\"build\" content=\"$build\"|g; s|src=\"src/main.js\"|src=\"src-$build/main.js\"|g; s|href=\"style.css\"|href=\"style.css?$build\"|g" site/index.html
+          grep -q "name=\"build\" content=\"$build\"" site/index.html
+          grep -q "src=\"src-$build/main.js\"" site/index.html
+          grep -q "href=\"style.css?$build\"" site/index.html
 
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
