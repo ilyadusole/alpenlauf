@@ -2,13 +2,6 @@
 name: Push Full Source Files
 on:
   workflow_dispatch:
-    inputs:
-      main_content:
-        description: 'Base64 encoded main.js content'
-        required: true
-      light_content:
-        description: 'Base64 encoded light.js content'
-        required: true
 
 jobs:
   push-files:
@@ -20,13 +13,13 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           fetch-depth: 0
       
-      - name: Decode and write main.js
+      - name: Write main.js
         run: |
-          echo "${{ github.event.inputs.main_content }}" | base64 -d > dist/src/main.js
+          echo 'REDACTED_MAIN_B64' | base64 -d > dist/src/main.js
       
-      - name: Decode and write light.js
+      - name: Write light.js
         run: |
-          echo "${{ github.event.inputs.light_content }}" | base64 -d > dist/src/light.js
+          echo 'REDACTED_LIGHT_B64' | base64 -d > dist/src/light.js
       
       - name: Commit and push
         run: |
