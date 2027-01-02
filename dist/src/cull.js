@@ -80,7 +80,13 @@ export function touches(boxes, m, half) {
 // `slack` metres, so each list holds a few that are further off, and never misses one.
 export class Nearby {
   constructor(at, slack = 20) {
-    Object.assign(this, { at, slack, x: 0, y: 0, z: 0, reach: -1, n: 0 })
+    this.at = at
+    this.slack = slack
+    this.x = 0
+    this.y = 0
+    this.z = 0
+    this.reach = -1
+    this.n = 0
     this.list = new Uint16Array(at.length / 3)
   }
   // All those within `reach` of the eye, first in `list`, `n` of them. True if the list has changed.
@@ -96,7 +102,7 @@ export class Nearby {
     let n = 0, changed = false
     for (let i = 0, k = 0; k < at.length; i++, k += 3) {
       if ((at[k] - eye.x) ** 2 + (at[k + 1] - eye.y) ** 2 + (at[k + 2] - eye.z) ** 2 > far) continue
-      if (list[n] !== i) (list[n] = i), (changed = true)
+      if (list[n] !== i) list[n] = i, changed = true
       n++
     }
     changed ||= n !== this.n
@@ -127,7 +133,9 @@ export class Fixtures {
     this.ridges = ridges
     this.list = []
     this.turn = 0
-    this.from = { x: 1e9, y: 0, z: 0 }
+    this.fromX = 1e9
+    this.fromY = 0
+    this.fromZ = 0
   }
   // `reach`: not drawn beyond this (m). `range(least, d)`: which corners to draw, [first, how many],
   // when nothing smaller than `least` metres shows, d metres away. Left out: all of them.
@@ -139,8 +147,11 @@ export class Fixtures {
   }
   // `pixel`: the size of a pixel (m), one metre away.
   update(eye, pixel) {
-    const { list, from } = this, jump = hypot(eye.x - from.x, eye.y - from.y, eye.z - from.z) > 60
-    Object.assign(from, { x: eye.x, y: eye.y, z: eye.z })
+    const { list, fromX, fromY, fromZ } = this
+    const jump = hypot(eye.x - fromX, eye.y - fromY, eye.z - fromZ) > 60
+    this.fromX = eye.x
+    this.fromY = eye.y
+    this.fromZ = eye.z
     for (let k = jump ? list.length : ceil(list.length / 16); k > 0; k--) {
       const f = list[(this.turn = (this.turn + 1) % list.length)], away = max(0, hypot(f.x - eye.x, f.y - eye.y, f.z - eye.z) - f.r)
       f.mesh.visible = away < f.reach && !this.ridges.hide(eye, f.tops)
