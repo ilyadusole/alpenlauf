@@ -1,5 +1,11 @@
 name: Deploy to GitHub Pages
 
+# Pull requests and pushes to main are tested. A push to main that passes is stamped with its commit
+# hash and published. The hash is shown as the build number at the bottom of the pause menu.
+# Started by hand on another branch, it only runs the tests.
+#
+# The actions are pinned to exact commits, so nobody can change what runs here by moving a tag.
+
 on:
   push:
     branches: [main]
@@ -10,75 +16,61 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
-    name: Unit tests
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "22"
+          node-version: 22
       - run: npm test
 
   browser:
-    name: Browser tests
     runs-on: ubuntu-latest
-    needs: test
-    strategy:
-      matrix:
-        part: [1, 2, 3, 4, 5, cost]
-      fail-fast: false
+    timeout-minutes: 15
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "22"
+          node-version: 22
       - run: npm install --no-save playwright@1.63.0
-      - run: npx playwright install --only-shell chromium
-      - name: Run browser tests
-        if: matrix.part != 'cost'
-        run: SHARD=${{ matrix.part }}/5 npm run test:browser
-      - name: Run cost tests
-        if: matrix.part == 'cost'
-        run: npm run test:cost
-
-  passed:
-    name: All required checks passed
-    runs-on: ubuntu-latest
-    needs: [test, browser]
-    if: always() && needs.test.result == 'success'
-    steps:
-      - run: echo "All required checks passed"
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - run: npm run test:cost
 
   build:
-    name: Build site
+    needs: [test]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    needs: passed
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - name: Prepare site
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # The code goes in a folder named after the build, so a browser never
+      # runs cached code from an older build under the new build number.
+      - name: Assemble site
         run: |
           build=$(git rev-parse --short=7 HEAD)
           cp -r dist site
           mv site/src "site/src-$build"
-          sed -i "s|name=\"build\" content=\"dev\"|name=\"build\" content=\"$build\"|g" site/index.html
-          sed -i "s|src=\"src/main.js\"|src=\"src-$build/main.js\"|g" site/index.html
-          sed -i "s|href=\"style.css\"|href=\"style.css?$build\"|g" site/index.html
-          echo "Build $build prepared"
-      - name: Deploy to gh-pages
-        uses: peaceiris/actions-gh-pages@v3
+          sed -i "s|name=\"build\" content=\"dev\"|name=\"build\" content=\"$build\"|; s|src=\"src/main.js\"|src=\"src-$build/main.js\"|; s|href=\"style.css\"|href=\"style.css?$build\"|" site/index.html
+          grep -q "name=\"build\" content=\"$build\"" site/index.html
+          grep -q "src=\"src-$build/main.js\"" site/index.html
+          grep -q "href=\"style.css?$build\"" site/index.html
+
+      - name: Deploy to GitHub Pages
+        uses: peaceiris/actions-gh-pages@373f7f263a76c20808c831209c920827a82a2847 # v3.9.3
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./site
           force_orphan: true
-
-  verify:
-    name: Verify deployment
-    runs-on: ubuntu-latest
-    needs: build
-    steps:
-      - run: echo "Deployment completed"
+          publish_branch: gh-pages
