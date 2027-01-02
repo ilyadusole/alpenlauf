@@ -1,0 +1,37 @@
+
+name: Push Full Source Files
+on:
+  workflow_dispatch:
+    inputs:
+      file_path:
+        description: 'File path to push (e.g., dist/src/main.js)'
+        required: true
+      local_path:
+        description: 'Local file path (e.g., /tmp/main.js)'
+        required: true
+
+jobs:
+  push-file:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      
+      - name: Push full file
+        run: |
+          FILE_PATH="${{ github.event.inputs.file_path }}"
+          LOCAL_PATH="${{ github.event.inputs.local_path }}"
+          
+          # Read the local file (in GitHub Actions, we need to copy it first)
+          # Since we can't access /tmp from the runner, we'll use a different approach
+          echo "This workflow needs the file content passed as an input or fetched from a source"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
