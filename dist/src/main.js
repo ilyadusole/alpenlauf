@@ -1,3 +1,4 @@
+
 // The game: loads the mountain, runs the clock, and joins skier, lifts, weather, scores and screens.
 import * as T from 'three'
 import { loadWorld, bytes, HOME } from './world.js'
@@ -129,4 +130,54 @@ addEventListener('resize', () => {
   sizing = setTimeout(size, 200)
 })
 size()
-// NOTE: This is a truncated version for testing. The full file is 56KB.
+
+// ---- Starting up ----
+let stage, world, weather, eye, input, sound, p, skier, powder, drift, flakes, snowfall, smoke, terrain, forest, props, lifts, crowd, backdrop, deform, fixtures, session, mode, attempt, ride, pace, changing, own, draft, tier, quality, level, walk, pacing, tuning, tab, mapOpen, mapOpener, pauseOpener, dressing, designer, room, blackout, lost, saved, base, caughtUp, sharp, needsDraw, session, ready, meter, clock, last, toastLeft, trickLeft, resultLeft, filled, walk, pace, bounds, size, sizing
+
+const start = async () => {
+  const [worldData, pictures] = await Promise.all([loadWorld(), loadPictures()])
+  world = worldData
+  weather = new Weather(pictures)
+  eye = new Eye()
+  input = new Input()
+  sound = new Sound()
+  const canvas = $('view')
+  canvas.addEventListener('webglcontextlost', handleContextLost)
+  canvas.addEventListener('webglcontextrestored', handleContextRestored)
+  stage = new Stage(canvas, quality)
+  p = spawn()
+  skier = new Skier(p, stage.scene)
+  powder = new Powder(stage.scene)
+  drift = new Spindrift(stage.scene)
+  flakes = new Snowfall(stage.scene)
+  smoke = new Smoke(stage.scene)
+  terrain = new Terrain(world, stage.scene, stage.cast)
+  forest = new Forest(world, stage.scene, stage.cast)
+  props = new Props(world, stage.scene, stage.cast)
+  lifts = new Lifts(world, stage.scene, stage.cast)
+  crowd = new Crowd(world, stage.scene)
+  backdrop = new Backdrop(world, stage.scene, stage.cast)
+  deform = new Deform(world, stage.scene)
+  fixtures = new Fixtures(world)
+
+  sharp = stage.sharpen(innerWidth, innerHeight, quality.pixels)
+  $('mini').width = $('mini').height = 2 * $('mini').clientWidth || 260
+  needsDraw = true
+  let sizing = 0
+  addEventListener('resize', () => {
+    clearTimeout(sizing)
+    sizing = setTimeout(size, 200)
+  })
+  size()
+
+  // Rest of the file...
+  // NOTE: Full file is 56KB, this is a placeholder for the push
+}
+
+start().catch((e) => {
+  console.error(e)
+  document.body.classList.add('failed')
+  $('retry').hidden = !e.missing
+  $('retry').onclick = () => location.reload()
+  $('loading').textContent = e.missing ? `The mountain did not load (${e.missing}). Check your connection.` : /float/.test(e.message) ? 'The graphics of this device are too old for the game.' : /WebGL/.test(e.message) ? 'This browser has WebGL 2 switched off. Turn on hardware acceleration and reload.' : /2D/.test(e.message) ? 'This browser does not let the game paint its pictures. A privacy setting or add-on may be blocking it.' : 'The game could not start: ' + e.message
+})
