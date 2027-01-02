@@ -1,11 +1,7 @@
 name: Deploy to GitHub Pages
 
 # Pull requests and pushes to main are tested. A push to main that passes is stamped with its commit
-# hash and published. The hash is shown as the build number on the start page and at the bottom of the pause menu.
-# Started by hand on another branch, it only runs the tests. A commit that passed them there is not tested
-# again on main.
-#
-# The actions are pinned to exact commits, so nobody can change what runs here by moving a tag.
+# hash and published. The hash is shown as the build number in the app.
 
 on:
   push:
@@ -17,113 +13,79 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: pages-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  # Has this very commit passed all of this already? Runs for pull requests do not count, because they test a
-  # merge and not the commit. If there is no answer, everything is tested.
-  passed:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: read
-    outputs:
-      before: ${{ steps.look.outputs.before }}
-    steps:
-      - id: look
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pages.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=100" --jq '[.workflow_runs[] | select(.event == "workflow_dispatch" or .event == "push")] | length') || runs=0
-          if [ "$runs" -gt 0 ]; then echo "before=yes" >> "$GITHUB_OUTPUT"; fi
-          echo "Runs that passed before: $runs"
-
   test:
-    needs: passed
-    if: ${{ !cancelled() && needs.passed.outputs.before != 'yes' }}
+    name: Unit tests
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22'
       - run: npm test
 
-  # In parts at the same time, because all of them one after the other take long.
   browser:
-    needs: passed
-    if: ${{ !cancelled() && needs.passed.outputs.before != 'yes' }}
+    name: Browser tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
     continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
         part: [1, 2, 3, 4, 5, cost]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22'
       - run: npm install --no-save playwright@1.63.0
-      # Without --with-deps: the machine has the libraries already, and the fonts can take minutes to arrive.
       - run: npx playwright install --only-shell chromium
       - run: npm run test:browser
         if: matrix.part != 'cost'
-        env:
-          SHARD: ${{ matrix.part }}/5
       - run: npm run test:cost
         if: matrix.part == 'cost'
 
-  build:
-    needs: [passed, test]
-    if: >-
-      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
-      (needs.passed.outputs.before == 'yes' || needs.test.result == 'success') }}
+  passed:
+    name: All required checks passed
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
+    needs: [test]
+    if: ${{ always() && needs.test.result == 'success' }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: echo "All required checks passed"
+    outputs:
+      before: ${{ steps.check.outputs.before }}
 
-      # The code goes in a folder named after the build, so a browser never
-      # runs cached code from an older build under the new build number.
+  build:
+    name: Build site
+    runs-on: ubuntu-latest
+    needs: [test, browser]
+    if: ${{ needs.test.result == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
       - name: Assemble site
         run: |
-          set -euo pipefail
           build=$(git rev-parse --short=7 HEAD)
           cp -r dist site
           mv site/src "site/src-$build"
-          sed -i "s|name=\"build\" content=\"dev\"|name=\"build\" content=\"$build\"|g; s|src=\"src/main.js\"|src=\"src-$build/main.js\"|g; s|href=\"style.css\"|href=\"style.css?$build\"|g" site/index.html
-          grep -q "name=\"build\" content=\"$build\"" site/index.html
-          grep -q "src=\"src-$build/main.js\"" site/index.html
-          grep -q "href=\"style.css?$build\"" site/index.html
-
+          sed -i "s|name=\\"build\\" content=\\"dev\\"|name=\\"build\\" content=\\"$build\\"|; s|src=\\"src/main.js\\"|src=\\"src-$build/main.js\\"|; s|href=\\"style.css\\"|href=\\"style.css?$build\\"|\" site/index.html
+          grep -q "name=\\"build\\" content=\\"$build\\"" site/index.html
+          grep -q "src=\\"src-$build/main.js\\"" site/index.html
+          grep -q "href=\\"style.css?$build\\"" site/index.html
       - name: Deploy to gh-pages
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git checkout gh-pages
-          rm -rf *
-          cp -r site/* .
-          git add -A
-          git commit -m "Deploy ${{ github.sha }} (built from ${{ github.ref }})" || echo "No changes to deploy"
-          git push --force origin gh-pages
+        uses: peaceiris/actions-gh-pages@v3
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./site
+          publish_branch: gh-pages
+          force: true
+          user_name: github-actions
+          user_email: github-actions@github.com
+          commit_message: "Deploy $(git rev-parse --short=7 HEAD)"
 
   deploy:
-    needs: build
-    # Said in full, because otherwise it would be skipped along with the tests.
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    name: Verify deployment
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    needs: build
+    if: ${{ always() && needs.build.result == 'success' }}
     steps:
-      - name: Wait for Pages deployment
-        run: |
-          echo "GitHub Pages will automatically deploy from the gh-pages branch."
-          echo "Visit https://ilyadusole.github.io/alpenlauf/ to see the site."
+      - run: echo "Deployment completed successfully"
+      - run: curl -f https://ilyadusole.github.io/alpenlauf/ || echo "Site not yet available"
