@@ -9,7 +9,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `9221e342`
+- Built from commit: `a0d5f551`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -537,7 +537,7 @@ Nodes (5): test, if, needs, runs-on, timeout-minutes
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `clamp()` connect `Community 60` to `Community 1`, `Community 2`, `Community 3`, `Community 7`, `Community 10`, `Community 14`, `Community 17`, `Community 19`, `Community 21`, `Community 22`, `Community 24`, `Community 25`, `Community 26`, `Community 32`, `Community 35`, `Community 44`, `Community 45`, `Community 52`, `Community 56`, `Community 62`, `Community 65`, `Community 66`, `Community 67`, `Community 71`, `Community 76`, `Community 77`, `Community 80`, `Community 82`, `Community 84`, `Community 85`, `Community 89`, `Community 98`, `Community 101`?**
-  _High betweenness centrality (0.086) - this node is a cross-community bridge._
+  _High betweenness centrality (0.097) - this node is a cross-community bridge._
 - **Are the 34 inferred relationships involving `start()` (e.g. with `.away()` and `.click()`) actually correct?**
   _`start()` has 34 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `{ min, max, abs, cos, sin, PI, pow, sqrt }`, `{ min, max, abs, cos, sin, PI, sqrt, floor, ceil, exp, atan2 }`, `./src/body/body.js` to the rest of the system?**
@@ -545,8 +545,8 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `Community 0` be split into smaller, more focused modules?**
   _Cohesion score 0.05553923009109609 - nodes in this community are weakly interconnected._
 - **Why does `pose()` connect `Community 13` to `Community 42`, `Community 85`?**
-  _High betweenness centrality (0.064) - this node is a cross-community bridge._
+  _High betweenness centrality (0.066) - this node is a cross-community bridge._
 - **Should `Community 1` be split into smaller, more focused modules?**
   _Cohesion score 0.059322033898305086 - nodes in this community are weakly interconnected._
 - **Why does `start()` connect `Community 22` to `Community 1`, `Community 3`, `Community 14`, `Community 25`, `Community 26`, `Community 29`, `Community 32`, `Community 33`, `Community 35`, `Community 43`, `Community 44`, `Community 52`, `Community 53`, `Community 57`, `Community 58`, `Community 59`, `Community 60`, `Community 62`, `Community 74`, `Community 76`, `Community 77`, `Community 78`, `Community 80`, `Community 81`, `Community 82`, `Community 83`, `Community 84`, `Community 86`, `Community 93`, `Community 98`, `Community 100`, `Community 101`, `Community 102`?**
-  _High betweenness centrality (0.060) - this node is a cross-community bridge._
+  _High betweenness centrality (0.054) - this node is a cross-community bridge._
