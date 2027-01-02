@@ -1,0 +1,85 @@
+name: Graphify Code Graph Update
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'dist/src/**'
+      - 'classic/**'
+      - 'tests/**'
+      - 'tools/**'
+      - 'scripts/**'
+      - 'package.json'
+      - '.graphify.yml'
+      - '.graphifyignore'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  update-graph:
+    name: Update Graphify Code Graph
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install graphifyy
+        run: |
+          python3 -m venv /tmp/gvenv
+          /tmp/gvenv/bin/pip install -q graphifyy
+
+      - name: Patch graphify to include dist/
+        run: |
+          # graphifyy skips dist/ by default; we need game modules under dist/src/
+          DETECT_PY=$(/tmp/gvenv/bin/python -c "import graphify.detect, os; print(os.path.dirname(graphify.detect.__file__))")/detect.py
+          sed -i 's/"dist",//' "$DETECT_PY"
+          echo "Patched $DETECT_PY to include dist/"
+
+      - name: Extract full graph (with Three.js)
+        run: |
+          /tmp/gvenv/bin/graphify extract . --code-only --out graphify-out
+          /tmp/gvenv/bin/graphify cluster-only graphify-out --no-label
+
+      - name: Extract core graph (game code only)
+        run: |
+          /tmp/gvenv/bin/graphify extract . --code-only --exclude 'dist/vendor' --out /tmp/gcore
+          /tmp/gvenv/bin/graphify cluster-only /tmp/gcore --no-label
+          cp -r /tmp/gcore/* graphify-core/
+
+      - name: Copy to planning graphs
+        run: |
+          mkdir -p .planning/graphs
+          cp -r graphify-out/* .planning/graphs/
+
+      - name: Update GRAPH_REPORT.md with commit hash
+        run: |
+          HEAD=$(git rev-parse HEAD)
+          for dir in graphify-out graphify-core .planning/graphs; do
+            if [ -f "$dir/GRAPH_REPORT.md" ]; then
+              sed -i "s/built from commit .*/built from commit $HEAD/" "$dir/GRAPH_REPORT.md"
+            fi
+          done
+
+      - name: Commit and push graph updates
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add graphify-out/ graphify-core/ .planning/graphs/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update Graphify code graphs [skip ci]"
+            git push
+          else
+            echo "No graph changes to commit"
+          fi
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,45 @@
+# Graphify ignore file for Alpenlauf
+# Patterns here are excluded from graphify extract
+
+# Build outputs and vendored dependencies
+dist/vendor/
+dist/*.html
+dist/*.css
+dist/*.woff2
+dist/textures/
+dist/world/*.json
+dist/world/*.bin
+
+# Classic version data and styles
+classic/*.css
+classic/map/*.json
+
+# Documentation
+*.md
+LICENSE
+
+# Graph outputs (prevent re-indexing)
+graphify-out/
+graphify-core/
+.planning/
+
+# Review and audit outputs
+review/
+
+# Node modules and lockfiles
+node_modules/
+package-lock.json
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Test artifacts
+*.log
+coverage/

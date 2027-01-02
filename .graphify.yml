@@ -1,0 +1,55 @@
+# Graphify configuration for Alpenlauf
+# A Three.js + custom physics browser skiing game
+
+project:
+  name: "alpenlauf"
+  description: "Three.js + custom physics browser skiing game, pure ESM, Node >= 22"
+
+include:
+  - "dist/src/**/*.js"
+  - "classic/**/*.js"
+  - "classic/**/*.py"
+  - "tests/**/*.mjs"
+  - "tools/**/*.mjs"
+  - "scripts/**/*.mjs"
+  - "package.json"
+  - ".github/workflows/**/*.yml"
+
+exclude:
+  - "dist/vendor/**"
+  - "dist/*.html"
+  - "dist/*.css"
+  - "dist/*.woff2"
+  - "dist/textures/**"
+  - "dist/world/*.json"
+  - "dist/world/*.bin"
+  - "classic/*.css"
+  - "classic/map/*.json"
+  - "*.md"
+  - "LICENSE"
+  - "graphify-out/**"
+  - "graphify-core/**"
+  - ".planning/**"
+  - "review/**"
+  - "node_modules/**"
+  - "*.lock"
+
+languages:
+  javascript:
+    extensions: [".js", ".mjs"]
+  python:
+    extensions: [".py"]
+  json:
+    extensions: [".json"]
+
+cluster:
+  label_communities: false
+  min_community_size: 3
+
+output:
+  full_graph_dir: "graphify-out"
+  core_graph_dir: "graphify-core"
+  planning_graph_dir: ".planning/graphs"
+
+git:
+  record_head_commit: true
