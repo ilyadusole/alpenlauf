@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Alpenlauf</title>
+    <meta name="claude:search" content="Alpenlauf is an open world skiing game in the browser. Ski twelve pistes, forest trails and deep powder on four mountains that all lead down to one village, ride gondolas, chairlifts and button lifts back up, and do tricks in the snow park. Snow holds your tracks, weather changes from sunshine to snowstorm, and some runs are lit at night. A 3D winter sports and downhill ski game." />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f2a43" />
+    <meta name="build" content="30f0c64" />
+    <!-- "off" closes the changing room, and leaves the ready-made outfits. -->
+    <meta name="designer" content="on" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f2a43'/%3E%3Cpath d='M3 26 13 8l5 8 3-4 8 14z' fill='%23e8f3fa'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="style.css?30f0c64" />
+    <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+  </head>
+  <body data-mode="lobby">
+    <canvas id="view" tabindex="-1" aria-label="The ski area"></canvas>
+    <div id="veil"></div>
+    <div id="fade"></div>
+
+    <div id="cover">
+      <svg viewBox="0 0 1200 420" preserveAspectRatio="none" aria-hidden="true">
+        <path fill="#2f6f9f" d="M0 420V210l150-90 90 60 170-140 130 120 90-50 150 100 120-90 180 130 120-60v230z" />
+        <path fill="#e8f3fa" d="M0 420V300l210-110 120 80 190-170 160 150 140-70 180 120 200-90v210z" />
+        <path fill="#9cc5e2" d="M520 100l160 150-70 20-60-50-30 90-60-40 10-90zM1000 300l200-90v210H820l110-80z" />
+      </svg>
+      <p class="name">Alpenlauf</p>
+      <p id="loading" role="status">Loading</p>
+      <div class="track"><i id="bar"></i></div>
+      <button id="retry" class="sign" hidden>Try again</button>
+    </div>
+
+    <p id="version">Build <span></span></p>
+
+    <main id="lobby">
+      <h1>Alpenlauf</h1>
+      <div id="tools">
+        <button id="dressing" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4l4 2.5L16 4l5 4-2.5 4L16 10.5V20H8v-9.5L5.5 12 3 8z" /></svg><span>Your skier</span></button>
+        <button id="openmap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14" /></svg><span>Piste map</span></button>
+        <button id="tune"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2.2" /><circle cx="9" cy="17" r="2.2" /></svg><span>Settings</span></button>
+      </div>
+      <div id="choice" aria-live="polite">
+        <h2 id="topname"></h2>
+        <p id="topnote"></p>
+        <div id="ways" role="group" aria-label="Run"></div>
+        <p id="way"><b id="wayname"></b><span id="waynote"></span><span id="waybest"></span></p>
+      </div>
+      <button id="go" class="sign">Drop in</button>
+      <div id="peaks" role="group" aria-label="Start from"></div>
+    </main>
+
+    <section id="hud" aria-label="Your run">
+      <div id="place"><i id="disc" class="disc none"></i><div><b id="where"></b><span><span id="snow"></span><em id="note"></em></span></div><i id="done"></i></div>
+      <div id="dial"><b id="speed">0</b><span>km/h</span><i id="rush"></i><small id="height"></small></div>
+      <div id="score"><b id="clock"></b><span id="points"></span></div>
+      <button id="mapbtn" aria-label="Piste map"><canvas id="mini" aria-hidden="true"></canvas></button>
+      <div id="now" aria-hidden="true"></div>
+      <div id="keys">
+        <button id="viewbtn" aria-label="Change view"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg></button>
+        <button id="pausebtn" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" /></svg></button>
+        <button id="layerbtn" hidden><svg viewBox="0 0 24 24"><path d="M8 4l4 2.5L16 4l5 4-2.5 4L16 10.5V20H8v-9.5L5.5 12 3 8z" /></svg><span id="layername"></span></button>
+      </div>
+    </section>
+    <div id="trick" role="status"></div>
+    <div id="toast" role="status"></div>
+    <div id="result" role="status"></div>
+    <button id="prompt" class="sign"></button>
+
+    <div id="pads" role="group" aria-label="Skiing controls">
+      <span id="thumb" aria-hidden="true">Drag to steer</span>
+      <button data-hold="sharp">Carve</button>
+      <button data-hold="brake">Brake</button>
+      <button data-hold="tuck">Tuck</button>
+      <button data-hold="jump" class="main">Jump</button>
+    </div>
+
+    <dialog id="pause" class="panel" aria-labelledby="pauseheading">
+      <div class="card">
+        <div id="menu">
+          <h2 id="pauseheading">Paused</h2>
+          <p id="pausenote"></p>
+          <button id="resume" class="sign">Keep skiing</button>
+          <button id="again">Back to last safe spot</button>
+          <button id="openmap2">Piste map</button>
+          <button id="wear"><span id="outfit-label">Outfit</span><small id="outfit"></small></button>
+          <button id="tune2">Settings</button>
+          <button id="quit">Main menu</button>
+        </div>
+        <div id="settings" hidden>
+          <header><button id="back" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5l-7 7 7 7M7 12h13" /></svg></button><h2>Settings</h2><button id="resume2" class="sign">Ski</button></header>
+          <nav id="tabs" aria-label="Settings"><button data-tab="sky">Weather</button><button data-tab="picture">Graphics</button><button data-tab="play">Play</button><button data-tab="help">Help</button></nav>
+          <div class="pages">
+            <section data-page="sky">
+              <h3>Time of day</h3><div data-set="time"></div>
+              <h3>Weather</h3><div data-set="weather"></div>
+            </section>
+            <section data-page="picture" hidden>
+              <h3>Graphics</h3>
+              <div class="tiers" role="group" aria-label="Graphics"><button data-tier="low">Low</button><button data-tier="medium">Medium</button><button data-tier="high">High</button></div>
+              <p class="fine">Lower runs smoother. The game loads again and brings you back to where you were.</p>
+              <details id="own">
+                <summary>One by one <span id="changed"></span></summary>
+                <div id="parts"></div>
+                <div class="row"><button id="useown" class="sign" hidden>Use these settings</button><button id="dropown" class="plain" hidden>Undo my changes</button></div>
+              </details>
+              <h3>Frames a second</h3><div data-set="spare"></div>
+              <h3>Frame times</h3><div data-set="meter"></div>
+            <div id="frames" hidden>
+              <table><caption>How smoothly it runs</caption><thead><tr><td></td><td>fps</td><td>Slowest</td><td>Game</td><td>Sharp</td></tr></thead><tbody id="sums"></tbody></table>
+              <p id="nosums">Ski for a few seconds, then pause again to see the numbers here.</p>
+              <p class="fine">60 fps is smooth. Slowest: 99 of 100 frames were quicker than this. Game: the time our own code takes in each frame. Sharp: the picture is made coarser by itself when frames take too long.</p>
+              <button id="copy" class="plain">Copy the numbers</button>
+            </div>
+              <button id="full" class="plain">Full screen</button>
+            </section>
+            <section data-page="play" hidden>
+              <h3>Camera</h3><div data-set="view"></div>
+              <h3>Sound</h3><div data-set="sound"></div>
+            </section>
+            <section data-page="help" hidden>
+            <table>
+              <caption>Controls</caption>
+              <tr><th>Steer, or spin in the air</th><td><kbd>A</kbd> <kbd>D</kbd></td></tr>
+              <tr><th>Tuck, push off, front flip</th><td><kbd>W</kbd></td></tr>
+              <tr><th>Brake, backflip</th><td><kbd>S</kbd></td></tr>
+              <tr><th>Hold to crouch, let go to jump</th><td><kbd>Space</kbd></td></tr>
+              <tr><th>Sharper carve, or grab in the air</th><td><kbd>Shift</kbd></td></tr>
+              <tr><th>Ride a lift, skip the ride</th><td><kbd>E</kbd></td></tr>
+              <tr><th>Map, view, back on your feet</th><td><kbd>M</kbd> <kbd>V</kbd> <kbd>R</kbd></td></tr>
+              <tr><th>Standing still: take off a layer</th><td><kbd>L</kbd></td></tr>
+              <tr><th>Time of day, weather</th><td><kbd>T</kbd> <kbd>N</kbd></td></tr>
+              <tr><th>Frame times</th><td><kbd>F</kbd></td></tr>
+            </table>
+            <details id="scoring">
+              <summary>How tricks score</summary>
+              <table>
+                <tr><th>Time in the air</th><td>60 a second</td></tr>
+                <tr><th>Half turn, full turn, one and a half</th><td>120, 310, 530</td></tr>
+                <tr><th>One flip, two flips</th><td>450, 1,270</td></tr>
+                <tr><th>Grab</th><td>220 a second, up to 440</td></tr>
+                <tr><th>Rail</th><td>32 a metre</td></tr>
+                <tr><th>Drop of more than 7 m</th><td>26 a metre</td></tr>
+              </table>
+              <p class="fine">Everything in one jump adds up, and landing a big drop in powder gives a fifth more. The points count once you have stayed on your feet for 4.5 seconds. Another trick before then starts that time again. If you fall, you lose the points still waiting.</p>
+            </details>
+              <p class="fine">A gamepad works too. The resort of Lauftal is invented. <a href="credits.html" target="_blank" rel="noopener">Credits</a>. Build <span id="build"></span></p>
+            </section>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="designer" aria-label="Your skier">
+      <div class="scene" aria-hidden="true">
+        <svg viewBox="0 0 1200 500" preserveAspectRatio="xMidYMax slice">
+          <path fill="#79b3dc" d="M0 330l130-120 70 50 150-160 120 130 80-60 140 130 110-100 170 130 90-60 140 90v140H0z" />
+          <path fill="#a9cfea" d="M350 100l120 130-60 10-40-50-30 70-50-30 20-80zM690 300l110-100 60 46-40 20-30-24-30 58z" />
+          <path fill="#f4f9fc" d="M0 400q220-90 480-40t720-50v190H0z" />
+          <path fill="#dcebf6" d="M0 440q360-70 700-10t500-40v110H0z" />
+        </svg>
+      </div>
+      <canvas data-is="stage" tabindex="0" role="img" aria-label="Your skier. Drag to turn, pinch or scroll to come closer."></canvas>
+      <header>
+        <button data-is="done" class="sign">Done</button>
+        <button data-is="light"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" /></svg></button>
+        <button data-is="undo" aria-label="Undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3" /></svg></button>
+      </header>
+      <p data-is="word" aria-hidden="true"></p>
+      <div data-is="poses" role="group" aria-label="Pose"></div>
+      <section aria-label="What to change">
+        <nav data-is="rooms" aria-label="Outfit, body or face"></nav>
+        <nav data-is="places" aria-label="Which part"></nav>
+        <div data-is="panel"></div>
+        <div data-is="bar" aria-hidden="true" hidden></div>
+      </section>
+      <p data-is="wait" role="status">Opening the changing room</p>
+    </dialog>
+
+    <dialog id="gone" role="alertdialog" aria-labelledby="gonewhat">
+      <p id="gonewhat"><b>The picture was lost</b>Your device took back the graphics memory. The game starts again where you were.</p>
+      <button id="restart" class="sign">Start again</button>
+    </dialog>
+
+    <dialog id="map" class="panel" aria-label="Piste map" tabindex="-1">
+      <div class="split" tabindex="-1">
+        <div id="sheet"><canvas id="chart" role="img" aria-label="Map of the runs and lifts"></canvas></div>
+        <div id="side">
+          <header><h2>Piste map</h2><button id="closemap" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" /></svg></button></header>
+          <div id="tally"></div>
+          <div id="list" tabindex="-1"></div>
+        </div>
+      </div>
+    </dialog>
+    <script>
+      for (const e of document.querySelectorAll('#build, #version span')) e.textContent = document.querySelector('meta[name=build]').content
+    </script>
+    <script>
+      // A page kept from before an update asks for code that is gone. Fetch the page anew, once.
+      function stale() {
+        const u = new URL(location.href), tried = Date.now() - u.searchParams.get('fresh') < 60000
+        u.searchParams.set('fresh', Date.now())
+        if (!tried) return location.replace(u)
+        document.body.classList.add('failed')
+        document.getElementById('loading').textContent = 'The game did not load. Check your connection.'
+        const b = document.getElementById('retry')
+        b.hidden = false
+        b.onclick = () => location.replace(u)
+      }
+    </script>
+    <script type="module" src="src-30f0c64/main.js" onerror="stale()"></script>
+  </body>
+</html>
