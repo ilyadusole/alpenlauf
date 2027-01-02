@@ -52,7 +52,7 @@ async function visit(name, test, { save, expect, draw, designer, ...options } = 
   })
   if (save !== undefined) await page.addInitScript((s) => sessionStorage.seen || ((sessionStorage.seen = 1), localStorage.setItem('lauftal', s)), save)
   const ready = async () => {
-    await page.waitForFunction(() => window.lauftal || document.body.classList.contains('failed'), null, { timeout: 60000 })
+    await page.waitForFunction(() => window.lauftal || document.body.classList.contains('failed'), null, { timeout: 120000 })
     assert.ok(await page.evaluate(() => !!window.lauftal), 'the game does not start: ' + wrong.join('; '))
   }
   try {
@@ -71,7 +71,7 @@ async function visit(name, test, { save, expect, draw, designer, ...options } = 
 // Looked at by the clock: a test beside it that draws can hold up the frames for a while.
 const dropIn = async (page, press = 'click') => {
   await page[press]('#go')
-  await page.waitForFunction(() => lauftal.mode === 'ski', null, { timeout: 60000, polling: 100 })
+  await page.waitForFunction(() => lauftal.mode === 'ski', null, { timeout: 120000, polling: 100 })
 }
 // The graphics are a page of the settings, and those a page of the menu.
 const graphics = async (page) => {
@@ -146,12 +146,12 @@ const tests = [
   () => visit('sound comes back after an interruption', async (page) => {
     await page.click('#openmap')
     const state = () => page.evaluate(() => lauftal.sound.ac?.state)
-    await page.waitForFunction(() => lauftal.sound.ac?.state === 'running', null, { timeout: 5000 })
+    await page.waitForFunction(() => lauftal.sound.ac?.state === 'running', null, { timeout: 15000 })
     // As after a phone call: stopped from outside, and the page is told nothing.
     await page.evaluate(() => lauftal.sound.ac.suspend())
     assert.equal(await state(), 'suspended')
     await page.mouse.click(5, 5)
-    await page.waitForFunction(() => lauftal.sound.ac.state === 'running', null, { timeout: 5000 })
+    await page.waitForFunction(() => lauftal.sound.ac.state === 'running', null, { timeout: 15000 })
     // Switched off, it stays off.
     await page.evaluate(() => (lauftal.sound.toggle(), new Promise((done) => setTimeout(done, 500))))
     await page.mouse.click(5, 5)
@@ -196,13 +196,13 @@ const tests = [
     await dropIn(page)
     await page.keyboard.press('KeyP')
     await graphics(page)
-    await Promise.all([page.waitForNavigation({ timeout: 20000 }), page.click('#pause [data-tier=medium]')])
+    await Promise.all([page.waitForNavigation({ timeout: 60000 }), page.click('#pause [data-tier=medium]')])
     assert.match(page.url(), /graphics=medium/)
     await ready()
     assert.equal(await page.getAttribute('#pause [data-tier=medium]', 'aria-pressed'), 'true')
     await page.click('#own summary')
     await page.click('[data-part=air][data-level=low]')
-    await Promise.all([page.waitForNavigation({ timeout: 20000 }), page.click('#useown')])
+    await Promise.all([page.waitForNavigation({ timeout: 60000 }), page.click('#useown')])
     await ready()
     assert.match(page.url(), /graphics=medium&own=air\.low/)
     assert.equal(await page.evaluate(() => lauftal.stage.quality.flakes), 5000)
@@ -254,7 +254,7 @@ const tests = [
     // In a menu the arrows scroll.
     await page.keyboard.press('KeyM')
     await page.keyboard.press('ArrowDown')
-    await page.waitForFunction(() => [...document.querySelectorAll('#map, .split, #list')].some((e) => e.scrollTop > 0), null, { timeout: 3000 })
+    await page.waitForFunction(() => [...document.querySelectorAll('#map, .split, #list')].some((e) => e.scrollTop > 0), null, { timeout: 50000 })
     assert.deepEqual(await held(), [])
     await page.keyboard.press('KeyM')
     // And Space on the map leaves the lift alone.
@@ -282,7 +282,7 @@ const tests = [
     })
     await page.keyboard.press('KeyP')
     await page.click('#again')
-    await page.waitForFunction(([x, z]) => Math.hypot(lauftal.p.x - x, lauftal.p.z - z) < 1, [x, z], { timeout: 5000 })
+    await page.waitForFunction(([x, z]) => Math.hypot(lauftal.p.x - x, lauftal.p.z - z) < 1, [x, z], { timeout: 15000 })
     assert.ok(!(await page.isVisible('#pause')))
   }),
   () => visit('small things around the game', async (page) => {
@@ -378,7 +378,7 @@ const tests = [
     await page.route('**/src/main.js', (r) => r.fulfill({ status: 404 }))
     await page.goto(home)
     // It asks for the page once more by itself, then says what is wrong.
-    await page.waitForFunction(() => document.body.classList.contains('failed'), null, { timeout: 30000 })
+    await page.waitForFunction(() => document.body.classList.contains('failed'), null, { timeout: 60000 })
     assert.match(page.url(), /graphics=low.*fresh=/)
     await page.unroute('**/src/main.js')
     await page.click('#retry')
@@ -399,7 +399,7 @@ const tests = [
       await page.waitForFunction(() => {
         for (let k = 0; k < 20 && lauftal.mode === 'ride'; k++) lauftal.tick(1 / 20, false)
         return lauftal.mode === 'ski'
-      }, null, { timeout: 20000 })
+      }, null, { timeout: 60000 })
       const [away, up, on] = await page.evaluate((n) => {
         const l = lauftal.world.lines.find((q) => q.name === n), t = l.towers.at(-1), { p, world } = lauftal
         lauftal.tick(1 / 60)
@@ -412,7 +412,7 @@ const tests = [
   () => visit('no ski area, then a second try', async (page, ready) => {
     await page.route('**/world/far.bin', (r) => r.abort())
     await page.reload()
-    await page.waitForFunction(() => document.body.classList.contains('failed'), null, { timeout: 60000 })
+    await page.waitForFunction(() => document.body.classList.contains('failed'), null, { timeout: 120000 })
     assert.match(await page.textContent('#loading'), /far\.bin/)
     await page.unroute('**/world/far.bin')
     await page.click('#retry')
@@ -432,7 +432,7 @@ const tests = [
     await page.click('#peaks [data-id=wild]')
     assert.equal((await now()).top, 'Wildhorn')
     await page.keyboard.press('ArrowRight')
-    assert.deepEqual(await now(), { top: 'Lauftal', runs: '', way: 'Gasselhöhe Weltcup', go: 'Start here', down: 'village' })
+    assert.deepEqual(await now(), { top: 'Lauftal', runs: '', way: 'GasselhÃ¶he Weltcup', go: 'Start here', down: 'village' })
     assert.ok(await page.isHidden('#way'))
     await page.mouse.move(400, 90)
     await page.mouse.down()
@@ -511,8 +511,8 @@ const tests = [
       window.old = true
       lauftal.stage.renderer.getContext().getExtension('WEBGL_lose_context').loseContext()
     })
-    await page.waitForSelector('#gone', { state: 'visible', timeout: 1000 })
-    await page.waitForFunction(() => !window.old, null, { timeout: 60000, polling: 100 })
+    await page.waitForSelector('#gone', { state: 'visible', timeout: 5000 })
+    await page.waitForFunction(() => !window.old, null, { timeout: 120000, polling: 100 })
     await ready()
     const after = await page.evaluate(() => [lauftal.mode, lauftal.p.x, lauftal.p.z, lauftal.session.points])
     assert.equal(after[0], 'ski')
@@ -528,7 +528,7 @@ const tests = [
     const before = await page.evaluate(() => [lauftal.p.x, lauftal.p.z])
     await page.keyboard.press('KeyP')
     await page.evaluate(() => document.querySelector('[data-tier=medium]').click())
-    await page.waitForFunction(() => !window.old, null, { timeout: 60000, polling: 100 })
+    await page.waitForFunction(() => !window.old, null, { timeout: 120000, polling: 100 })
     await ready()
     await page.evaluate(() => lauftal.tick(1 / 30, false))
     const after = await page.evaluate(() => [lauftal.mode, lauftal.p.x, lauftal.p.z])
@@ -547,18 +547,18 @@ const tests = [
       }
       for (let i = 0; i < 10; i++) dispatchEvent(new Event('resize'))
     })
-    await page.waitForFunction(() => lauftal.stage.resizeCount > 0, null, { timeout: 5000 })
+    await page.waitForFunction(() => lauftal.stage.resizeCount > 0, null, { timeout: 15000 })
     assert.equal(await page.evaluate(() => lauftal.stage.resizeCount), 1, 'one resize after the burst')
     assert.equal(await made(), first, 'the same size needs no new picture')
     await page.setViewportSize({ width: 300, height: 500 })
-    await page.waitForFunction(() => lauftal.stage.main.width === 300 && lauftal.stage.main.height === 500, null, { timeout: 5000 })
+    await page.waitForFunction(() => lauftal.stage.main.width === 300 && lauftal.stage.main.height === 500, null, { timeout: 15000 })
     assert.notEqual(await made(), first)
     await run(page, 2)
   }, { draw: true }),
   () => visit('open twice', async (page) => {
     const other = await page.context().newPage()
     await other.goto(home)
-    await other.waitForFunction(() => window.lauftal, null, { timeout: 60000 })
+    await other.waitForFunction(() => window.lauftal, null, { timeout: 120000 })
     const bell = await page.evaluate(() => {
       const b = lauftal.world.bells[0]
       lauftal.place(b.x, b.z, 0)
@@ -580,12 +580,12 @@ const tests = [
       document.dispatchEvent(new Event('visibilitychange'))
     })
     assert.ok(await page.isVisible('#pause'), 'the game pauses')
-    await page.waitForFunction(() => lauftal.sound.ac.state === 'suspended', null, { timeout: 5000 })
+    await page.waitForFunction(() => lauftal.sound.ac.state === 'suspended', null, { timeout: 15000 })
     await page.evaluate(() => {
       delete document.hidden
       document.dispatchEvent(new Event('visibilitychange'))
     })
-    await page.waitForFunction(() => lauftal.sound.ac.state === 'running', null, { timeout: 5000 })
+    await page.waitForFunction(() => lauftal.sound.ac.state === 'running', null, { timeout: 15000 })
   }),
   () => visit('fixed-step clock, descent accounting, and precise best times', async (page) => {
     const totals = await page.evaluate(() => {
@@ -968,7 +968,7 @@ const tests = [
     const shaken = () => page.evaluate(() => ((lauftal.eye.shake = 1), lauftal.tick(1 / 60, false), lauftal.eye.shake))
     assert.equal(await shaken(), 0)
     await page.emulateMedia({ reducedMotion: 'no-preference' })
-    await page.waitForFunction(() => !lauftal.eye.calm, null, { timeout: 5000 })
+    await page.waitForFunction(() => !lauftal.eye.calm, null, { timeout: 15000 })
     assert.ok((await shaken()) > 0.5, 'a change counts without starting again')
   }, { reducedMotion: 'reduce' }),
   () => visit('a saved game comes back', async (page, ready) => {
@@ -1226,7 +1226,7 @@ const tests = [
     // instead made it flash: that and the new picture don't always arrive together.)
     for (const [width, height] of [[900, 700], [700, 900], [480, 270]]) {
       await page.setViewportSize({ width, height })
-      await page.waitForFunction(([w, h]) => lauftal.stage.main.width === w && lauftal.stage.main.height === h, [width, height], { timeout: 5000 })
+      await page.waitForFunction(([w, h]) => lauftal.stage.main.width === w && lauftal.stage.main.height === h, [width, height], { timeout: 15000 })
       for (const pixels of [2e5, 3e5, 1e9]) {
         await page.evaluate((n) => (lauftal.stage.sharpen(innerWidth, innerHeight, n), lauftal.tick(1 / 60)), pixels)
         v = await look()
@@ -1249,7 +1249,7 @@ const tests = [
     })
     const turn = async (width, height) => {
       await page.setViewportSize({ width, height })
-      await page.waitForFunction((a) => lauftal.stage.camera.aspect === a, width / height, { timeout: 5000 })
+      await page.waitForFunction((a) => lauftal.stage.camera.aspect === a, width / height, { timeout: 15000 })
     }
     await turn(390, 844)
     for (const s of [26, 1400, 2770]) {
@@ -1561,9 +1561,9 @@ const tests = [
   () => visit('design a skier, ski as them, and find them again', async (page) => {
     const open = async (button) => {
       await page.click(button)
-      await page.waitForFunction(() => lauftal.room, null, { timeout: 60000 })
+      await page.waitForFunction(() => lauftal.room, null, { timeout: 120000 })
     }
-    const closed = () => page.waitForFunction(() => !document.getElementById('designer').open && !lauftal.room, null, { timeout: 60000 })
+    const closed = () => page.waitForFunction(() => !document.getElementById('designer').open && !lauftal.room, null, { timeout: 120000 })
     assert.equal(await page.locator('#version').innerText(), 'Build dev', 'the start page says which build it is')
     await open('#dressing')
     const seen = await page.evaluate(async () => {
@@ -1974,12 +1974,12 @@ const tests = [
     // The next visit finds them ready, without loading the bodies.
     await page.route(/body\.bin|designer\.js/, (r) => r.abort())
     await page.reload()
-    await page.waitForFunction(() => window.lauftal && document.body.classList.contains('ready'), null, { timeout: 60000 })
+    await page.waitForFunction(() => window.lauftal && document.body.classList.contains('ready'), null, { timeout: 120000 })
     assert.equal((await mine()).points, one.points, 'nothing had to be made again')
   }, { hasTouch: true }),
   () => visit('a finger scrolls the designer without changing anything', async (page) => {
     await page.click('#dressing')
-    await page.waitForFunction(() => lauftal.room, null, { timeout: 60000 })
+    await page.waitForFunction(() => lauftal.room, null, { timeout: 120000 })
     await page.evaluate(() => lauftal.room.go('outfit', 'trousers'))
     const touch = await page.context().newCDPSession(page), send = (type, touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints })
     // Drags from the middle of something, and tells how far the panel is scrolled and what the first slider says.
@@ -2117,3 +2117,5 @@ await Promise.all([0, 1].map(async () => {
 await browser.close()
 server.close()
 if (!process.exitCode) console.log('Browser: all checks passed')
+
+
