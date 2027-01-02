@@ -38,17 +38,17 @@ jobs:
       - run: npm install --no-save playwright@1.63.0
       - run: npx playwright install --only-shell chromium
       - name: Run browser tests
-        if: matrix.part != "cost"
-        run: "SHARD=${{ matrix.part }}/5 npm run test:browser"
+        if: matrix.part != 'cost'
+        run: SHARD=${{ matrix.part }}/5 npm run test:browser
       - name: Run cost tests
-        if: matrix.part == "cost"
+        if: matrix.part == 'cost'
         run: npm run test:cost
 
   passed:
     name: All required checks passed
     runs-on: ubuntu-latest
     needs: [test, browser]
-    if: ${{ always() && needs.test.result == "success" }}
+    if: always() && needs.test.result == 'success'
     steps:
       - run: echo "All required checks passed"
 
