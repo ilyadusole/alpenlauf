@@ -3,15 +3,15 @@ name: Push Full Source Files
 on:
   workflow_dispatch:
     inputs:
-      file_path:
-        description: 'File path to push (e.g., dist/src/main.js)'
+      main_content:
+        description: 'Base64 encoded main.js content'
         required: true
-      local_path:
-        description: 'Local file path (e.g., /tmp/main.js)'
+      light_content:
+        description: 'Base64 encoded light.js content'
         required: true
 
 jobs:
-  push-file:
+  push-files:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -20,18 +20,20 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           fetch-depth: 0
       
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      
-      - name: Push full file
+      - name: Decode and write main.js
         run: |
-          FILE_PATH="${{ github.event.inputs.file_path }}"
-          LOCAL_PATH="${{ github.event.inputs.local_path }}"
-          
-          # Read the local file (in GitHub Actions, we need to copy it first)
-          # Since we can't access /tmp from the runner, we'll use a different approach
-          echo "This workflow needs the file content passed as an input or fetched from a source"
+          echo "${{ github.event.inputs.main_content }}" | base64 -d > dist/src/main.js
+      
+      - name: Decode and write light.js
+        run: |
+          echo "${{ github.event.inputs.light_content }}" | base64 -d > dist/src/light.js
+      
+      - name: Commit and push
+        run: |
+          git config user.email "opencode@agent"
+          git config user.name "OpenCode Agent"
+          git add dist/src/main.js dist/src/light.js
+          git commit -m "Wave 1: Push full main.js and light.js with WebGL context loss handling, shaft leak fix, resize debounce, target resize-only"
+          git push
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
