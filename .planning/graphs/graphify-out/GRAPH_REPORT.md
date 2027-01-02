@@ -9,7 +9,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `f0c680c5`
+- Built from commit: `8ee2b775`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -510,7 +510,7 @@ Nodes (3): BUSTS, FIGURES, SEATS
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `clamp()` connect `Community 5` to `Community 0`, `Community 1`, `Community 2`, `Community 4`, `Community 7`, `Community 10`, `Community 12`, `Community 13`, `Community 17`, `Community 21`, `Community 23`, `Community 36`, `Community 40`, `Community 58`, `Community 61`, `Community 69`, `Community 73`, `Community 80`, `Community 82`, `Community 92`, `Community 93`?**
-  _High betweenness centrality (0.096) - this node is a cross-community bridge._
+  _High betweenness centrality (0.091) - this node is a cross-community bridge._
 - **What connects `{ min, max, abs, cos, sin, PI, pow, sqrt }`, `{ min, max, abs, cos, sin, PI, sqrt, floor, ceil, exp, atan2 }`, `./src/body/body.js` to the rest of the system?**
   _18 weakly-connected nodes found - possible missing edges._
 - **Should `Community 0` be split into smaller, more focused modules?**
@@ -520,6 +520,6 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `Community 1` be split into smaller, more focused modules?**
   _Cohesion score 0.056692242114237 - nodes in this community are weakly interconnected._
 - **Why does `hypot()` connect `Community 23` to `Community 0`, `Community 1`, `Community 5`, `Community 7`, `Community 10`, `Community 12`, `Community 13`, `Community 17`, `Community 21`, `Community 28`, `Community 36`, `Community 37`, `Community 58`, `Community 65`, `Community 69`, `Community 71`, `Community 72`, `Community 74`, `Community 77`, `Community 80`, `Community 82`, `Community 90`, `Community 92`?**
-  _High betweenness centrality (0.041) - this node is a cross-community bridge._
+  _High betweenness centrality (0.039) - this node is a cross-community bridge._
 - **Should `Community 2` be split into smaller, more focused modules?**
   _Cohesion score 0.05924920850293985 - nodes in this community are weakly interconnected._
