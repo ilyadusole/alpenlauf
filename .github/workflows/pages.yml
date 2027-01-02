@@ -114,7 +114,7 @@ jobs:
           cp -r site/* .
           git add -A
           git commit -m "Deploy ${{ github.sha }} (built from ${{ github.ref }})" || echo "No changes to deploy"
-          git push origin gh-pages
+          git push --force origin gh-pages
 
   deploy:
     needs: build
