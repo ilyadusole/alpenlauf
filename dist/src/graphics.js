@@ -4,8 +4,8 @@ import { min } from './math.js'
 
 export const TIERS = {
   low: { lite: true, sway: '', shadow: 1024, close: [512, 26], ratio: 1.5, pixels: 0.8e6, first: 5.5e5, least: 3e5, samples: 0, panorama: [768, 512], grid: 64, cell: 0.155, levels: 12, woods: [700, 1300], dig: 1024, trees: [19, 45, 440, 1400], powder: 2200, drift: 34, flakes: 5000, crowd: 60 },
-  medium: { sway: 'recorded', shadow: 2048, close: [2048, 42], ratio: 1.5, pixels: 2.1e6, first: 2.1e6, least: 4.5e5, samples: 2, grid: 160, cell: 0.14, levels: 11, woods: [1100, 2000], dig: 2048, trees: [52, 140, 1300, 3000], powder: 3800, drift: 60, flakes: 11000, crowd: 110 },
-  high: { sway: 'live', casts: 'full', shadow: 2048, close: [2048, 42], ratio: 2, pixels: 4.2e6, first: 4.2e6, least: 9e5, samples: 2, grid: 192, cell: 0.12, levels: 11, woods: [1500, 2600], dig: 2048, trees: [66, 180, 2000, 4500], powder: 5000, drift: 90, flakes: 20000, crowd: 160 },
+  medium: { sway: 'recorded', shadow: 2048, close: [2048, 42], ratio: 1.5, pixels: 2.1e6, first: 2.1e6, least: 4.5e5, samples: 2, grid: 160, cell: 0.14, levels: 11, woods: [1100, 2000], dig: 1024, trees: [52, 140, 1300, 3000], powder: 3800, drift: 60, flakes: 11000, crowd: 110 },
+  high: { sway: 'live', casts: 'full', shadow: 2048, close: [2048, 42], ratio: 2, pixels: 4.2e6, first: 4.2e6, least: 9e5, samples: 2, grid: 192, cell: 0.12, levels: 11, woods: [1500, 2600], dig: 1024, trees: [66, 180, 2000, 4500], powder: 5000, drift: 90, flakes: 20000, crowd: 160 },
 }
 
 // `keys`: what a setting takes from the level that was picked for it.
