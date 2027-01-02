@@ -1,0 +1,62 @@
+{
+  "date": "2026-12-29",
+  "upstream": "jonsole/alpenlauf@98b213f",
+  "fork": "ilyadusole/alpenlauf (re-forked)",
+  "agents": [
+    {
+      "name": "Audit",
+      "id": "ses_d2c220158ffeaJW3W5IY0PYW2Q",
+      "status": "complete"
+    },
+    {
+      "name": "Graphify",
+      "id": "ses_d2c21f213ffe16tqqX9sZK9LSk",
+      "status": "complete"
+    },
+    {
+      "name": "Optimization",
+      "id": "ses_d2c21dd6affer4x5ZNth42Uzfr",
+      "status": "complete"
+    },
+    {
+      "name": "Gameplay",
+      "id": "ses_d2c21c9f0ffeW7A6c7EOSFXCrY",
+      "status": "complete"
+    },
+    {
+      "name": "Coordinator",
+      "id": "ses_d2c21bae3ffeJKYVMGm7osrNcf",
+      "status": "complete"
+    }
+  ],
+  "pushed": [
+    ".graphify.yml",
+    ".graphifyignore",
+    ".github/workflows/graphify.yml",
+    "GRAPHIFY_QUERY_GUIDE.md",
+    "opencode.json",
+    "COORDINATOR_LOG.md",
+    "ROADMAP.md",
+    "GAME_RUNDOWN.md",
+    "AUDIT_REBORN.md",
+    "dist/src/graphics.js",
+    "dist/src/cull.js"
+  ],
+  "wave1_manual_push_needed": [
+    "dist/src/main.js (56KB)",
+    "dist/src/light.js (30KB)"
+  ],
+  "wave2_3_pushed": [
+    "graphics.js (MSAA cap)",
+    "cull.js (Object.assign fix)"
+  ],
+  "wave2_3_manual_push_needed": [
+    "deform.js (dig resolution)",
+    "effects.js (conditional updates)"
+  ],
+  "next": [
+    "Manual push Wave 1 files",
+    "Wave 4-5",
+    "Gameplay implementation"
+  ]
+}
